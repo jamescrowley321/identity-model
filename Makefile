@@ -142,8 +142,12 @@ lint-go: ## go vet + golangci-lint (go/.golangci.yml; same pinned version as CI)
 	cd go && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2 run ./...
 
 .PHONY: test-unit-go
+# The contract gate (go/internal/contract) reads ../spec/*.json, outside the
+# module, which Go's test cache never rechecks: run it uncached so a spec-only
+# edit is tested.
 test-unit-go: ## Race-enabled unit tests for the Go library
 	cd go && go test -race ./...
+	cd go && go test -race -count=1 ./internal/contract/
 
 .PHONY: vuln-go
 vuln-go: ## Reachability-aware vuln scan of the Go module (govulncheck)
