@@ -179,6 +179,19 @@ func TestAuthorizationURL_KeepsEndpointQueryVerbatim(t *testing.T) {
 	}
 }
 
+// An endpoint query name with an invalid escape is compared as written, so
+// it is kept unless the request sets that exact name.
+func TestAuthorizationURL_KeepsUndecodableEndpointQueryName(t *testing.T) {
+	got, err := AuthorizationURL(testAuthorizeEndpoint+"?client%zz_id=old", "c", testRedirectURI)
+	if err != nil {
+		t.Fatalf("AuthorizationURL: %v", err)
+	}
+	want := "https://op.example.com/authorize?client%zz_id=old&client_id=c&redirect_uri=https%3A%2F%2Frp.example.com%2Fcb&response_type=code&scope=openid"
+	if got != want {
+		t.Errorf("url = %q, want %q", got, want)
+	}
+}
+
 // An endpoint with a bare "?" gets no extra separator.
 func TestAuthorizationURL_EndpointWithEmptyQuery(t *testing.T) {
 	got, err := AuthorizationURL("https://op.example.com/authorize?", "c", testRedirectURI)
@@ -233,8 +246,10 @@ func TestAuthorizationURL_ProtocolParameterErrors(t *testing.T) {
 	}
 }
 
-// ACG-008: a blank or unparseable endpoint, a reserved extra parameter and an
-// unpaired or unknown PKCE method are ErrInvalidAuthorizationRequest.
+// ACG-008: a blank or unparseable endpoint, a reserved extra parameter, an
+// endpoint query that already names a parameter the request sets (RFC 6749
+// §3.1) and an unpaired or unknown PKCE method are
+// ErrInvalidAuthorizationRequest.
 func TestAuthorizationURL_InvalidArguments(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -247,6 +262,12 @@ func TestAuthorizationURL_InvalidArguments(t *testing.T) {
 		{"endpoint unparseable", "https://op example.com/authorize", nil, `token: invalid authorization request: authorization endpoint "https://op example.com/authorize": parse "https://op example.com/authorize": invalid character " " in host name`},
 		{"reserved state", testAuthorizeEndpoint, []AuthorizeOption{WithAuthorizationParam("state", "x")}, `token: invalid authorization request: extra parameter "state" is reserved`},
 		{"reserved client_id", testAuthorizeEndpoint, []AuthorizeOption{WithAuthorizationParam("client_id", "other")}, `token: invalid authorization request: extra parameter "client_id" is reserved`},
+		{"endpoint query client_id", testAuthorizeEndpoint + "?client_id=old", nil, `token: invalid authorization request: the authorization endpoint query already carries "client_id" (RFC 6749 §3.1)`},
+		{"endpoint query state without option", testAuthorizeEndpoint + "?a=1&state=s1", nil, `token: invalid authorization request: the authorization endpoint query already carries "state" (RFC 6749 §3.1)`},
+		{"endpoint query name without value", testAuthorizeEndpoint + "?nonce", nil, `token: invalid authorization request: the authorization endpoint query already carries "nonce" (RFC 6749 §3.1)`},
+		{"endpoint query plus-encoded name", testAuthorizeEndpoint + "?response%5ftype=code", nil, `token: invalid authorization request: the authorization endpoint query already carries "response_type" (RFC 6749 §3.1)`},
+		{"endpoint query extra name", testAuthorizeEndpoint + "?prompt=none", []AuthorizeOption{WithAuthorizationParam("prompt", "login")}, `token: invalid authorization request: the authorization endpoint query already carries "prompt" (RFC 6749 §3.1)`},
+		{"endpoint query undecodable extra name", testAuthorizeEndpoint + "?x%zz=0", []AuthorizeOption{WithAuthorizationParam("x%zz", "1")}, `token: invalid authorization request: the authorization endpoint query already carries "x%zz" (RFC 6749 §3.1)`},
 		{"challenge without method", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge(testChallenge, "")}, "token: invalid authorization request: code_challenge and code_challenge_method must both be set or both be omitted (RFC 7636 §4.3)"},
 		{"method without challenge", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge("", ChallengeMethodS256)}, "token: invalid authorization request: code_challenge and code_challenge_method must both be set or both be omitted (RFC 7636 §4.3)"},
 		{"unknown method", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge(testChallenge, "S512")}, `token: invalid authorization request: code_challenge_method must be "S256" or "plain", got "S512"`},
