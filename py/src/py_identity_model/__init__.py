@@ -53,6 +53,8 @@ from .exceptions import (
     LogoutTokenValidationException,
     MalformedTokenException,
     NetworkException,
+    NumericDateClaim,
+    NumericDateClaimError,
     ProtocolParameterError,
     ProtocolParameterErrorReason,
     PyIdentityModelException,
@@ -336,6 +338,8 @@ __all__ = [
     "MalformedTokenException",
     "MtlsClientAuth",
     "NetworkException",
+    "NumericDateClaim",
+    "NumericDateClaimError",
     # Client authentication (private_key_jwt)
     "PrivateKeyJwt",
     "ProtocolParameterError",

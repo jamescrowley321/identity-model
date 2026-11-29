@@ -624,6 +624,38 @@ func TestParseClaims_DuplicateKey(t *testing.T) {
 	}
 }
 
+// A present exp/nbf/iat that is not a JSON number is a claim error naming the
+// claim (RFC 7519 §4.1.4-§4.1.6): a numeric string is not coerced, a boolean is
+// not a number and null names no time.
+func TestParseClaims_NonNumericDate(t *testing.T) {
+	cases := []struct {
+		payload string
+		claim   string
+	}{
+		{`{"exp":"4102444800","iat":1700000000}`, "exp"},
+		{`{"exp":true,"iat":1700000000}`, "exp"},
+		{`{"exp":null,"iat":1700000000}`, "exp"},
+		{`{"exp":4102444800,"iat":"1699999940"}`, "iat"},
+		{`{"exp":4102444800,"iat":false}`, "iat"},
+		{`{"exp":4102444800,"iat":null}`, "iat"},
+		{`{"exp":4102444800,"iat":1700000000,"nbf":"1699999940"}`, "nbf"},
+		{`{"exp":4102444800,"iat":1700000000,"nbf":true}`, "nbf"},
+		{`{"exp":4102444800,"iat":1700000000,"nbf":null}`, "nbf"},
+		{`{"exp":4102444800,"iat":1700000000,"nbf":{}}`, "nbf"},
+	}
+	for _, tc := range cases {
+		_, err := parseClaims([]byte(tc.payload))
+		want := &ClaimValidationError{Claim: tc.claim, Reason: "must be a JSON number (NumericDate)"}
+		var got *ClaimValidationError
+		if !errors.As(err, &got) || *got != *want {
+			t.Errorf("%s: err = %#v, want %#v", tc.payload, err, want)
+		}
+	}
+	if _, err := parseClaims([]byte(`{"exp":4102444800.25,"iat":-1,"nbf":1e9}`)); err != nil {
+		t.Errorf("numeric dates wrongly rejected: %v", err)
+	}
+}
+
 // toPublicKey rejects an unsupported key type rather than emitting a key with no
 // material.
 func TestToPublicKey_UnsupportedKty(t *testing.T) {

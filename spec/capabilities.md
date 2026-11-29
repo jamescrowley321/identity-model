@@ -114,6 +114,7 @@ Normative keywords (MUST / SHOULD / MAY) follow [RFC 2119](https://www.rfc-edito
 - Implementations MUST verify the JWS signature using the key resolved by `kid` ([RFC 7515 §4.1](https://www.rfc-editor.org/rfc/rfc7515#section-4.1)).
 - `alg: "none"` MUST be rejected unconditionally ([RFC 7519 §7.2](https://www.rfc-editor.org/rfc/rfc7519#section-7.2)).
 - Registered claims MUST be checked: `iss` (exact match), `aud` (contains expected), `exp` (not expired, configurable clock skew), `nbf` (not before), `iat` (present) ([RFC 7519 §4.1](https://www.rfc-editor.org/rfc/rfc7519#section-4.1)).
+- A present `exp`, `nbf` or `iat` MUST be a JSON number (NumericDate); a string, boolean or `null` value MUST be rejected with a claim error naming the claim, never coerced ([RFC 7519 §2, §4.1.4–4.1.6](https://www.rfc-editor.org/rfc/rfc7519#section-4.1.4), [OIDC Core 1.0 §2](https://openid.net/specs/openid-connect-core-1_0.html#IDToken)).
 - When an expected `nonce` is supplied, it MUST be validated ([OIDC Core 1.0 §3.1.3.7](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)).
 
 ### Client Credentials / Authorization Code + PKCE

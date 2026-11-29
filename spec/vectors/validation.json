@@ -2,7 +2,7 @@
   "capability": "validation",
   "spec": "RFC 7519 (JWT), RFC 7515 (JWS), OIDC Core 1.0 §3.1.3.7",
   "spec_url": "https://www.rfc-editor.org/rfc/rfc7519",
-  "notes": "Vectors are language-neutral: `error` values are canonical codes (malformed, alg_none, unsupported_alg, signature, key_conversion, weak_key, claim_validation, token_type) that each language executor maps to its own error type. Time claims (exp/nbf/iat) are duration strings relative to options.now so minted tokens stay fresh. `header_typ` sets the JWS typ header (default JWT). Expected outcomes follow the behaviour of the OIDF-certified py-identity-model reference. A vector with no `allowed_algorithms` runs under each library's default allowlist: RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Rust omits ES512).",
+  "notes": "Vectors are language-neutral: `error` values are canonical codes (malformed, alg_none, unsupported_alg, signature, key_conversion, weak_key, claim_validation, token_type) that each language executor maps to its own error type. Time claims (exp/nbf/iat) are duration strings relative to options.now so minted tokens stay fresh. `literal_claims` are emitted verbatim (no duration resolution) and override `claims`, so a vector can carry a non-numeric exp/nbf/iat (JWT-018). `header_typ` sets the JWS typ header (default JWT). Expected outcomes follow the behaviour of the OIDF-certified py-identity-model reference. A vector with no `allowed_algorithms` runs under each library's default allowlist: RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Rust omits ES512).",
   "tests": [
     {
       "id": "JWT-001",
@@ -384,6 +384,82 @@
           "token": {"static": "validation/malformed-signature-base64-token.txt"},
           "options": {"now": "2023-11-14T22:13:20Z"},
           "expect": {"outcome": "reject", "error": "malformed"}
+        }
+      ]
+    },
+    {
+      "id": "JWT-018",
+      "title": "Reject a NumericDate claim that is not a JSON number",
+      "given": "A signed JWT whose exp, iat or nbf is a JSON string, boolean or null",
+      "when": "The token is validated",
+      "then": "Validation fails with a claim error naming the claim; a numeric string is never coerced to a number",
+      "references": ["RFC 7519 §2", "RFC 7519 §4.1.4", "RFC 7519 §4.1.5", "RFC 7519 §4.1.6", "OIDC Core 1.0 §2"],
+      "vectors": [
+        {
+          "name": "string-exp",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nbf": "-1m", "iat": "-1m"},
+            "literal_claims": {"exp": "4102444800"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
+        },
+        {
+          "name": "boolean-exp",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nbf": "-1m", "iat": "-1m"},
+            "literal_claims": {"exp": true}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
+        },
+        {
+          "name": "string-iat",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m"},
+            "literal_claims": {"iat": "1699999940"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "iat"}
+        },
+        {
+          "name": "boolean-iat",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m"},
+            "literal_claims": {"iat": true}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "iat"}
+        },
+        {
+          "name": "string-nbf",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "iat": "-1m"},
+            "literal_claims": {"nbf": "1699999940"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nbf"}
+        },
+        {
+          "name": "null-nbf",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "iat": "-1m"},
+            "literal_claims": {"nbf": null}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nbf"}
         }
       ]
     }

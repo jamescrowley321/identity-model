@@ -1620,6 +1620,24 @@ except IdTokenMissingClaimError as exc:
 make `exp` and `iat` OPTIONAL. Its `exp` and `iat` values are checked when
 present.
 
+### `exp`, `nbf` and `iat` must be JSON numbers ([#1160](https://github.com/jamescrowley321/identity-model/issues/1160))
+
+A present `exp`, `nbf` or `iat` must be a JSON number (RFC 7519 §4.1.4–4.1.6,
+OIDC Core §2). `validate_token`, `validate_id_token`, `validate_logout_token`
+and JARM responses raise the new `NumericDateClaimError` (a
+`TokenValidationException`) for a string, boolean or `null` value. Its `claim`
+is a `NumericDateClaim` (`EXP`, `NBF` or `IAT`). In 4.x a numeric string such
+as `"1700000000"` was accepted and `true` was read as `1`.
+
+```python
+from py_identity_model import NumericDateClaimError
+
+try:
+    claims = validate_id_token(id_token, validation_config, ISSUER, nonce=nonce)
+except NumericDateClaimError as exc:
+    print(exc.claim.value)  # "exp", "nbf" or "iat"
+```
+
 ### Without discovery, an issuer is required ([#1132](https://github.com/jamescrowley321/identity-model/pull/1132))
 
 With `perform_disco=False`, `validate_id_token` and `validate_logout_token`
@@ -2277,6 +2295,13 @@ In Rust, `JsonWebKeySet::resolve_signing_key` and
 the same and return `IdentityError::KeyNotFound`, with an empty `kid` for a
 kid-less token. `find`, `resolve_key` and `JwksClient::resolve_key` are
 unchanged.
+
+Both also reject a present `exp`, `nbf` or `iat` that is not a JSON number
+([#1160](https://github.com/jamescrowley321/identity-model/issues/1160)). Go
+now returns `*jwt.ClaimValidationError` naming the claim
+(`errors.Is(err, jwt.ErrClaimValidation)`) where it returned
+`*jwt.MalformedTokenError`, and rejects a `null` `nbf` it used to treat as
+absent. Rust already returned `IdentityError::Validation` naming the claim.
 
 Both also refuse weak verification keys
 ([#952](https://github.com/jamescrowley321/identity-model/issues/952)), as in

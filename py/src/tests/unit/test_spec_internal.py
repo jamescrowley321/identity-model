@@ -54,6 +54,8 @@ from py_identity_model.exceptions import (
     InvalidAudienceException,
     InvalidIssuerException,
     MalformedTokenException,
+    NumericDateClaim,
+    NumericDateClaimError,
     PyIdentityModelException,
     SignatureVerificationException,
     TokenExpiredException,
@@ -147,7 +149,11 @@ def _mint_token(token_spec: dict) -> str:
     else:
         raise ValueError(f"unknown signing_key {signing_key!r}")
 
-    claims = _resolve_claims(token_spec.get("claims", {}))
+    # literal_claims are emitted verbatim (JWT-018: a non-numeric exp/nbf/iat).
+    claims = {
+        **_resolve_claims(token_spec.get("claims", {})),
+        **token_spec.get("literal_claims", {}),
+    }
     headers = {"kid": kid, "typ": token_spec.get("header_typ", "JWT")}
     return pyjwt.encode(claims, key, algorithm=alg, headers=headers)
 
@@ -282,6 +288,12 @@ def _assert_canonical_reject(err: PyIdentityModelException, expect: dict) -> Non
         # signature exceptions are subclasses and must NOT match).
         assert type(err) is TokenValidationException, (
             f"{code} rejection surfaced as {type(err).__name__}: {message}"
+        )
+    elif code == "claim_validation" and isinstance(err, NumericDateClaimError):
+        # JWT-018: a non-numeric exp/nbf/iat has its own typed error.
+        assert err.claim is NumericDateClaim(expect["claim"]), (
+            f"NumericDateClaimError names {err.claim.value!r}, "
+            f"want {expect['claim']!r}: {message}"
         )
     elif code == "claim_validation":
         claim = expect["claim"]
