@@ -394,9 +394,7 @@ class KeyAlgorithmBindings:
         """
         if key.get("alg"):
             return
-        material = json.dumps(
-            {k: key[k] for k in _KEY_MATERIAL_MEMBERS if k in key}, sort_keys=True
-        )
+        material = json.dumps({k: key[k] for k in _KEY_MATERIAL_MEMBERS if k in key})
         with self._lock:
             bound = self._algorithms.setdefault(material, alg)
         if bound != alg:
