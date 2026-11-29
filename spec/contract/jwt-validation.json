@@ -398,19 +398,14 @@
           "url": "https://www.rfc-editor.org/rfc/rfc9701#section-8.1"
         }
       ],
+      "vectors": [
+        "JWT-016"
+      ],
       "go": {
-        "status": "missing",
-        "note": "typ is never read.",
-        "issues": [
-          1193
-        ]
+        "status": "matches"
       },
       "rust": {
-        "status": "missing",
-        "note": "typ is never read.",
-        "issues": [
-          1193
-        ]
+        "status": "matches"
       }
     },
     {
@@ -635,18 +630,12 @@
       "python": "AccessTokenTypeError (AccessTokenTypeErrorKind)",
       "when": "typ names another JWT kind.",
       "go": {
-        "status": "missing",
-        "note": "No typ check.",
-        "issues": [
-          1193
-        ]
+        "name": "*AccessTokenTypeError (AccessTokenTypeKind)",
+        "status": "matches"
       },
       "rust": {
-        "status": "missing",
-        "note": "No typ check.",
-        "issues": [
-          1193
-        ]
+        "name": "IdentityError::AccessTokenType (AccessTokenTypeKind)",
+        "status": "matches"
       }
     },
     {
