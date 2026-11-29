@@ -115,7 +115,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })) => {
             // A signed UserInfo response (application/jwt): verify it against
             // the issuer's JWKS (iss = OP issuer, aud = client_id), then compare
-            // its sub with the ID Token sub before using any claim.
+            // its sub with the ID Token sub before using any claim. The
+            // access-token validator requires exp and iat (RFC 9068 §2.2), so a
+            // signed response without them fails here until identity-model#1246.
             let options = ValidationOptions::builder()
                 .issuer(metadata.issuer.as_str())
                 .audience(client_id.as_str())
