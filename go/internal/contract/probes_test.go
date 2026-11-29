@@ -158,7 +158,7 @@ var entryPointProbes = map[string]probe{
 		},
 	},
 	"id-token-validation/entry_points/0": {
-		name:  "idtoken.ValidateIDToken(ctx, rawToken, keySet, ...Option)",
+		name:  "idtoken.ValidateIDToken(ctx, rawToken, keySet, nonce, ...Option)",
 		check: probeIDTokenDiscoveryMode,
 	},
 	"introspection/entry_points/0": {
@@ -339,8 +339,8 @@ func probeJWTDiscoveryMode(t *testing.T) []string {
 func probeIDTokenDiscoveryMode(t *testing.T) []string {
 	srv, conns := discoveryOP(t)
 	tok := signToken(t, idClaims(map[string]any{"iss": srv.URL}))
-	_, err := idtoken.ValidateIDToken(ctx(t), tok, nil,
-		idtoken.WithIssuer(srv.URL), idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
+	_, err := idtoken.ValidateIDToken(ctx(t), tok, nil, idtoken.SentNonce(idNonce),
+		idtoken.WithIssuer(srv.URL), idtoken.WithClientID(idClientID))
 	if conns.Load() == 0 {
 		return []string{fmt.Sprintf("with no key set and an issuer, no discovery is attempted (%v)", err)}
 	}
@@ -404,8 +404,8 @@ var inputProbes = map[string]probe{
 	}},
 	"id-token-validation/inputs/id_token": {check: func(t *testing.T) []string {
 		set, rec := keySetRecorder(t)
-		_, err := idtoken.ValidateIDToken(ctx(t), "", set,
-			idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
+		_, err := idtoken.ValidateIDToken(ctx(t), "", set, idtoken.SentNonce(idNonce),
+			idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID))
 		return collect(map[string]string{"empty rawToken": refusedAs[*jwt.MalformedTokenError](rec, err)})
 	}},
 	"jwks/inputs/address": {check: func(t *testing.T) []string {
@@ -475,17 +475,17 @@ func refusedExchange(r *recorder, err error) string {
 // set. Each ID Token vector passes a token that the configuration, taken at
 // face value, accepts, so only a refusal of the configuration itself rejects
 // it (a token-content rejection would otherwise pass the vector falsely).
-func validateIDToken(t *testing.T, claims map[string]any, opts ...idtoken.Option) string {
+func validateIDToken(t *testing.T, claims map[string]any, nonce idtoken.Nonce, opts ...idtoken.Option) string {
 	set, rec := keySetRecorder(t)
-	_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, claims), set, opts...)
+	_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, claims), set, nonce, opts...)
 	return untyped(rec, err)
 }
 
 // validateIDTokenRefusedIs validates a genuine ID Token (it would otherwise
 // pass) and requires a refusal matching sentinel before any request.
-func validateIDTokenRefusedIs(t *testing.T, sentinel error, opts ...idtoken.Option) string {
+func validateIDTokenRefusedIs(t *testing.T, sentinel error, nonce idtoken.Nonce, opts ...idtoken.Option) string {
 	set, rec := keySetRecorder(t)
-	_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, idClaims(nil)), set, opts...)
+	_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, idClaims(nil)), set, nonce, opts...)
 	return refusedIs(rec, err, sentinel)
 }
 
@@ -511,6 +511,7 @@ var (
 	pinRevoke            = pin[func(context.Context, string, string, string, string, ...revocation.Option) error](revocation.Revoke)
 	pinUserInfo          = pin[func(context.Context, string, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
 	pinDiscovery         = pin[func(context.Context, string, ...discovery.Option) (*discovery.ProviderConfiguration, error)](discovery.FetchConfiguration)
+	pinValidateIDToken   = pin[func(context.Context, string, *jwks.JSONWebKeySet, idtoken.Nonce, ...idtoken.Option) (*jwt.Claims, error)](idtoken.ValidateIDToken)
 	// WithActorToken takes the actor token and its type together: an actor
 	// token without a type cannot be expressed.
 	pinActorToken = pin[func(string, string) token.Option](token.WithActorToken)
@@ -569,12 +570,12 @@ var contractCases = map[string]contractCase{
 	}},
 	"id-token-validation/inputs/issuer": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
-			return validateIDTokenRefusedIs(t, idtoken.ErrIssuerRequired,
-				idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
+			return validateIDTokenRefusedIs(t, idtoken.ErrIssuerRequired, idtoken.SentNonce(idNonce),
+				idtoken.WithClientID(idClientID))
 		},
 		ModeEmpty: func(t *testing.T) string {
-			return validateIDTokenRefusedIs(t, idtoken.ErrIssuerRequired,
-				idtoken.WithIssuer(""), idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
+			return validateIDTokenRefusedIs(t, idtoken.ErrIssuerRequired, idtoken.SentNonce(idNonce),
+				idtoken.WithIssuer(""), idtoken.WithClientID(idClientID))
 		},
 	}},
 	// Without a client_id, aud can only be satisfied through
@@ -582,26 +583,34 @@ var contractCases = map[string]contractCase{
 	// taken at face value, accepts it (the manifest note's divergence).
 	"id-token-validation/inputs/client_id": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(nil), idtoken.WithIssuer(idIssuer), idtoken.WithNonce(idNonce),
+			return validateIDToken(t, idClaims(nil), idtoken.SentNonce(idNonce), idtoken.WithIssuer(idIssuer),
 				idtoken.WithTrustedAudiences(idClientID))
 		},
 	}},
 	"id-token-validation/inputs/client_id empty value": {vectors: map[string]vectorFunc{
 		ModeEmpty: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(nil), idtoken.WithIssuer(idIssuer), idtoken.WithNonce(idNonce),
+			return validateIDToken(t, idClaims(nil), idtoken.SentNonce(idNonce), idtoken.WithIssuer(idIssuer),
 				idtoken.WithClientID(""), idtoken.WithTrustedAudiences(idClientID))
 		},
 	}},
+	// The nonce is a required positional idtoken.Nonce, so a call without one
+	// cannot be made; the zero Nonce, the one value that names no case, is
+	// refused like an empty one.
 	"id-token-validation/inputs/nonce": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(map[string]any{"nonce": nil}),
-				idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID))
+			return strings.Join(collect(map[string]string{
+				"call without a nonce": cannotOmit(pinValidateIDToken)(t),
+				"zero Nonce": validateIDTokenRefusedIs(t, idtoken.ErrNonceRequired, idtoken.Nonce{},
+					idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID)),
+			}), "; ")
 		},
-		// The token carries nonce "", so a nonce of '' taken at face value
-		// matches it.
 		ModeEmpty: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(map[string]any{"nonce": ""}),
-				idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID), idtoken.WithNonce(""))
+			return strings.Join(collect(map[string]string{
+				"SentNonce(\"\")": validateIDTokenRefusedIs(t, idtoken.ErrNonceRequired, idtoken.SentNonce(""),
+					idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID)),
+				"RefreshNonce(\"\")": validateIDTokenRefusedIs(t, idtoken.ErrNonceRequired, idtoken.RefreshNonce(""),
+					idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID)),
+			}), "; ")
 		},
 	}},
 	"introspection/inputs/token": {vectors: map[string]vectorFunc{

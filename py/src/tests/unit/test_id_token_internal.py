@@ -17,7 +17,8 @@ model's exception surface lives here (``_REASON_MESSAGE``). Every reject path in
 the pure validator raises :class:`IdTokenValidationException`; the ``reason``
 label pins *which* profile rule fired. The ``configuration`` family
 (``_CONFIGURATION_EXCEPTION``) maps a caller misconfiguration to its typed
-:class:`ConfigurationException` subclass instead.
+:class:`ConfigurationException` subclass instead, and the ``missing_claim``
+family maps a missing ``exp``/``iat`` to :class:`IdTokenMissingClaimError`.
 
 """
 
@@ -28,11 +29,16 @@ from pathlib import Path
 
 import pytest
 
-from py_identity_model.core.id_token_logic import validate_id_token_claims
+from py_identity_model.core.id_token_logic import (
+    RefreshNonce,
+    validate_id_token_claims,
+)
 from py_identity_model.exceptions import (
     AzpRequiresClientIdError,
     ConfigurationException,
+    IdTokenMissingClaimError,
     IdTokenNonceError,
+    IdTokenRequiredClaim,
     IdTokenValidationException,
     UntrustedAudienceException,
 )
@@ -67,6 +73,7 @@ _REASON_EXCEPTION = {
 # the inputs are inconsistent, so no profile rule runs at all.
 _CONFIGURATION_EXCEPTION: dict[str, type[ConfigurationException]] = {
     "azp_requires_client_id": AzpRequiresClientIdError,
+    "nonce_required": ConfigurationException,
 }
 
 # Each other canonical reject ``reason`` maps to a stable substring of the message
@@ -89,6 +96,19 @@ _REASON_MESSAGE = {
 }
 
 
+def _nonce(inp: dict) -> str | RefreshNonce | None:
+    """Map the vector's nonce input: ``nonce`` is the nonce sent,
+    ``refresh_nonce`` the original nonce of a refreshed ID Token, neither means
+    none was sent. ``RefreshNonce("")`` raises here, inside the call under
+    test."""
+    assert not ("nonce" in inp and "refresh_nonce" in inp), (
+        "a vector sets nonce or refresh_nonce, not both"
+    )
+    if "refresh_nonce" in inp:
+        return RefreshNonce(inp["refresh_nonce"])
+    return inp.get("nonce")
+
+
 def _run_vector(vector: dict) -> None:
     """Apply one vector's inputs to the pure ID-Token claim validator."""
     inp = vector["input"]
@@ -98,7 +118,7 @@ def _run_vector(vector: dict) -> None:
         client_id=inp.get("client_id"),
         trusted_audiences=inp.get("trusted_audiences"),
         validate_azp=inp.get("validate_azp", False),
-        nonce=inp.get("nonce"),
+        nonce=_nonce(inp),
         access_token=inp.get("access_token"),
         code=inp.get("code"),
         access_token_issued_with_id_token=inp.get(
@@ -168,6 +188,13 @@ def test_id_token_vector(case_id: str, vector: dict) -> None:
         assert type(config_info.value) is want_config, (
             f"{case_id}: reason {reason!r} expected {want_config.__name__}, "
             f"got {type(config_info.value).__name__}: {config_info.value}"
+        )
+    elif outcome == "reject" and expect.get("error") == "missing_claim":
+        with pytest.raises(IdTokenMissingClaimError) as missing_info:
+            _run_vector(vector)
+        assert missing_info.value.claim is IdTokenRequiredClaim(expect["claim"]), (
+            f"{case_id}: expected missing {expect['claim']!r}, got "
+            f"{missing_info.value.claim.value!r}"
         )
     elif outcome == "reject":
         assert expect.get("error") == "id_token_profile", (

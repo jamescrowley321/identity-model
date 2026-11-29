@@ -22,8 +22,6 @@ var defaultAllowedAlgorithms = []string{
 type config struct {
 	expectedIssuer   string
 	expectedAudience string
-	expectedNonce    string
-	nonceSet         bool
 	clockSkew        time.Duration
 	requiredClaims   []string
 	allowedAlgs      []string
@@ -65,16 +63,6 @@ func WithExpectedIssuer(issuer string) Option {
 // (JWT-008, RFC 7519 §4.1.3). When unset, aud is not checked.
 func WithExpectedAudience(audience string) Option {
 	return func(c *config) { c.expectedAudience = audience }
-}
-
-// WithExpectedNonce requires the token's nonce claim to equal nonce (JWT-004,
-// OIDC Core 1.0 §3.1.3.7). When unset, nonce is not checked. An empty string is
-// a valid expected value, so the option records that a nonce was requested.
-func WithExpectedNonce(nonce string) Option {
-	return func(c *config) {
-		c.expectedNonce = nonce
-		c.nonceSet = true
-	}
 }
 
 // WithClockSkew tolerates up to d of clock drift when evaluating the time-based

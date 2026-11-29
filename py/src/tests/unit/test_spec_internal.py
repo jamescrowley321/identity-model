@@ -16,10 +16,6 @@ Two deliberate deviations from the Go runner, both semantics-preserving:
   injectable ``now``, so time claims (Go-style duration strings) are resolved
   relative to the real current time instead of ``options.now``. The vectors
   are written relative, precisely so this works in every language.
-* **Nonce**: py-identity-model validates nonce through its documented custom
-  claims-validator extension point (``TokenValidationConfig.claims_validator``
-  + ``core.token_validation_logic.validate_claims``), not a dedicated option;
-  the executor wires the vector's ``expected_nonce`` through that path.
 * **Access-token profile**: ``validate_token`` validates RFC 9068 access
   tokens, so ``exp`` and ``iat`` are REQUIRED (RFC 9068 §2.2, JWT-013 and
   JWT-018). The executor calls ``decode_with_config(..., access_token=True)``
@@ -45,7 +41,6 @@ from py_identity_model.core.token_validation_logic import (
     build_resolved_config,
     decode_with_config,
     reject_non_access_token_type,
-    validate_claims,
 )
 from py_identity_model.exceptions import (
     AccessTokenTypeError,
@@ -168,17 +163,6 @@ def _resolve_verification_key(token: str) -> tuple[dict, str]:
     return key, alg
 
 
-def _nonce_validator(expected_nonce: str):
-    def check(claims: dict) -> None:
-        if claims.get("nonce") != expected_nonce:
-            raise ValueError(
-                f"nonce mismatch: token nonce {claims.get('nonce')!r} "
-                f"does not equal expected {expected_nonce!r}"
-            )
-
-    return check
-
-
 def _execute(vector: dict) -> dict:
     """Run one vector through py-identity-model's validation API."""
     options = vector.get("options", {})
@@ -211,19 +195,9 @@ def _execute(vector: dict) -> dict:
         options=pyjwt_options,
         leeway=leeway,
     )
-    decoded = decode_with_config(
+    return decode_with_config(
         token, build_resolved_config(config, key, alg), access_token=True
     )
-    if "expected_nonce" in options:
-        validate_claims(
-            decoded,
-            TokenValidationConfig(
-                perform_disco=False,
-                key=key,
-                claims_validator=_nonce_validator(options["expected_nonce"]),
-            ),
-        )
-    return decoded
 
 
 def _assert_accept_claims(decoded: dict, expected_claims: dict) -> None:

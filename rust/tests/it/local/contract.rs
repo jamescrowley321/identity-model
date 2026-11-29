@@ -32,11 +32,11 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rs_identity_model::token::s256_challenge;
 use rs_identity_model::{
     AuthorizationUrlBuilder, BoxedClaimsValidator, CombineMode, DiscoveryClient, DiscoveryError,
-    DpopAlgorithm, DpopKey, DpopProofOptions, DpopVerifyOptions, IdTokenValidationOptions,
-    IdentityError, Introspection, IntrospectionClient, JsonWebKeySet, JwksClient, PkceChallenge,
-    ProtocolParameterReason, ProviderMetadata, RevocationClient, TOKEN_TYPE_ACCESS_TOKEN,
-    TOKEN_TYPE_JWT, TokenClient, TokenClientBuilder, TokenExchangeRequest, TokenResponse,
-    UserInfoClient, UserInfoResponse, ValidationOptions, authorization_url,
+    DpopAlgorithm, DpopKey, DpopProofOptions, DpopVerifyOptions, IdTokenNonce,
+    IdTokenValidationOptions, IdentityError, Introspection, IntrospectionClient, JsonWebKeySet,
+    JwksClient, PkceChallenge, ProtocolParameterReason, ProviderMetadata, RevocationClient,
+    TOKEN_TYPE_ACCESS_TOKEN, TOKEN_TYPE_JWT, TokenClient, TokenClientBuilder, TokenExchangeRequest,
+    TokenResponse, UserInfoClient, UserInfoResponse, ValidationOptions, authorization_url,
     combine_claims_validators, dpop_ath, jwk_thumbprint, require_claim_value, require_claims,
     require_scopes, validate_id_token, validate_token_with_jwks, verify_bound_proof, verify_proof,
 };
@@ -674,6 +674,23 @@ mod signature {
         c.introspect("token", None).await
     }
 
+    pub async fn validate_id_token(
+        jwks: &JwksClient,
+        base: &ValidationOptions,
+        profile: &IdTokenValidationOptions,
+        nonce: &IdTokenNonce,
+    ) -> rs_identity_model::Result<rs_identity_model::Claims> {
+        rs_identity_model::validate_id_token(
+            "token",
+            jwks,
+            "https://op.example.com/jwks",
+            base,
+            profile,
+            nonce,
+        )
+        .await
+    }
+
     pub async fn revoke(c: &RevocationClient) -> rs_identity_model::Result<()> {
         c.revoke("token", None).await
     }
@@ -725,6 +742,10 @@ fn configuration(e: &IdentityError) -> bool {
 
 fn id_token_issuer_required(e: &IdentityError) -> bool {
     matches!(e, IdentityError::IdTokenIssuerRequired)
+}
+
+fn id_token_nonce_required(e: &IdentityError) -> bool {
+    matches!(e, IdentityError::IdTokenNonceRequired)
 }
 
 fn id_token_client_id_required(e: &IdentityError) -> bool {
@@ -824,12 +845,13 @@ async fn id_token_refused(
     what: &str,
     base: ValidationOptions,
     profile: IdTokenValidationOptions,
+    nonce: IdTokenNonce,
     variant: fn(&IdentityError) -> bool,
 ) -> Check {
     let server = MockServer::start().await;
     let jwks = JwksClient::builder().allow_http(true).build();
     let jwks_uri = format!("{}/jwks", server.uri());
-    let result = validate_id_token(&id_token(), &jwks, &jwks_uri, &base, &profile).await;
+    let result = validate_id_token(&id_token(), &jwks, &jwks_uri, &base, &profile, &nonce).await;
     refused_before_request(&server, what, result, variant).await
 }
 
@@ -1073,7 +1095,7 @@ const ENTRY_PROBES: &[EntryProbe] = &[
     EntryProbe {
         key: "id-token-validation/entry_points/0",
         name: Some(
-            "validate_id_token(id_token, &JwksClient, jwks_uri, &ValidationOptions, &IdTokenValidationOptions)",
+            "validate_id_token(id_token, &JwksClient, jwks_uri, &ValidationOptions, &IdTokenValidationOptions, &IdTokenNonce)",
         ),
         probe: Probe::Static(
             "taking a JWKS URI instead of a discovery mode is a signature property",
@@ -1239,9 +1261,9 @@ fn in_id_token_empty() -> ProbeFuture {
         let base = ValidationOptions::builder().issuer(ISSUER).build();
         let profile = IdTokenValidationOptions::builder()
             .client_id(CLIENT_ID)
-            .nonce(NONCE)
             .build();
-        let result = validate_id_token("", &jwks, &jwks_uri, &base, &profile).await;
+        let nonce = IdTokenNonce::Sent(NONCE.into());
+        let result = validate_id_token("", &jwks, &jwks_uri, &base, &profile, &nonce).await;
         refused_before_request(&server, "id_token = \"\"", result, malformed_token).await
     })
 }
@@ -1556,9 +1578,12 @@ fn cfg_client_secret_omitted() -> ProbeFuture {
 }
 
 fn id_token_profile() -> rs_identity_model::IdTokenValidationOptionsBuilder {
-    IdTokenValidationOptions::builder()
-        .client_id(CLIENT_ID)
-        .nonce(NONCE)
+    IdTokenValidationOptions::builder().client_id(CLIENT_ID)
+}
+
+/// The nonce the probe token ([`id_token`]) carries.
+fn sent_nonce() -> IdTokenNonce {
+    IdTokenNonce::Sent(NONCE.into())
 }
 
 /// CFG-007 empty.
@@ -1567,6 +1592,7 @@ fn cfg_id_token_issuer_empty() -> ProbeFuture {
         "issuer = \"\"",
         ValidationOptions::builder().issuer("").build(),
         id_token_profile().build(),
+        sent_nonce(),
         id_token_issuer_required,
     ))
 }
@@ -1577,6 +1603,7 @@ fn cfg_id_token_issuer_omitted() -> ProbeFuture {
         "issuer omitted",
         ValidationOptions::builder().build(),
         id_token_profile().build(),
+        sent_nonce(),
         id_token_issuer_required,
     ))
 }
@@ -1586,7 +1613,8 @@ fn cfg_id_token_client_id_omitted() -> ProbeFuture {
     boxed(id_token_refused(
         "client_id omitted",
         ValidationOptions::builder().issuer(ISSUER).build(),
-        IdTokenValidationOptions::builder().nonce(NONCE).build(),
+        IdTokenValidationOptions::builder().build(),
+        sent_nonce(),
         id_token_client_id_required,
     ))
 }
@@ -1596,16 +1624,12 @@ fn cfg_id_token_client_id_omitted() -> ProbeFuture {
 /// stand in for it.
 fn cfg_id_token_client_id_empty() -> ProbeFuture {
     boxed(async {
-        let profile = || {
-            IdTokenValidationOptions::builder()
-                .client_id("")
-                .nonce(NONCE)
-                .build()
-        };
+        let profile = || IdTokenValidationOptions::builder().client_id("").build();
         id_token_refused(
             "client_id = \"\", no base audience",
             ValidationOptions::builder().issuer(ISSUER).build(),
             profile(),
+            sent_nonce(),
             id_token_client_id_required,
         )
         .await?;
@@ -1616,35 +1640,39 @@ fn cfg_id_token_client_id_empty() -> ProbeFuture {
                 .audience(CLIENT_ID)
                 .build(),
             profile(),
+            sent_nonce(),
             id_token_client_id_required,
         )
         .await
     })
 }
 
-/// CFG-010 empty.
+/// CFG-010 empty: an empty sent nonce and an empty refresh original.
 fn cfg_id_token_nonce_empty() -> ProbeFuture {
-    boxed(id_token_refused(
-        "nonce = \"\"",
-        ValidationOptions::builder().issuer(ISSUER).build(),
-        IdTokenValidationOptions::builder()
-            .client_id(CLIENT_ID)
-            .nonce("")
-            .build(),
-        untyped,
-    ))
+    boxed(async {
+        id_token_refused(
+            "nonce = Sent(\"\")",
+            ValidationOptions::builder().issuer(ISSUER).build(),
+            id_token_profile().build(),
+            IdTokenNonce::Sent(String::new()),
+            id_token_nonce_required,
+        )
+        .await?;
+        id_token_refused(
+            "nonce = Refresh(\"\")",
+            ValidationOptions::builder().issuer(ISSUER).build(),
+            id_token_profile().build(),
+            IdTokenNonce::Refresh(String::new()),
+            id_token_nonce_required,
+        )
+        .await
+    })
 }
 
-/// CFG-010 omitted.
+/// CFG-010 omitted: the nonce is a required `&IdTokenNonce` argument, so a
+/// call without one cannot be made.
 fn cfg_id_token_nonce_omitted() -> ProbeFuture {
-    boxed(id_token_refused(
-        "nonce omitted",
-        ValidationOptions::builder().issuer(ISSUER).build(),
-        IdTokenValidationOptions::builder()
-            .client_id(CLIENT_ID)
-            .build(),
-        untyped,
-    ))
+    pinned(signature::validate_id_token)
 }
 
 /// CFG-011 empty.

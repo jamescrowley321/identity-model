@@ -54,12 +54,16 @@ type IDTokenInput struct {
 	// as-is and still trusts nothing beyond the client_id.
 	TrustedAudiences []string `json:"trusted_audiences,omitempty"`
 	// ValidateAZP opts in to the azp rules; absent means false.
-	ValidateAZP bool     `json:"validate_azp,omitempty"`
-	Nonce       *string  `json:"nonce,omitempty"`
-	AccessToken *string  `json:"access_token,omitempty"`
-	Code        *string  `json:"code,omitempty"`
-	MaxAge      *int     `json:"max_age,omitempty"`
-	Leeway      *float64 `json:"leeway,omitempty"`
+	ValidateAZP bool `json:"validate_azp,omitempty"`
+	// Nonce is the nonce sent on the authorization request; RefreshNonce is
+	// the original nonce of a refreshed ID Token (§12.2). Neither means no
+	// nonce was sent. A vector sets at most one.
+	Nonce        *string  `json:"nonce,omitempty"`
+	RefreshNonce *string  `json:"refresh_nonce,omitempty"`
+	AccessToken  *string  `json:"access_token,omitempty"`
+	Code         *string  `json:"code,omitempty"`
+	MaxAge       *int     `json:"max_age,omitempty"`
+	Leeway       *float64 `json:"leeway,omitempty"`
 	// AccessTokenIssuedWithIDToken / CodeIssuedWithIDToken state whether the
 	// value came back in the same authorization response as the ID Token,
 	// making at_hash / c_hash presence required; absent means true.
@@ -70,12 +74,14 @@ type IDTokenInput struct {
 }
 
 // IDTokenExpect is the asserted outcome. Reject carries the canonical error
-// family ("id_token_profile", or "configuration" for inconsistent caller
-// inputs) and a stable reason label.
+// family ("id_token_profile" with a stable reason label, "configuration" for
+// inconsistent caller inputs with a reason, or "missing_claim" with the claim
+// name).
 type IDTokenExpect struct {
 	Outcome string `json:"outcome"`          // OutcomeAccept | OutcomeReject
 	Error   string `json:"error,omitempty"`  // canonical error family (reject)
 	Reason  string `json:"reason,omitempty"` // stable reason label (reject)
+	Claim   string `json:"claim,omitempty"`  // missing claim (missing_claim)
 }
 
 // LoadIDTokenCapability reads and decodes the id-token capability vector file.

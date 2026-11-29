@@ -187,25 +187,6 @@ func TestValidateClaims_Profile(t *testing.T) {
 			opts:   []idtoken.Option{idtoken.WithClientID(testClientID), idtoken.WithAZPValidation()},
 		},
 
-		// nonce (§3.1.3.7 step 11).
-		{
-			name:   "nonce matches",
-			claims: with(map[string]any{"nonce": "n-0S6_WzA2Mj"}),
-			opts:   []idtoken.Option{idtoken.WithClientID(testClientID), idtoken.WithNonce("n-0S6_WzA2Mj")},
-		},
-		{
-			name:       "nonce differs",
-			claims:     with(map[string]any{"nonce": "n-0S6_WzA2Mj"}),
-			opts:       []idtoken.Option{idtoken.WithClientID(testClientID), idtoken.WithNonce("different")},
-			wantReason: idtoken.ReasonNonceMismatch,
-		},
-		{
-			name:       "nonce expected but absent",
-			claims:     baseClaims(),
-			opts:       []idtoken.Option{idtoken.WithClientID(testClientID), idtoken.WithNonce("n-0S6_WzA2Mj")},
-			wantReason: idtoken.ReasonNonceMismatch,
-		},
-
 		// auth_time / max_age (§3.1.3.7 step 12).
 		{
 			name:   "auth_time within max_age",
@@ -401,7 +382,7 @@ func TestValidateClaims_Profile(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := append([]idtoken.Option{clock}, tc.opts...)
-			err := idtoken.ValidateClaims(tc.claims, tc.headerAlg, opts...)
+			err := idtoken.ValidateClaims(tc.claims, tc.headerAlg, idtoken.NoNonce(), opts...)
 			assertReason(t, err, tc.wantReason)
 		})
 	}
@@ -474,7 +455,7 @@ func TestValidateClaims_UntrustedAudience(t *testing.T) {
 	for _, tc := range rejects {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := append([]idtoken.Option{clock}, tc.opts...)
-			err := idtoken.ValidateClaims(tc.claims, "RS256", opts...)
+			err := idtoken.ValidateClaims(tc.claims, "RS256", idtoken.NoNonce(), opts...)
 			if got, want := profileReason(t, err), idtoken.ReasonUntrustedAudience; got != want {
 				t.Fatalf("reason = %q, want %q (err: %v)", got, want, err)
 			}
@@ -510,7 +491,7 @@ func TestValidateClaims_UntrustedAudience(t *testing.T) {
 	for _, tc := range accepts {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := append([]idtoken.Option{clock}, tc.opts...)
-			if err := idtoken.ValidateClaims(tc.claims, "RS256", opts...); err != nil {
+			if err := idtoken.ValidateClaims(tc.claims, "RS256", idtoken.NoNonce(), opts...); err != nil {
 				t.Fatalf("expected accept, got %v", err)
 			}
 		})
@@ -539,7 +520,7 @@ func TestValidateClaims_MissingAudience(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := append([]idtoken.Option{idtoken.WithNow(fixedNow)}, tc.opts...)
-			err := idtoken.ValidateClaims(tc.claims, "RS256", opts...)
+			err := idtoken.ValidateClaims(tc.claims, "RS256", idtoken.NoNonce(), opts...)
 			if got, want := profileReason(t, err), idtoken.ReasonMissingAud; got != want {
 				t.Fatalf("reason = %q, want %q (err: %v)", got, want, err)
 			}
@@ -549,7 +530,7 @@ func TestValidateClaims_MissingAudience(t *testing.T) {
 	// An empty string beside a real audience is an untrusted value, not a
 	// missing aud.
 	claims := with(map[string]any{"aud": []any{testClientID, ""}, "azp": testClientID})
-	err := idtoken.ValidateClaims(claims, "RS256", idtoken.WithNow(fixedNow), idtoken.WithClientID(testClientID))
+	err := idtoken.ValidateClaims(claims, "RS256", idtoken.NoNonce(), idtoken.WithNow(fixedNow), idtoken.WithClientID(testClientID))
 	if got, want := profileReason(t, err), idtoken.ReasonUntrustedAudience; got != want {
 		t.Fatalf("reason = %q, want %q (err: %v)", got, want, err)
 	}
@@ -570,7 +551,7 @@ func TestValidateClaims_AZPWithoutClientID(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := idtoken.ValidateClaims(tc.claims, "RS256",
+			err := idtoken.ValidateClaims(tc.claims, "RS256", idtoken.NoNonce(),
 				idtoken.WithNow(fixedNow),
 				idtoken.WithTrustedAudiences(testClientID),
 				idtoken.WithAZPValidation(),
@@ -589,7 +570,7 @@ func TestValidateClaims_AZPWithoutClientID(t *testing.T) {
 // configuration error before touching the token: a malformed token and a nil
 // key set would otherwise fail base validation first.
 func TestValidateIDToken_AZPWithoutClientID(t *testing.T) {
-	_, err := idtoken.ValidateIDToken(context.Background(), "not-a-jwt", nil,
+	_, err := idtoken.ValidateIDToken(context.Background(), "not-a-jwt", nil, idtoken.NoNonce(),
 		idtoken.WithIssuer(wrapperIssuer),
 		idtoken.WithAZPValidation(),
 	)
@@ -602,7 +583,7 @@ func TestValidateIDToken_AZPWithoutClientID(t *testing.T) {
 // sub is reported ahead of an untrusted audience.
 func TestValidateClaims_SubCheckedBeforeAudience(t *testing.T) {
 	claims := with(map[string]any{"sub": nil, "aud": []any{testClientID, "other-client-9x"}})
-	err := idtoken.ValidateClaims(claims, "RS256", idtoken.WithNow(fixedNow), idtoken.WithClientID(testClientID))
+	err := idtoken.ValidateClaims(claims, "RS256", idtoken.NoNonce(), idtoken.WithNow(fixedNow), idtoken.WithClientID(testClientID))
 	if got, want := profileReason(t, err), idtoken.ReasonMissingSub; got != want {
 		t.Fatalf("reason = %q, want %q (err: %v)", got, want, err)
 	}
@@ -614,7 +595,7 @@ func TestValidateClaims_SubCheckedBeforeAudience(t *testing.T) {
 // here — that belongs in middleware).
 func TestValidateClaims_DoesNotRejectAccessTokenShape(t *testing.T) {
 	claims := with(map[string]any{"scope": "openid profile", "client_id": testClientID})
-	err := idtoken.ValidateClaims(claims, "RS256", idtoken.WithNow(fixedNow), idtoken.WithClientID(testClientID))
+	err := idtoken.ValidateClaims(claims, "RS256", idtoken.NoNonce(), idtoken.WithNow(fixedNow), idtoken.WithClientID(testClientID))
 	if err != nil {
 		t.Fatalf("expected accept for an id-token profile with access-token-like extras, got %v", err)
 	}
@@ -704,7 +685,7 @@ func TestValidateIDToken_BaseProfile(t *testing.T) {
 		"auth_time": fixedNowUnix - 100,
 	})
 
-	claims, err := idtoken.ValidateIDToken(context.Background(), tok, set,
+	claims, err := idtoken.ValidateIDToken(context.Background(), tok, set, idtoken.NoNonce(),
 		idtoken.WithIssuer(wrapperIssuer),
 		idtoken.WithClientID(testClientID),
 		idtoken.WithAccessToken(rs256AccessToken),
@@ -740,7 +721,7 @@ func TestValidateIDToken_WrongAudience(t *testing.T) {
 		"exp": fixedNowUnix + 3600,
 	})
 
-	_, err := idtoken.ValidateIDToken(context.Background(), tok, set,
+	_, err := idtoken.ValidateIDToken(context.Background(), tok, set, idtoken.NoNonce(),
 		idtoken.WithIssuer(wrapperIssuer),
 		idtoken.WithClientID("some-other-client"),
 		idtoken.WithNow(fixedNow),
@@ -772,12 +753,12 @@ func TestValidateIDToken_UntrustedAudience(t *testing.T) {
 		idtoken.WithNow(fixedNow),
 	}
 
-	_, err := idtoken.ValidateIDToken(context.Background(), tok, set, base...)
+	_, err := idtoken.ValidateIDToken(context.Background(), tok, set, idtoken.NoNonce(), base...)
 	if got, want := profileReason(t, err), idtoken.ReasonUntrustedAudience; got != want {
 		t.Fatalf("reason = %q, want %q (err: %v)", got, want, err)
 	}
 
-	claims, err := idtoken.ValidateIDToken(context.Background(), tok, set,
+	claims, err := idtoken.ValidateIDToken(context.Background(), tok, set, idtoken.NoNonce(),
 		append(base, idtoken.WithTrustedAudiences("other-client-9x"))...)
 	if err != nil {
 		t.Fatalf("expected accept with the second audience trusted, got %v", err)
@@ -803,10 +784,9 @@ func TestValidateIDToken_ProfileFailure(t *testing.T) {
 		"nonce": "the-real-nonce",
 	})
 
-	_, err := idtoken.ValidateIDToken(context.Background(), tok, set,
+	_, err := idtoken.ValidateIDToken(context.Background(), tok, set, idtoken.SentNonce("not-the-nonce"),
 		idtoken.WithIssuer(wrapperIssuer),
 		idtoken.WithClientID(testClientID),
-		idtoken.WithNonce("not-the-nonce"),
 		idtoken.WithNow(fixedNow),
 	)
 	var pe *idtoken.ProfileError
@@ -833,12 +813,12 @@ func TestValidateIDToken_IssuerRequired(t *testing.T) {
 	})
 	base := []idtoken.Option{idtoken.WithClientID(testClientID), idtoken.WithNow(fixedNow)}
 
-	if _, err := idtoken.ValidateIDToken(context.Background(), tok, set,
+	if _, err := idtoken.ValidateIDToken(context.Background(), tok, set, idtoken.NoNonce(),
 		append(base, idtoken.WithIssuer(wrapperIssuer))...); err != nil {
 		t.Fatalf("control: the token must validate with its issuer, got %v", err)
 	}
 
-	_, err := idtoken.ValidateIDToken(context.Background(), tok, set,
+	_, err := idtoken.ValidateIDToken(context.Background(), tok, set, idtoken.NoNonce(),
 		append(base, idtoken.WithIssuer("https://other-op.example.com"))...)
 	var cve *jwt.ClaimValidationError
 	if !errors.As(err, &cve) || cve.Claim != "iss" {
@@ -860,7 +840,7 @@ func TestValidateIDToken_IssuerRequired(t *testing.T) {
 	for name, opts := range cases {
 		t.Run(name, func(t *testing.T) {
 			for keys, ks := range map[string]*jwks.JSONWebKeySet{"key set": set, "nil key set": nil} {
-				_, err := idtoken.ValidateIDToken(context.Background(), tok, ks, opts...)
+				_, err := idtoken.ValidateIDToken(context.Background(), tok, ks, idtoken.NoNonce(), opts...)
 				if !errors.Is(err, idtoken.ErrIssuerRequired) {
 					t.Fatalf("%s: err = %v, want ErrIssuerRequired", keys, err)
 				}
@@ -879,7 +859,7 @@ func TestValidateIDToken_IssuerRequired(t *testing.T) {
 // checks: a missing issuer is reported ahead of WithAZPValidation without a
 // client_id, and both ahead of the malformed token.
 func TestValidateIDToken_IssuerCheckedFirst(t *testing.T) {
-	_, err := idtoken.ValidateIDToken(context.Background(), "not-a-jwt", nil, idtoken.WithAZPValidation())
+	_, err := idtoken.ValidateIDToken(context.Background(), "not-a-jwt", nil, idtoken.NoNonce(), idtoken.WithAZPValidation())
 	if !errors.Is(err, idtoken.ErrIssuerRequired) {
 		t.Fatalf("err = %v, want ErrIssuerRequired", err)
 	}
