@@ -27,19 +27,22 @@ func (e *UserInfoError) Error() string {
 }
 
 // SubjectErrorKind says which OIDC Core 1.0 §5.3.2 subject check a
-// [SubjectError] failed.
+// [SubjectError] failed. The zero value is not a kind, so a zero-valued
+// SubjectError never reads as one of the checks.
 type SubjectErrorKind int
 
+// The kinds have explicit values rather than iota: they are stable, and the
+// zero value stays reserved for "not a kind".
 const (
 	// SubjectMissing: the response has no non-empty string "sub" claim.
-	SubjectMissing SubjectErrorKind = iota + 1
+	SubjectMissing SubjectErrorKind = 1
 	// SubjectMismatch: the response "sub" differs from the expected subject,
 	// the ID token's "sub".
-	SubjectMismatch
+	SubjectMismatch SubjectErrorKind = 2
 	// SubjectUnverifiable: the response is a signed or encrypted JWT
 	// (application/jwt), whose "sub" cannot be compared before its signature
 	// is verified. The JWT is on [SubjectError.UnverifiedJWT].
-	SubjectUnverifiable
+	SubjectUnverifiable SubjectErrorKind = 3
 )
 
 // String returns the kind's stable name: "missing", "mismatch",
@@ -105,14 +108,15 @@ func (e SubjectError) GoString() string {
 // Format routes every fmt verb through Error or GoString, so a %+v of the
 // struct cannot print the JWT.
 func (e SubjectError) Format(f fmt.State, verb rune) {
-	switch {
-	case verb == 'v' && f.Flag('#'):
+	if verb == 'v' && f.Flag('#') {
 		_, _ = io.WriteString(f, e.GoString())
-	case verb == 'q':
-		_, _ = fmt.Fprintf(f, "%q", e.Error())
-	default:
-		_, _ = io.WriteString(f, e.Error())
+		return
 	}
+	if verb == 'q' {
+		_, _ = fmt.Fprintf(f, "%q", e.Error())
+		return
+	}
+	_, _ = io.WriteString(f, e.Error())
 }
 
 // Is matches [ErrSubject] and the sentinel of e's kind.

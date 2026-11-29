@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -502,6 +503,56 @@ func TestSubjectErrorKind_String(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("kind names = %v, want %v", got, want)
+	}
+}
+
+// Every fmt verb has a pinned output: %#v is GoString (JWT redacted), %q is
+// the quoted Error, and every other verb is Error, for the error and a value
+// copy alike.
+func TestSubjectError_FormatVerbs(t *testing.T) {
+	se := SubjectError{Kind: SubjectUnverifiable, Expected: fixtureSub, UnverifiedJWT: "a.b.c"}
+	msg := se.Error()
+	goStr := `userinfo.SubjectError{Kind:unverifiable, Expected:"` + fixtureSub + `", Actual:"", UnverifiedJWT:"<redacted>"}`
+	want := map[string]string{
+		"%v":  msg,
+		"%+v": msg,
+		"%s":  msg,
+		"%#v": goStr,
+		"%q":  strconv.Quote(msg),
+	}
+	for verb, w := range want {
+		if got := fmt.Sprintf(verb, se); got != w {
+			t.Errorf("fmt %s of a SubjectError value = %q, want %q", verb, got, w)
+		}
+		if got := fmt.Sprintf(verb, &se); got != w {
+			t.Errorf("fmt %s of a *SubjectError = %q, want %q", verb, got, w)
+		}
+	}
+}
+
+// The kinds have stable values and the zero value is no kind: it matches only
+// ErrSubject, never a kind sentinel, and its message is the generic one.
+func TestSubjectErrorKind_ValuesAndZero(t *testing.T) {
+	got := map[SubjectErrorKind]int{
+		SubjectMissing:      int(SubjectMissing),
+		SubjectMismatch:     int(SubjectMismatch),
+		SubjectUnverifiable: int(SubjectUnverifiable),
+	}
+	want := map[SubjectErrorKind]int{SubjectMissing: 1, SubjectMismatch: 2, SubjectUnverifiable: 3}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("kind values = %v, want %v", got, want)
+	}
+	var zero SubjectError
+	gotIs := map[error]bool{}
+	for _, target := range []error{ErrSubject, ErrSubjectMissing, ErrSubjectMismatch, ErrSubjectUnverifiable} {
+		gotIs[target] = errors.Is(zero, target)
+	}
+	wantIs := map[error]bool{ErrSubject: true, ErrSubjectMissing: false, ErrSubjectMismatch: false, ErrSubjectUnverifiable: false}
+	if !reflect.DeepEqual(gotIs, wantIs) {
+		t.Errorf("errors.Is of a zero-kind SubjectError = %v, want %v", gotIs, wantIs)
+	}
+	if got, w := zero.Error(), "userinfo: subject check failed"; got != w {
+		t.Errorf("zero-kind Error() = %q, want %q", got, w)
 	}
 }
 
