@@ -212,17 +212,15 @@
       "when": "An explicit method has no credential; raised before any request.",
       "go": {
         "status": "diverges",
-        "note": "An explicit method with an empty secret sends a public request.",
+        "note": "Outside the client credentials grant, an explicit method with an empty secret sends a public request.",
         "issues": [
-          1163,
           1000
         ]
       },
       "rust": {
         "status": "diverges",
-        "note": "An explicit method with no secret sends a public request.",
+        "note": "Outside the client credentials grant, an explicit method with no secret sends a public request.",
         "issues": [
-          1163,
           1000
         ]
       }

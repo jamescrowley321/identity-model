@@ -334,6 +334,16 @@ request_client_credentials_token(
 )
 ```
 
+The client credentials grant has no public form: it is for confidential
+clients only and the client MUST authenticate (RFC 6749 §4.4, §4.4.2,
+[#1163](https://github.com/jamescrowley321/identity-model/issues/1163)). A
+`ClientCredentialsTokenRequest` with no `client_secret`, `private_key_jwt` or
+`mtls`, an empty `client_secret`, or `client_auth_method=ClientAuthMethod.NONE`
+used to be sent with only `client_id` in the body. It now raises
+`ClientAuthMethodError` (`ClientAuthMethodErrorReason.MISSING_CREDENTIAL`)
+and sends nothing. Set the client's credential. The other grants keep their
+public-client form.
+
 ### `PrivateKeyJwt` requires `issuer`; the assertion `aud` is the issuer ([#950](https://github.com/jamescrowley321/identity-model/issues/950), [#1120](https://github.com/jamescrowley321/identity-model/issues/1120))
 
 `PrivateKeyJwt.audience` is removed. `PrivateKeyJwt` takes a required,

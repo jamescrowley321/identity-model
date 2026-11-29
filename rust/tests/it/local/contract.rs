@@ -1508,7 +1508,7 @@ fn cfg_client_secret_empty() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
         let result = client_credentials_with(&server, Some("")).await;
-        refused_before_request(&server, "client_secret = \"\"", result, untyped).await
+        refused_before_request(&server, "client_secret = \"\"", result, configuration).await
     })
 }
 
@@ -1517,7 +1517,7 @@ fn cfg_client_secret_omitted() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
         let result = client_credentials_with(&server, None).await;
-        refused_before_request(&server, "client_secret omitted", result, untyped).await
+        refused_before_request(&server, "client_secret omitted", result, configuration).await
     })
 }
 
