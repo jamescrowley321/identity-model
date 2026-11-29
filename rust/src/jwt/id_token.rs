@@ -544,7 +544,7 @@ pub fn validate_id_token_claims(
         && !audiences.iter().any(|aud| aud == client_id)
     {
         return Err(IdentityError::AudienceMismatch {
-            expected: client_id.to_string(),
+            expected: Some(client_id.to_string()),
             actual: audiences.to_vec(),
         });
     }
@@ -678,8 +678,10 @@ fn validate_hash_binding(
 /// - [`IdentityError::IdTokenUntrustedAudience`] — the token's `aud` carries
 ///   a value the client does not trust (§3.1.3.7 step 3).
 /// - [`IdentityError::AudienceMismatch`] — the token's `aud` does not list the
-///   `client_id` (§3.1.3.7 step 3), from the base check when `base` sets the
-///   audience, else from the profile.
+///   `client_id` (§3.1.3.7 step 3). The base check expects `base`'s audience
+///   or, when `base` sets none, the `client_id` (a base check with no
+///   expected audience would reject every token that names one, JWT-019); the
+///   profile then requires the `client_id` itself.
 /// - the ID-Token-profile errors of [`validate_id_token_claims`] when another
 ///   profile rule fails.
 /// - the transport/parse errors of
@@ -712,11 +714,18 @@ pub async fn validate_id_token(
     check_azp_config(&effective)?;
     // §3.1.3.7 step 3 binds the token to this client's `client_id`; with none
     // configured there is nothing to bind it to.
-    if effective.client_id.is_none() {
+    let Some(client_id) = effective.client_id.clone() else {
         return Err(IdentityError::IdTokenClientIdRequired);
-    }
+    };
+    // The base validation expects an audience, or it rejects every token that
+    // names one (RFC 7519 §4.1.3, JWT-019). The client_id doubles as that
+    // audience when the base options name none.
+    let base = ValidationOptions {
+        expected_audience: base.expected_audience.clone().or(Some(client_id)),
+        ..base.clone()
+    };
 
-    let claims = validate_token_with_jwks(id_token, jwks, jwks_uri, base).await?;
+    let claims = validate_token_with_jwks(id_token, jwks, jwks_uri, &base).await?;
     // The signature was verified under exactly this header `alg`, so reading it
     // back is the *verified* algorithm, not an unauthenticated header read.
     let header_alg = parse_header_alg(id_token)?;
@@ -950,7 +959,7 @@ mod tests {
     /// `s6BhdRkqt3` client id is rejected with.
     fn client_id_not_in_aud(actual: &[&str]) -> IdentityError {
         IdentityError::AudienceMismatch {
-            expected: "s6BhdRkqt3".into(),
+            expected: Some("s6BhdRkqt3".into()),
             actual: actual.iter().map(|aud| (*aud).to_string()).collect(),
         }
     }
