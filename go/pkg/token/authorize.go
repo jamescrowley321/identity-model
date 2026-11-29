@@ -11,9 +11,10 @@ import (
 
 // ErrInvalidAuthorizationRequest is returned by [AuthorizationURL], before
 // anything is built, for a blank or unparseable authorization endpoint, an
-// extra parameter that names a reserved parameter, a code_challenge without
-// its code_challenge_method (or the reverse, RFC 7636 §4.3), or a method other
-// than S256 or plain. The error text names the cause.
+// extra parameter that names a reserved parameter, an endpoint query that
+// already carries a parameter the request sets (RFC 6749 §3.1), a
+// code_challenge without its code_challenge_method (or the reverse, RFC 7636
+// §4.3), or a method other than S256 or plain. The error text names the cause.
 var ErrInvalidAuthorizationRequest = errors.New("token: invalid authorization request")
 
 // ProtocolParameterReason names the request-parameter rule a
@@ -130,11 +131,13 @@ func WithAuthorizationParam(name, value string) AuthorizeOption {
 // The URL carries client_id, redirect_uri, scope (default "openid") and
 // response_type (default "code"); state, nonce and the PKCE parameters only
 // when their options are given; and every [WithAuthorizationParam]. The
-// endpoint's fragment is dropped and its query kept.
+// endpoint's fragment is dropped and its other query parameters kept.
 //
 // Errors, returned before anything is built: [ErrInvalidAuthorizationRequest]
-// for a blank or unparseable endpoint, a reserved extra parameter, or an
-// unpaired or unknown PKCE method; a [*ProtocolParameterError] when
+// for a blank or unparseable endpoint, a reserved extra parameter, an
+// endpoint query that already names a reserved or extra parameter (RFC 6749
+// §3.1: a parameter MUST NOT be sent more than once), or an unpaired or
+// unknown PKCE method; a [*ProtocolParameterError] when
 // redirectURI, or a resource extra parameter, is not an absolute URI without
 // a fragment (RFC 6749 §3.1.2, RFC 8707 §2).
 func AuthorizationURL(authorizationEndpoint, clientID, redirectURI string, opts ...AuthorizeOption) (string, error) {
@@ -168,8 +171,12 @@ func AuthorizationURL(authorizationEndpoint, clientID, redirectURI string, opts 
 	}
 
 	endpoint, _, _ := strings.Cut(authorizationEndpoint, "#")
-	if _, err := url.Parse(endpoint); err != nil {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
 		return "", fmt.Errorf("%w: authorization endpoint %q: %w", ErrInvalidAuthorizationRequest, endpoint, err)
+	}
+	if err := checkEndpointQuery(parsed.RawQuery, cfg.extra); err != nil {
+		return "", err
 	}
 
 	params := url.Values{}
@@ -199,6 +206,28 @@ func AuthorizationURL(authorizationEndpoint, clientID, redirectURI string, opts 
 		}
 	}
 	return endpoint + separator + params.Encode(), nil
+}
+
+// checkEndpointQuery refuses an endpoint query that already carries a
+// parameter the request sets: a reserved parameter (whether or not its option
+// is given) or an extra parameter's name. RFC 6749 §3.1: request parameters
+// MUST NOT be included more than once. Names are compared after
+// percent-decoding; a name with an invalid escape is compared as written.
+func checkEndpointQuery(rawQuery string, extra map[string]string) error {
+	for piece := range strings.SplitSeq(rawQuery, "&") {
+		rawName, _, _ := strings.Cut(piece, "=")
+		name, err := url.QueryUnescape(rawName)
+		if err != nil {
+			// An invalid escape stays as written, as form decoding does.
+			name = rawName
+		}
+		_, isExtra := extra[name]
+		if isExtra || slices.Contains(reservedAuthorizeParams, name) {
+			return fmt.Errorf("%w: the authorization endpoint query already carries %q (RFC 6749 §3.1)",
+				ErrInvalidAuthorizationRequest, name)
+		}
+	}
+	return nil
 }
 
 // checkAbsoluteURIWithoutFragment reports a value that has no RFC 3986 §3.1
