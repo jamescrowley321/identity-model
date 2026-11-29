@@ -60,7 +60,11 @@ func WithExpectedIssuer(issuer string) Option {
 }
 
 // WithExpectedAudience requires the token's aud claim to contain audience
-// (JWT-008, RFC 7519 §4.1.3). When unset, aud is not checked.
+// (JWT-008, RFC 7519 §4.1.3). Unset or empty, the caller identifies with no
+// audience: a token whose aud names one (a non-empty string or array) is
+// rejected with a *[ClaimValidationError] on aud, and only a token whose aud is
+// absent, null, "" or [] passes (JWT-019, RFC 8725 §3.9). No option turns the
+// aud check off.
 func WithExpectedAudience(audience string) Option {
 	return func(c *config) { c.expectedAudience = audience }
 }
