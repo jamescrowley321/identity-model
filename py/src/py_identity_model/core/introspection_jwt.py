@@ -27,6 +27,7 @@ from ..exceptions import (
     InvalidIssuerException,
     KeyAlgorithmMismatchException,
     KeyNotFoundException,
+    NumericDateClaimError,
     TokenExpiredException,
     TokenValidationException,
 )
@@ -52,6 +53,7 @@ _TOKEN_INTROSPECTION_CLAIM = "token_introspection"
 _CLAIM_ERRORS = (
     InvalidAudienceException,
     InvalidIssuerException,
+    NumericDateClaimError,
     TokenExpiredException,
 )
 # PyJWT claim failures that the shared decoder wraps in TokenValidationException.

@@ -109,7 +109,7 @@ struct TokenSpec {
     #[serde(default)]
     claims: Map<String, Value>,
     /// Emitted verbatim (no duration resolution) and overriding `claims`, so a
-    /// vector can carry a non-numeric exp/nbf/iat (JWT-018).
+    /// vector can carry a non-numeric exp/nbf/iat (JWT-020).
     #[serde(default)]
     literal_claims: Map<String, Value>,
 }
