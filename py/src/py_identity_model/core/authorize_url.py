@@ -5,7 +5,7 @@ Constructs the authorization endpoint URL with all required and optional
 query parameters for the authorization code flow.
 """
 
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from .validators import validate_absolute_uri_without_fragment
 
@@ -62,8 +62,10 @@ def build_authorization_url(  # noqa: PLR0913  # RFC 6749 §4.1.1 + RFC 7636 §4
         ValueError: If *extra_params* contains a reserved OAuth parameter,
             if *code_challenge* is given without *code_challenge_method*
             (or vice versa per RFC 7636 §4.3), if *authorization_endpoint*
-            is empty, or if *code_challenge_method* is not ``"S256"``
-            or ``"plain"``.
+            is empty, if its query already carries a reserved OAuth
+            parameter or an *extra_params* name (RFC 6749 §3.1: a request
+            parameter MUST NOT be included more than once), or if
+            *code_challenge_method* is not ``"S256"`` or ``"plain"``.
         ProtocolParameterError: If *redirect_uri*, or a ``resource`` in
             *extra_params*, is not an absolute URI or has a fragment
             (RFC 6749 §3.1.2, RFC 8707 §2).
@@ -106,6 +108,15 @@ def build_authorization_url(  # noqa: PLR0913  # RFC 6749 §4.1.1 + RFC 7636 §4
     if parsed.fragment:
         authorization_endpoint = authorization_endpoint.split("#", 1)[0]
         parsed = urlparse(authorization_endpoint)
+
+    # RFC 6749 §3.1: request parameters MUST NOT be included more than once,
+    # so the endpoint's own query may not name one the request sets.
+    request_names = _RESERVED_PARAMS | extra_params.keys()
+    for name, _ in parse_qsl(parsed.query, keep_blank_values=True):
+        if name in request_names:
+            raise ValueError(
+                f"authorization_endpoint query already carries {name!r} (RFC 6749 §3.1)"
+            )
 
     params: dict[str, str] = {
         "client_id": client_id,

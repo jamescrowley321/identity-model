@@ -1,5 +1,6 @@
 """Unit tests for authorization URL builder."""
 
+import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -169,6 +170,32 @@ class TestBuildAuthorizationUrl:
                 redirect_uri="https://app.com/cb",
                 code_challenge="challenge123",
                 code_challenge_method="foo",
+            )
+
+    @pytest.mark.parametrize(
+        ("endpoint", "extra", "name"),
+        [
+            (f"{AUTHZ_ENDPOINT}?client_id=old", {}, "client_id"),
+            (f"{AUTHZ_ENDPOINT}?a=1&state=s1", {}, "state"),
+            (f"{AUTHZ_ENDPOINT}?nonce", {}, "nonce"),
+            (f"{AUTHZ_ENDPOINT}?response%5ftype=code", {}, "response_type"),
+            (f"{AUTHZ_ENDPOINT}?prompt=none", {"prompt": "login"}, "prompt"),
+        ],
+        ids=["client-id", "state", "no-value", "encoded-name", "extra-name"],
+    )
+    def test_endpoint_query_parameter_the_request_sets_raises(
+        self, endpoint, extra, name
+    ):
+        """RFC 6749 §3.1: a request parameter MUST NOT be sent more than once."""
+        message = (
+            f"authorization_endpoint query already carries '{name}' (RFC 6749 §3.1)"
+        )
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            build_authorization_url(
+                endpoint,
+                client_id="app1",
+                redirect_uri="https://app.com/cb",
+                **extra,
             )
 
     def test_plain_code_challenge_method_accepted(self):
