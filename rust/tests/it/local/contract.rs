@@ -343,8 +343,15 @@ impl Capability {
         }
         shape.language("go", &self.go);
         shape.language("rust", &self.rust);
+        let mut input_names = BTreeSet::new();
         for input in &self.inputs {
             let at = format!("inputs/{}", input.name);
+            if !input_names.insert(input.name.as_str()) {
+                shape.fail(
+                    &at,
+                    "duplicate input: a later status would hide the earlier one",
+                );
+            }
             shape.text(&format!("{at}/name"), &input.name);
             shape.text(&format!("{at}/python"), &input.python);
             shape.text(&format!("{at}/missing"), &input.missing);
@@ -2191,6 +2198,30 @@ fn vector_file_with(cases: &[(&str, &str, &[&str])]) -> String {
         "tests": tests,
     })
     .to_string()
+}
+
+/// Two inputs with the same name would let the later status hide the earlier
+/// one wherever inputs are keyed by name, so the shape check refuses them.
+#[test]
+fn duplicate_manifest_input_is_refused() {
+    let text = std::fs::read_to_string(format!("{CONTRACT_DIR}/userinfo.json"))
+        .expect("read userinfo.json");
+    let mut doc: serde_json::Value = serde_json::from_str(&text).expect("decode userinfo.json");
+    let first = doc["inputs"][0].clone();
+    let name = first["name"].as_str().expect("input name").to_owned();
+    doc["inputs"] = serde_json::json!([first.clone(), first]);
+    let capability: Capability = serde_json::from_value(doc).expect("decode capability");
+    let mut shape = Shape {
+        file: "userinfo.json",
+        problems: Vec::new(),
+    };
+    capability.check_shape(&mut shape);
+    assert_eq!(
+        shape.problems,
+        vec![format!(
+            "userinfo.json: inputs/{name}: duplicate input: a later status would hide the earlier one"
+        )]
+    );
 }
 
 #[test]
