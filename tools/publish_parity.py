@@ -166,7 +166,12 @@ def _dep_names(requires: list[str]) -> set[str]:
 
 
 def compare(
-    built: Path, baseline_bytes: bytes, version: str, *, strict: bool
+    built: Path,
+    baseline_bytes: bytes,
+    version: str,
+    *,
+    strict: bool,
+    allow_dropped: frozenset[str] = frozenset(),
 ) -> tuple[list[str], list[str]]:
     """Return ``(regressions, notes)`` comparing the built wheel to the baseline."""
     regressions: list[str] = []
@@ -180,8 +185,18 @@ def compare(
         zipfile.ZipFile(io.BytesIO(baseline_bytes)) as pz,
     ):
         built_tree, base_tree = _module_tree(bz), _module_tree(pz)
+        dropped_modules = base_tree - built_tree
         regressions.extend(
-            f"module DROPPED vs {version}: {m}" for m in sorted(base_tree - built_tree)
+            f"module DROPPED vs {version}: {m}"
+            for m in sorted(dropped_modules - allow_dropped)
+        )
+        notes.extend(
+            f"module dropped vs {version} (allowed): {m}"
+            for m in sorted(dropped_modules & allow_dropped)
+        )
+        regressions.extend(
+            f"--allow-dropped {m} is stale: not dropped vs {version}"
+            for m in sorted(allow_dropped - dropped_modules)
         )
         for a in sorted(built_tree - base_tree):
             flag(regression=False, msg=f"module added vs {version}: {a}")
@@ -248,6 +263,13 @@ def main() -> int:
         action="store_true",
         help="treat every difference (not just regressions) as a failure",
     )
+    parser.add_argument(
+        "--allow-dropped",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="wheel path whose removal is intended; fails if it is not dropped",
+    )
     args = parser.parse_args()
 
     print(f"[parity] building {args.package} from py/ ...")
@@ -256,7 +278,13 @@ def main() -> int:
     version, baseline_bytes = download_baseline_wheel(args.package, args.baseline)
     print(f"[parity] baseline: {args.package} {version} from PyPI")
 
-    regressions, notes = compare(built, baseline_bytes, version, strict=args.strict)
+    regressions, notes = compare(
+        built,
+        baseline_bytes,
+        version,
+        strict=args.strict,
+        allow_dropped=frozenset(args.allow_dropped),
+    )
     for note in notes:
         print(f"[parity] note: {note}")
     if regressions:
