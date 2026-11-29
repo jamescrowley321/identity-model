@@ -134,8 +134,9 @@ pub struct AuthorizationUrlBuilder {
     response_type: String,
     state: Option<String>,
     nonce: Option<String>,
-    code_challenge: String,
-    code_challenge_method: String,
+    /// The PKCE `(code_challenge, code_challenge_method)`; `None` until
+    /// [`code_challenge`](Self::code_challenge) is called.
+    pkce: Option<(String, String)>,
     extra: Vec<(String, String)>,
 }
 
@@ -150,8 +151,7 @@ impl AuthorizationUrlBuilder {
             response_type: DEFAULT_RESPONSE_TYPE.to_string(),
             state: None,
             nonce: None,
-            code_challenge: String::new(),
-            code_challenge_method: String::new(),
+            pkce: None,
             extra: Vec::new(),
         }
     }
@@ -185,10 +185,10 @@ impl AuthorizationUrlBuilder {
 
     /// Sets the PKCE `code_challenge` and `code_challenge_method`
     /// (RFC 7636 §4.3). Both must be non-empty and the method `S256` or
-    /// `plain`; [`build`](Self::build) refuses anything else.
+    /// `plain`; [`build`](Self::build) refuses anything else, so an empty pair
+    /// is an error, never "no PKCE".
     pub fn code_challenge(mut self, challenge: &str, method: &str) -> Self {
-        self.code_challenge = challenge.to_string();
-        self.code_challenge_method = method.to_string();
+        self.pkce = Some((challenge.to_string(), method.to_string()));
         self
     }
 
@@ -227,8 +227,8 @@ impl AuthorizationUrlBuilder {
     ///   a reserved extra parameter, an endpoint query that already names a
     ///   reserved or extra parameter (compared after percent-decoding; RFC 6749
     ///   §3.1: a parameter MUST NOT be sent more than once), a
-    ///   `code_challenge` without its method (or the reverse), or a method
-    ///   other than `S256` or `plain`;
+    ///   [`code_challenge`](Self::code_challenge) whose challenge or method is
+    ///   empty, or a method other than `S256` or `plain`;
     /// - [`IdentityError::ProtocolParameter`] when `redirect_uri`, or a
     ///   `resource` extra parameter, is not an absolute URI without a fragment
     ///   (RFC 6749 §3.1.2, RFC 8707 §2).
@@ -250,18 +250,18 @@ impl AuthorizationUrlBuilder {
                 "extra parameter {name:?} is reserved"
             )));
         }
-        if self.code_challenge.is_empty() != self.code_challenge_method.is_empty() {
-            return Err(IdentityError::Configuration(
-                "code_challenge and code_challenge_method must both be set or both be omitted (RFC 7636 §4.3)"
-                    .to_string(),
-            ));
-        }
-        let method = self.code_challenge_method.as_str();
-        if !method.is_empty() && method != CHALLENGE_METHOD_S256 && method != CHALLENGE_METHOD_PLAIN
-        {
-            return Err(IdentityError::Configuration(format!(
-                "code_challenge_method must be \"S256\" or \"plain\", got {method:?}"
-            )));
+        if let Some((challenge, method)) = &self.pkce {
+            if challenge.is_empty() || method.is_empty() {
+                return Err(IdentityError::Configuration(
+                    "code_challenge and code_challenge_method must both be non-empty (RFC 7636 §4.3)"
+                        .to_string(),
+                ));
+            }
+            if method != CHALLENGE_METHOD_S256 && method != CHALLENGE_METHOD_PLAIN {
+                return Err(IdentityError::Configuration(format!(
+                    "code_challenge_method must be \"S256\" or \"plain\", got {method:?}"
+                )));
+            }
         }
         check_absolute_uri_without_fragment(&self.redirect_uri, "redirect_uri")?;
         if let Some((_, resource)) = self.extra.iter().find(|(name, _)| name == "resource") {
@@ -297,9 +297,9 @@ impl AuthorizationUrlBuilder {
             if let Some(nonce) = &self.nonce {
                 query.append_pair("nonce", nonce);
             }
-            if !self.code_challenge.is_empty() {
+            if let Some((challenge, method)) = &self.pkce {
                 query
-                    .append_pair("code_challenge", &self.code_challenge)
+                    .append_pair("code_challenge", challenge)
                     .append_pair("code_challenge_method", method);
             }
             for (name, value) in &self.extra {
@@ -622,7 +622,8 @@ mod tests {
     fn refuses_invalid_arguments() {
         let config = |m: &str| Err(IdentityError::Configuration(m.to_string()));
         let required = "the authorization endpoint is required";
-        let unpaired = "code_challenge and code_challenge_method must both be set or both be omitted (RFC 7636 §4.3)";
+        let unpaired =
+            "code_challenge and code_challenge_method must both be non-empty (RFC 7636 §4.3)";
         let cases = [
             (authorization_url("", "c", REDIRECT), config(required)),
             (authorization_url(" \t", "c", REDIRECT), config(required)),
@@ -673,6 +674,7 @@ mod tests {
             ),
             (builder().code_challenge(CHALLENGE, ""), config(unpaired)),
             (builder().code_challenge("", "S256"), config(unpaired)),
+            (builder().code_challenge("", ""), config(unpaired)),
             (
                 builder().code_challenge(CHALLENGE, "S512"),
                 config(r#"code_challenge_method must be "S256" or "plain", got "S512""#),
