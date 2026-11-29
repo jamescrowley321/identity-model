@@ -11,7 +11,7 @@
 //	key, ok := set.ResolveKey("rsa-sig-key")
 //
 // Behaviour is governed by the cross-language spec-vector contract in
-// spec/vectors/jwks.json (test IDs JWKS-001..JWKS-011) and the capability
+// spec/vectors/jwks.json (test IDs JWKS-001..JWKS-012) and the capability
 // definitions in spec/capabilities.md:
 //
 //   - The key set is fetched and parsed into typed [JSONWebKey] values, each
@@ -23,7 +23,10 @@
 //   - [JSONWebKeySet.ResolveSigningKey] resolves the key for a token header
 //     from the signing keys only (use absent or "sig", RFC 7517 §4.2): a use
 //     "enc" key never verifies a signature (JWKS-011). By kid when present,
-//     with the refresh on a miss; with no kid, the single signing key left
+//     with the refresh on a miss; when several signing keys share the kid
+//     (§4.5), the first whose kty, declared alg and, for ECDSA or a fully
+//     specified EdDSA alg, crv fit the header alg, else the first of them
+//     (JWKS-012); with no kid, the single signing key left
 //     after narrowing the in-memory set by alg and kty, with no refresh, a
 //     typed [AmbiguousKeyError] when more than one remains (JWKS-009) and a
 //     [KeyNotFoundError] when none does. A key that declares an alg other than
