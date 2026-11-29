@@ -87,7 +87,13 @@ The Go library ships the same profile as
 vectors. All three require the OP issuer: Go refuses a missing, empty or blank
 `WithIssuer` with `idtoken.ErrIssuerRequired`, and Rust a missing, empty or
 blank base `ValidationOptions` issuer with `IdentityError::IdTokenIssuerRequired`,
-in both cases before any key is fetched.
+in both cases before any key is fetched. Go and Rust also require the client
+id, on the claim-level validators too: Go `ValidateIDToken` and `ValidateClaims`
+refuse a missing or empty `WithClientID` with `idtoken.ErrClientIDRequired`, and
+Rust `validate_id_token_claims` refuses an options set with no `client_id`
+(`validate_id_token` one with neither a `client_id` nor a base audience) with
+`IdentityError::IdTokenClientIdRequired`, before any claim is read. Trusted
+audiences never stand in for the client id.
 
 ## Sync API
 
