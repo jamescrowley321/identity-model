@@ -122,16 +122,16 @@ func ClearCache() { globalCache.clear() }
 // miss. It returns a key whatever its use; to pick a key that verifies a
 // signature, use [JSONWebKeySet.ResolveSigningKey].
 func (s *JSONWebKeySet) ResolveKey(kid string) (*JSONWebKey, bool) {
-	return s.lookup(kid, anyKey)
+	return s.lookup(kid)
 }
 
-// lookup returns a copy of the first key whose kid matches and that satisfies
-// keep, scanning the in-memory set only.
-func (s *JSONWebKeySet) lookup(kid string, keep func(*JSONWebKey) bool) (*JSONWebKey, bool) {
+// lookup returns a copy of the first key whose kid matches, scanning the
+// in-memory set only.
+func (s *JSONWebKeySet) lookup(kid string) (*JSONWebKey, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for i := range s.Keys {
-		if s.Keys[i].Kid == kid && keep(&s.Keys[i]) {
+		if s.Keys[i].Kid == kid {
 			k := cloneKey(s.Keys[i])
 			return &k, true
 		}
@@ -139,8 +139,55 @@ func (s *JSONWebKeySet) lookup(kid string, keep func(*JSONWebKey) bool) (*JSONWe
 	return nil, false
 }
 
-// anyKey keeps every key.
-func anyKey(*JSONWebKey) bool { return true }
+// lookupSigning returns a copy of the signing key whose kid matches, scanning
+// the in-memory set only. When several share the kid (RFC 7517 §4.5) it is the
+// first that fits alg (see [keyFitsAlg]), else the first of them, so a key
+// that cannot verify the token still reaches the alg check in
+// [JSONWebKeySet.ResolveSigningKey] (JWKS-012).
+func (s *JSONWebKeySet) lookupSigning(kid, alg string) (*JSONWebKey, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var first *JSONWebKey
+	for i := range s.Keys {
+		k := &s.Keys[i]
+		if k.Kid != kid || !isSigningKey(k) {
+			continue
+		}
+		if keyFitsAlg(k, alg) {
+			c := cloneKey(*k)
+			return &c, true
+		}
+		if first == nil {
+			first = k
+		}
+	}
+	if first == nil {
+		return nil, false
+	}
+	c := cloneKey(*first)
+	return &c, true
+}
+
+// keyFitsAlg reports whether k can verify a token signed with alg: its kty is
+// the one alg needs (RFC 7518 §3.1), it declares no alg or alg (RFC 7517
+// §4.4), and for an ECDSA alg or a fully specified EdDSA alg its crv is the
+// curve alg is defined on (RFC 7518 §3.4, RFC 8812 §3.2, RFC 9864). No key
+// fits an empty alg.
+func keyFitsAlg(k *JSONWebKey, alg string) bool {
+	if alg == "" {
+		return false
+	}
+	if kty, ok := algKty[alg]; ok && k.Kty != kty {
+		return false
+	}
+	if k.Alg != "" && k.Alg != alg {
+		return false
+	}
+	if crv, ok := algCrv[alg]; ok && k.Crv != crv {
+		return false
+	}
+	return true
+}
 
 // isSigningKey reports whether k may verify a signature: its use is "sig" or
 // absent (RFC 7517 §4.2). A use "enc" key is for encryption only.
@@ -160,14 +207,13 @@ func isSigningKey(k *JSONWebKey) bool { return k.Use == "" || k.Use == "sig" }
 // Like [JSONWebKeySet.ResolveKey] it returns a key whatever its use; to pick a
 // key that verifies a signature, use [JSONWebKeySet.ResolveSigningKey].
 func (s *JSONWebKeySet) ResolveKeyWithRefresh(ctx context.Context, kid string) (*JSONWebKey, error) {
-	return s.resolveWithRefresh(ctx, kid, anyKey)
+	return s.resolveWithRefresh(ctx, kid, func() (*JSONWebKey, bool) { return s.lookup(kid) })
 }
 
-// resolveWithRefresh resolves the key whose kid matches and that satisfies
-// keep, with the throttled forced refresh on a miss described on
-// [JSONWebKeySet.ResolveKeyWithRefresh].
-func (s *JSONWebKeySet) resolveWithRefresh(ctx context.Context, kid string, keep func(*JSONWebKey) bool) (*JSONWebKey, error) {
-	if k, ok := s.lookup(kid, keep); ok {
+// resolveWithRefresh resolves kid with find, with the throttled forced refresh
+// on a miss described on [JSONWebKeySet.ResolveKeyWithRefresh].
+func (s *JSONWebKeySet) resolveWithRefresh(ctx context.Context, kid string, find func() (*JSONWebKey, bool)) (*JSONWebKey, error) {
+	if k, ok := find(); ok {
 		return k, nil
 	}
 	if s.cache.refreshThrottled(s.uri, s.cfg.refreshCooldown) {
@@ -176,7 +222,7 @@ func (s *JSONWebKeySet) resolveWithRefresh(ctx context.Context, kid string, keep
 	if err := s.ForceRefresh(ctx); err != nil {
 		return nil, err
 	}
-	if k, ok := s.lookup(kid, keep); ok {
+	if k, ok := find(); ok {
 		return k, nil
 	}
 	return nil, &KeyNotFoundError{Kid: kid}
@@ -191,6 +237,11 @@ func (s *JSONWebKeySet) resolveWithRefresh(ctx context.Context, kid string, keep
 // With a kid it is [JSONWebKeySet.ResolveKeyWithRefresh] over the signing keys:
 // a kid that names no signing key, including one that names only an enc key,
 // is a miss that gets the throttled forced refresh, then a [KeyNotFoundError].
+// When several signing keys share the kid (RFC 7517 §4.5) it is the first whose
+// kty is the one alg needs, whose alg is absent or equals alg, and, for an
+// ECDSA alg or a fully specified EdDSA alg (Ed25519, Ed448), whose crv is the
+// curve alg is defined on; when none fits, the first of them (JWKS-012). The
+// same choice is made in the set a forced refresh fetches.
 // With no kid (an OP may omit it when its set holds a single key, OIDC Core 1.0
 // §10.1) it scans the in-memory signing keys only, with no forced refresh:
 // while more than one remains, they are narrowed to keys whose alg is absent or
@@ -205,7 +256,7 @@ func (s *JSONWebKeySet) ResolveSigningKey(ctx context.Context, kid, alg string) 
 	var key *JSONWebKey
 	var err error
 	if kid != "" {
-		key, err = s.resolveWithRefresh(ctx, kid, isSigningKey)
+		key, err = s.resolveWithRefresh(ctx, kid, func() (*JSONWebKey, bool) { return s.lookupSigning(kid, alg) })
 	} else {
 		key, err = s.resolveKidless(alg)
 	}
@@ -247,6 +298,13 @@ var algKty = map[string]string{
 	"ES256": "EC", "ES384": "EC", "ES512": "EC", "ES256K": "EC",
 	"EdDSA": "OKP", "Ed25519": "OKP", "Ed448": "OKP",
 	"HS256": "oct", "HS384": "oct", "HS512": "oct",
+}
+
+// algCrv maps an ECDSA or fully specified EdDSA alg to the curve it is defined
+// on (RFC 7518 §3.4, RFC 8812 §3.2, RFC 9864). Plain EdDSA names no curve.
+var algCrv = map[string]string{
+	"ES256": "P-256", "ES384": "P-384", "ES512": "P-521", "ES256K": "secp256k1",
+	"Ed25519": "Ed25519", "Ed448": "Ed448",
 }
 
 // kidlessCandidates narrows keys to the signing keys that could verify a token
