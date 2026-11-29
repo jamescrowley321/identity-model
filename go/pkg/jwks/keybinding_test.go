@@ -1,6 +1,7 @@
 package jwks
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"sync"
@@ -39,6 +40,21 @@ func TestBindAlgorithm_SameMaterialUnderAnotherKidIsTheSameKey(t *testing.T) {
 	renamed := bindingKeyA
 	renamed.Kid = "renamed"
 	if err := s.BindAlgorithm(&renamed, "PS256"); !errors.Is(err, ErrKeyAlgorithmMismatch) {
+		t.Fatalf("err = %v, want ErrKeyAlgorithmMismatch", err)
+	}
+}
+
+func TestBindAlgorithm_CertificateMetadataDoesNotSplitAKey(t *testing.T) {
+	s := &JSONWebKeySet{}
+	first := bindingKeyA
+	first.Extra = map[string]json.RawMessage{"x5t": json.RawMessage(`"thumbprint-1"`)}
+	alias := bindingKeyA
+	alias.Kid = "alias"
+	alias.Extra = map[string]json.RawMessage{"x5t": json.RawMessage(`"thumbprint-2"`)}
+	if err := s.BindAlgorithm(&first, "RS256"); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	if err := s.BindAlgorithm(&alias, "PS256"); !errors.Is(err, ErrKeyAlgorithmMismatch) {
 		t.Fatalf("err = %v, want ErrKeyAlgorithmMismatch", err)
 	}
 }

@@ -8,8 +8,9 @@ import (
 // algBindings records the one algorithm each key with no alg is used with
 // (RFC 8725 §3.1). One instance belongs to one cached key set, so a key set
 // refetched by [JSONWebKeySet.ForceRefresh], by a TTL expiry or after
-// [ClearCache] starts unbound. A key is identified by its material, not its
-// kid. Safe for concurrent use.
+// [ClearCache] starts unbound. A key is identified by its material (kty, crv,
+// n, e, x, y, k), not its kid or certificate metadata. Safe for concurrent
+// use.
 type algBindings struct {
 	mu   sync.Mutex
 	algs map[string]string
@@ -39,19 +40,18 @@ func (b *algBindings) bind(k *JSONWebKey, alg string) error {
 	return nil
 }
 
-// keyMaterial renders the members of k that carry key material, leaving out
-// those that name or describe it (kid, alg, use, key_ops).
+// keyMaterial renders the members of k that carry public key material
+// (RFC 7518 §6, RFC 8037 §2). Names, uses and certificate metadata (kid, x5c,
+// x5t, ...) are left out, so two JWKs with the same material are one key.
 func keyMaterial(k *JSONWebKey) string {
-	m := make(map[string]any, 6+len(k.Extra))
-	for name, raw := range k.Extra {
-		if name != "key_ops" {
-			m[name] = raw
-		}
-	}
+	m := make(map[string]any, 7)
 	for name, v := range map[string]string{"kty": k.Kty, "n": k.N, "e": k.E, "crv": k.Crv, "x": k.X, "y": k.Y} {
 		if v != "" {
 			m[name] = v
 		}
+	}
+	if raw, ok := k.Extra["k"]; ok {
+		m["k"] = raw
 	}
 	b, _ := json.Marshal(m) // a map of strings and raw JSON always marshals
 	return string(b)
@@ -68,8 +68,9 @@ func keyMaterial(k *JSONWebKey) string {
 // [JSONWebKeySet.ForceRefresh], a TTL expiry or [ClearCache] starts unbound.
 //
 // [github.com/jamescrowley321/identity-model/go/pkg/jwt.Validate] calls it
-// once a token has validated, so a token that fails cannot bind a key. Call
-// it the same way when verifying with a key from this set by other means.
+// once a token has passed every check, so a refused token cannot bind a key.
+// Call it the same way when verifying with a key from this set by other
+// means.
 func (s *JSONWebKeySet) BindAlgorithm(key *JSONWebKey, alg string) error {
 	s.mu.Lock()
 	if s.bindings == nil {

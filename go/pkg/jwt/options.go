@@ -3,6 +3,8 @@ package jwt
 import (
 	"log/slog"
 	"time"
+
+	"github.com/jamescrowley321/identity-model/go/pkg/jwks"
 )
 
 // defaultAllowedAlgorithms is the set of accepted JWS algorithms when
@@ -30,7 +32,8 @@ type config struct {
 	logger           *slog.Logger
 	// notAccessToken skips the access-token typ rule (RFC 9701 §8.1). Only the
 	// module-internal jwtprofile.NotAccessToken option sets it.
-	notAccessToken bool
+	notAccessToken  bool
+	deferredBinding *DeferredAlgorithmBinding
 }
 
 // Option customises [Validate] via the functional-options pattern. The option
@@ -107,6 +110,32 @@ func WithNow(now func() time.Time) Option {
 // [RequireClaimValue], and [RequireScopes].
 func WithClaimsValidator(v ClaimsValidator) Option {
 	return func(c *config) { c.claimsValidator = v }
+}
+
+// WithDeferredAlgorithmBinding makes [Validate] record the key and algorithm a
+// validated token would bind in d instead of binding them (RFC 8725 §3.1, see
+// [jwks.JSONWebKeySet.BindAlgorithm]). A caller that runs further checks on
+// the token calls [DeferredAlgorithmBinding.Commit] after its last check, so a
+// token those checks refuse binds nothing.
+func WithDeferredAlgorithmBinding(d *DeferredAlgorithmBinding) Option {
+	return func(c *config) { c.deferredBinding = d }
+}
+
+// DeferredAlgorithmBinding holds the binding a [Validate] call made with
+// [WithDeferredAlgorithmBinding] left for its caller to commit.
+type DeferredAlgorithmBinding struct {
+	keySet *jwks.JSONWebKeySet
+	key    *jwks.JSONWebKey
+	alg    string
+}
+
+// Commit binds the recorded key to the recorded algorithm. It does nothing
+// when Validate recorded nothing (the token was refused).
+func (d *DeferredAlgorithmBinding) Commit() error {
+	if d.keySet == nil {
+		return nil
+	}
+	return d.keySet.BindAlgorithm(d.key, d.alg)
 }
 
 // WithLogger enables server-side logging of claims-validator outcomes through
