@@ -87,6 +87,9 @@ type TokenSpec struct {
 	// (Go time.ParseDuration) resolved relative to Options.Now; all other
 	// values are literal.
 	Claims map[string]any `json:"claims,omitempty"`
+	// LiteralClaims are emitted verbatim, with no duration resolution, and
+	// override Claims — so a vector can carry a non-numeric exp/nbf/iat.
+	LiteralClaims map[string]any `json:"literal_claims,omitempty"`
 }
 
 // Options mirrors the language-neutral validation options.

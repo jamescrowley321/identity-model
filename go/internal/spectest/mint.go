@@ -64,6 +64,9 @@ func MintToken(spec TokenSpec, keys FixtureKeys, now time.Time) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	for k, v := range spec.LiteralClaims {
+		claims[k] = v
+	}
 	payload, err := json.Marshal(claims)
 	if err != nil {
 		return "", fmt.Errorf("marshal claims: %w", err)
