@@ -161,6 +161,78 @@
             "outcome": "reject",
             "error": "missing_sub"
           }
+        },
+        {
+          "name": "numeric-sub",
+          "input": {
+            "token": "the-token",
+            "expected_sub": "248289761001"
+          },
+          "http": {
+            "/userinfo": {
+              "status": 200,
+              "body_fixture": "userinfo/numeric-sub.json"
+            }
+          },
+          "expect_request": {
+            "path": "/userinfo",
+            "method": "GET",
+            "headers": {
+              "authorization": "Bearer the-token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "missing_sub"
+          }
+        },
+        {
+          "name": "null-sub",
+          "input": {
+            "token": "the-token",
+            "expected_sub": "248289761001"
+          },
+          "http": {
+            "/userinfo": {
+              "status": 200,
+              "body_fixture": "userinfo/null-sub.json"
+            }
+          },
+          "expect_request": {
+            "path": "/userinfo",
+            "method": "GET",
+            "headers": {
+              "authorization": "Bearer the-token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "missing_sub"
+          }
+        },
+        {
+          "name": "empty-sub",
+          "input": {
+            "token": "the-token",
+            "expected_sub": "248289761001"
+          },
+          "http": {
+            "/userinfo": {
+              "status": 200,
+              "body_fixture": "userinfo/empty-sub.json"
+            }
+          },
+          "expect_request": {
+            "path": "/userinfo",
+            "method": "GET",
+            "headers": {
+              "authorization": "Bearer the-token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "missing_sub"
+          }
         }
       ]
     },
