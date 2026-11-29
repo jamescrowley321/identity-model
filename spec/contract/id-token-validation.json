@@ -206,7 +206,11 @@
       },
       "rust": {
         "name": "client_id(\"\")",
-        "status": "matches"
+        "status": "diverges",
+        "note": "'' falls back to the base audience when one is set (read as unset); refused only when no base audience is set.",
+        "issues": [
+          961
+        ]
       }
     },
     {
