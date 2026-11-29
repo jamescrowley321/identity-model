@@ -65,7 +65,9 @@ func (k SubjectErrorKind) String() string {
 //
 // For a [SubjectUnverifiable] error, UnverifiedJWT holds the response JWT as
 // received, so the caller can verify it (see the package documentation) and
-// then compare its "sub". Neither Error nor any fmt verb prints the JWT.
+// then compare its "sub". Neither Error nor any fmt verb prints the JWT, for
+// the error and for a value copy of the struct alike (the formatting methods
+// have value receivers).
 type SubjectError struct {
 	// Kind is the failed check.
 	Kind SubjectErrorKind
@@ -78,7 +80,7 @@ type SubjectError struct {
 	UnverifiedJWT string
 }
 
-func (e *SubjectError) Error() string {
+func (e SubjectError) Error() string {
 	switch e.Kind {
 	case SubjectMissing:
 		return "userinfo: response has no sub claim"
@@ -92,17 +94,17 @@ func (e *SubjectError) Error() string {
 }
 
 // GoString keeps the JWT out of %#v output.
-func (e *SubjectError) GoString() string {
+func (e SubjectError) GoString() string {
 	jwt := ""
 	if e.UnverifiedJWT != "" {
 		jwt = "<redacted>"
 	}
-	return fmt.Sprintf("&userinfo.SubjectError{Kind:%s, Expected:%q, Actual:%q, UnverifiedJWT:%q}", e.Kind, e.Expected, e.Actual, jwt)
+	return fmt.Sprintf("userinfo.SubjectError{Kind:%s, Expected:%q, Actual:%q, UnverifiedJWT:%q}", e.Kind, e.Expected, e.Actual, jwt)
 }
 
 // Format routes every fmt verb through Error or GoString, so a %+v of the
 // struct cannot print the JWT.
-func (e *SubjectError) Format(f fmt.State, verb rune) {
+func (e SubjectError) Format(f fmt.State, verb rune) {
 	switch {
 	case verb == 'v' && f.Flag('#'):
 		_, _ = io.WriteString(f, e.GoString())
@@ -114,7 +116,7 @@ func (e *SubjectError) Format(f fmt.State, verb rune) {
 }
 
 // Is matches [ErrSubject] and the sentinel of e's kind.
-func (e *SubjectError) Is(target error) bool {
+func (e SubjectError) Is(target error) bool {
 	switch target {
 	case ErrSubject:
 		return true

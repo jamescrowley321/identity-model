@@ -101,12 +101,21 @@ func Fetch(ctx context.Context, userInfoEndpoint, accessToken, expectedSub strin
 		return nil, &SubjectError{Kind: SubjectUnverifiable, Expected: expectedSub, UnverifiedJWT: string(body)}
 	}
 
+	// The sub check runs on the raw claim, before the typed decode: an absent,
+	// null, non-string or empty sub is SubjectMissing (§5.3.2), never a decode
+	// error, and a numeric sub is never coerced into a string that matches.
+	var claims map[string]json.RawMessage
+	if err := json.Unmarshal(body, &claims); err != nil {
+		return nil, &RequestError{Op: "decode userinfo response", StatusCode: resp.StatusCode, Err: err}
+	}
+	var sub string
+	if raw, ok := claims["sub"]; !ok || json.Unmarshal(raw, &sub) != nil || sub == "" {
+		return nil, &SubjectError{Kind: SubjectMissing, Expected: expectedSub}
+	}
+
 	var ui UserInfoResponse
 	if err := json.Unmarshal(body, &ui); err != nil {
 		return nil, &RequestError{Op: "decode userinfo response", StatusCode: resp.StatusCode, Err: err}
-	}
-	if ui.Sub == "" {
-		return nil, &SubjectError{Kind: SubjectMissing, Expected: expectedSub}
 	}
 
 	// Subject consistency: the UserInfo sub MUST match the ID token sub

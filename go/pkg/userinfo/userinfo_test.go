@@ -372,6 +372,13 @@ func TestFetch_MissingSub(t *testing.T) {
 	for name, body := range map[string]string{
 		"absent": `{"name":"No Sub"}`,
 		"empty":  `{"sub":"","name":"No Sub"}`,
+		"null":   `{"sub":null,"name":"No Sub"}`,
+		// The expected subject's digits as a number: a client that coerced
+		// it to a string would wrongly match.
+		"number": `{"sub":248289761001,"name":"No Sub"}`,
+		"bool":   `{"sub":true,"name":"No Sub"}`,
+		"array":  `{"sub":["248289761001"],"name":"No Sub"}`,
+		"object": `{"sub":{"id":"248289761001"},"name":"No Sub"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -415,9 +422,13 @@ func TestFetch_SignedResponseUnverifiable(t *testing.T) {
 		t.Errorf("SubjectError = %+v, want %+v", *se, want)
 	}
 	assertSubjectSentinels(t, err, ErrSubjectUnverifiable)
+	// Neither the error nor a value copy of the struct prints the JWT.
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
 		if out := fmt.Sprintf(verb, err); strings.Contains(out, jwtBody) {
-			t.Errorf("fmt %s printed the JWT: %s", verb, out)
+			t.Errorf("fmt %s of the error printed the JWT: %s", verb, out)
+		}
+		if out := fmt.Sprintf(verb, *se); strings.Contains(out, jwtBody) {
+			t.Errorf("fmt %s of a SubjectError value printed the JWT: %s", verb, out)
 		}
 	}
 }
