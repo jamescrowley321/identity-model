@@ -242,6 +242,529 @@
           }
         }
       ]
+    },
+    {
+      "id": "ACG-007",
+      "title": "The authorization URL carries the request parameters",
+      "given": "An authorization endpoint, client_id and redirect_uri, plus optional scope, response_type, state, nonce, PKCE challenge and extra parameters",
+      "when": "The authorization URL is built",
+      "then": "The URL targets the endpoint (its fragment dropped, its query kept) and carries client_id, redirect_uri, scope (default openid) and response_type (default code); state, nonce, code_challenge and code_challenge_method only when given; and every extra parameter",
+      "references": [
+        "RFC 6749 §4.1.1",
+        "OIDC Core 1.0 §3.1.2.1",
+        "RFC 7636 §4.3",
+        "RFC 8707 §2"
+      ],
+      "notes": "input: authorization_endpoint, client_id, redirect_uri, and optional scope, response_type, state, nonce, code_challenge, code_challenge_method, extra_params (name -> value). result.endpoint is the URL without its query; result.params is every query parameter by name (each name appears once).",
+      "vectors": [
+        {
+          "name": "defaults",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "https://rp.example.com/cb",
+                "scope": "openid",
+                "response_type": "code"
+              }
+            }
+          }
+        },
+        {
+          "name": "all-parameters",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "scope": "openid profile",
+            "response_type": "code",
+            "state": "xyz-state",
+            "nonce": "n-0S6_WzA2Mj",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "code_challenge_method": "S256",
+            "extra_params": {
+              "prompt": "login",
+              "resource": "https://api.example.com/v1?tenant=a"
+            }
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "https://rp.example.com/cb",
+                "scope": "openid profile",
+                "response_type": "code",
+                "state": "xyz-state",
+                "nonce": "n-0S6_WzA2Mj",
+                "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+                "code_challenge_method": "S256",
+                "prompt": "login",
+                "resource": "https://api.example.com/v1?tenant=a"
+              }
+            }
+          }
+        },
+        {
+          "name": "plain-method",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "code_challenge": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+            "code_challenge_method": "plain"
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "https://rp.example.com/cb",
+                "scope": "openid",
+                "response_type": "code",
+                "code_challenge": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+                "code_challenge_method": "plain"
+              }
+            }
+          }
+        },
+        {
+          "name": "endpoint-query-and-fragment",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize?tenant=a#section",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "https://rp.example.com/cb",
+                "scope": "openid",
+                "response_type": "code",
+                "tenant": "a"
+              }
+            }
+          }
+        },
+        {
+          "name": "redirect-uri-with-query",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb?flow=login"
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "https://rp.example.com/cb?flow=login",
+                "scope": "openid",
+                "response_type": "code"
+              }
+            }
+          }
+        },
+        {
+          "name": "custom-scheme-redirect-uri",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "com.example.app:/oauth2redirect"
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "com.example.app:/oauth2redirect",
+                "scope": "openid",
+                "response_type": "code"
+              }
+            }
+          }
+        },
+        {
+          "name": "empty-state-is-sent",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "state": ""
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "https://rp.example.com/cb",
+                "scope": "openid",
+                "response_type": "code",
+                "state": ""
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "ACG-008",
+      "title": "The authorization URL builder refuses an invalid request before building",
+      "given": "An authorization request with a blank endpoint, a redirect_uri or resource that is not an absolute URI without a fragment, an extra parameter that names a reserved parameter, or an unpaired or unknown PKCE challenge method",
+      "when": "The authorization URL is built",
+      "then": "No URL is returned. A redirect_uri or resource that has no scheme fails with protocol_parameter reason not_absolute_uri, one with a fragment (even an empty one) with reason uri_has_fragment; the other cases fail with invalid_argument",
+      "references": [
+        "RFC 6749 §3.1.2",
+        "RFC 6749 §4.1.1",
+        "RFC 7636 §4.3",
+        "RFC 8707 §2"
+      ],
+      "notes": "error: protocol_parameter (with reason and parameter) or invalid_argument. Python raises ValueError for invalid_argument (identity-model#1123); Go returns token.ErrInvalidAuthorizationRequest and *token.ProtocolParameterError; Rust IdentityError::Configuration and IdentityError::ProtocolParameter. A language whose extra parameters are keyword arguments of the builder (Python) cannot pass a reserved name as an extra; the call that cannot be made meets the reserved-extra vectors.",
+      "vectors": [
+        {
+          "name": "redirect-uri-empty",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": ""
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "protocol_parameter",
+            "reason": "not_absolute_uri",
+            "parameter": "redirect_uri"
+          }
+        },
+        {
+          "name": "redirect-uri-relative",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "/cb"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "protocol_parameter",
+            "reason": "not_absolute_uri",
+            "parameter": "redirect_uri"
+          }
+        },
+        {
+          "name": "redirect-uri-scheme-relative",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "//rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "protocol_parameter",
+            "reason": "not_absolute_uri",
+            "parameter": "redirect_uri"
+          }
+        },
+        {
+          "name": "redirect-uri-fragment",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb#top"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "protocol_parameter",
+            "reason": "uri_has_fragment",
+            "parameter": "redirect_uri"
+          }
+        },
+        {
+          "name": "redirect-uri-empty-fragment",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb#"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "protocol_parameter",
+            "reason": "uri_has_fragment",
+            "parameter": "redirect_uri"
+          }
+        },
+        {
+          "name": "resource-relative",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "extra_params": {
+              "resource": "api/v1"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "protocol_parameter",
+            "reason": "not_absolute_uri",
+            "parameter": "resource"
+          }
+        },
+        {
+          "name": "resource-fragment",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "extra_params": {
+              "resource": "https://api.example.com/v1#x"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "protocol_parameter",
+            "reason": "uri_has_fragment",
+            "parameter": "resource"
+          }
+        },
+        {
+          "name": "endpoint-empty",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "endpoint-blank",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "   ",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "reserved-extra-state",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "extra_params": {
+              "state": "x"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "reserved-extra-client-id",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "extra_params": {
+              "client_id": "other"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "challenge-without-method",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "method-without-challenge",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "code_challenge_method": "S256"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "unknown-method",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "code_challenge_method": "S512"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ACG-009",
+      "title": "The callback state is compared to the expected state in constant time",
+      "given": "The state received on the authorization callback and the state the client stored for the request",
+      "when": "The state is checked",
+      "then": "Equal values pass. A missing or empty received or expected state fails with missing_state (an empty expected state means the session is gone, and is never a match); any other difference fails with state_mismatch. The comparison takes the same time wherever the values first differ",
+      "references": [
+        "RFC 6749 §10.12",
+        "RFC 9700 §4.7.1"
+      ],
+      "notes": "input.received null means the callback carried no state. Python checks it with validate_authorize_callback_state, Go with token.ValidateState (ErrStateMissing, ErrStateMismatch), Rust with validate_state (IdentityError::State).",
+      "vectors": [
+        {
+          "name": "match",
+          "input": {
+            "operation": "validate_state",
+            "received": "af0ifjsldkj",
+            "expected": "af0ifjsldkj"
+          },
+          "expect": {
+            "outcome": "accept"
+          }
+        },
+        {
+          "name": "mismatch-same-length",
+          "input": {
+            "operation": "validate_state",
+            "received": "af0ifjsldkX",
+            "expected": "af0ifjsldkj"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "state_mismatch"
+          }
+        },
+        {
+          "name": "mismatch-prefix",
+          "input": {
+            "operation": "validate_state",
+            "received": "af0ifjsldk",
+            "expected": "af0ifjsldkj"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "state_mismatch"
+          }
+        },
+        {
+          "name": "mismatch-case",
+          "input": {
+            "operation": "validate_state",
+            "received": "AF0IFJSLDKJ",
+            "expected": "af0ifjsldkj"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "state_mismatch"
+          }
+        },
+        {
+          "name": "received-missing",
+          "input": {
+            "operation": "validate_state",
+            "received": null,
+            "expected": "af0ifjsldkj"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "missing_state"
+          }
+        },
+        {
+          "name": "received-empty",
+          "input": {
+            "operation": "validate_state",
+            "received": "",
+            "expected": "af0ifjsldkj"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "missing_state"
+          }
+        },
+        {
+          "name": "expected-empty",
+          "input": {
+            "operation": "validate_state",
+            "received": "af0ifjsldkj",
+            "expected": ""
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "missing_state"
+          }
+        },
+        {
+          "name": "both-empty",
+          "input": {
+            "operation": "validate_state",
+            "received": "",
+            "expected": ""
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "missing_state"
+          }
+        }
+      ]
     }
   ]
 }

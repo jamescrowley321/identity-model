@@ -34,11 +34,11 @@ use rs_identity_model::{
     AuthorizationUrlBuilder, BoxedClaimsValidator, CombineMode, DiscoveryClient, DiscoveryError,
     DpopAlgorithm, DpopKey, DpopProofOptions, DpopVerifyOptions, IdTokenValidationOptions,
     IdentityError, Introspection, IntrospectionClient, JsonWebKeySet, JwksClient, PkceChallenge,
-    ProviderMetadata, RevocationClient, TOKEN_TYPE_ACCESS_TOKEN, TOKEN_TYPE_JWT, TokenClient,
-    TokenClientBuilder, TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse,
-    ValidationOptions, authorization_url, combine_claims_validators, dpop_ath, jwk_thumbprint,
-    require_claim_value, require_claims, require_scopes, validate_id_token,
-    validate_token_with_jwks, verify_bound_proof, verify_proof,
+    ProtocolParameterReason, ProviderMetadata, RevocationClient, TOKEN_TYPE_ACCESS_TOKEN,
+    TOKEN_TYPE_JWT, TokenClient, TokenClientBuilder, TokenExchangeRequest, TokenResponse,
+    UserInfoClient, UserInfoResponse, ValidationOptions, authorization_url,
+    combine_claims_validators, dpop_ath, jwk_thumbprint, require_claim_value, require_claims,
+    require_scopes, validate_id_token, validate_token_with_jwks, verify_bound_proof, verify_proof,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -731,6 +731,14 @@ fn id_token_client_id_required(e: &IdentityError) -> bool {
     matches!(e, IdentityError::IdTokenClientIdRequired)
 }
 
+fn not_absolute_redirect_uri(e: &IdentityError) -> bool {
+    matches!(
+        e,
+        IdentityError::ProtocolParameter { reason: ProtocolParameterReason::NotAbsoluteUri, parameter }
+            if parameter == "redirect_uri"
+    )
+}
+
 fn malformed_token(e: &IdentityError) -> bool {
     matches!(e, IdentityError::MalformedToken(_))
 }
@@ -996,11 +1004,9 @@ const ENTRY_PROBES: &[EntryProbe] = &[
     EntryProbe {
         key: "authorization-url/entry_points/0",
         name: Some(
-            "authorization_url(&ProviderMetadata, client_id, redirect_uri, scope, state, nonce, &PkceChallenge)",
+            "authorization_url(authorization_endpoint, client_id, redirect_uri) -> AuthorizationUrlBuilder",
         ),
-        probe: Probe::Static(
-            "fixed parameter set (no extras, response_type always code) is a signature property",
-        ),
+        probe: Probe::Runtime(ep_authorization_url),
     },
     EntryProbe {
         key: "claims-validators/entry_points/0",
@@ -1155,6 +1161,44 @@ fn in_authorization_url_client_id() -> ProbeFuture {
     pinned(signature::authorization_url_call)
 }
 
+/// authorization_endpoint is a required positional argument. An empty one is
+/// the invalid_argument error kind (IdentityError::Configuration).
+fn in_authorization_url_endpoint() -> ProbeFuture {
+    boxed(async {
+        refused(
+            "authorization_endpoint = \"\"",
+            authorization_url("", CLIENT_ID, REDIRECT_URI).build(),
+            configuration,
+        )
+    })
+}
+
+/// The builder's defaults are Python's: scope openid, response_type code.
+fn ep_authorization_url() -> ProbeFuture {
+    boxed(async {
+        let url = signature::authorization_url_call(
+            &metadata().authorization_endpoint,
+            CLIENT_ID,
+            REDIRECT_URI,
+        )
+        .build()
+        .map_err(|e| format!("authorization_url: {e:?}"))?;
+        let want = format!(
+            "https://op.example.com/authorize?client_id={CLIENT_ID}&redirect_uri={}&scope=openid&response_type=code",
+            url_encode(REDIRECT_URI)
+        );
+        if url == want {
+            Ok(())
+        } else {
+            Err(format!("authorization_url built {url}, want {want}"))
+        }
+    })
+}
+
+fn url_encode(value: &str) -> String {
+    url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
+}
+
 fn in_claims_names() -> ProbeFuture {
     boxed(async {
         all_of([
@@ -1271,9 +1315,7 @@ const INPUT_PROBES: &[InputProbe] = &[
     },
     InputProbe {
         key: "authorization-url/inputs/authorization_endpoint",
-        probe: Probe::Static(
-            "the divergence is where the input lives (a ProviderMetadata field, not an argument), a signature property",
-        ),
+        probe: Probe::Runtime(in_authorization_url_endpoint),
     },
     InputProbe {
         key: "authorization-url/inputs/client_id",
@@ -1453,7 +1495,7 @@ fn cfg_code_verifier_omitted() -> ProbeFuture {
 fn cfg_redirect_uri_empty() -> ProbeFuture {
     boxed(async {
         let result = authorization_url(&metadata().authorization_endpoint, CLIENT_ID, "").build();
-        refused("redirect_uri = \"\"", result, untyped)
+        refused("redirect_uri = \"\"", result, not_absolute_redirect_uri)
     })
 }
 
