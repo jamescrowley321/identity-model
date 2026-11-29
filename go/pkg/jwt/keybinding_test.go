@@ -117,3 +117,53 @@ func TestValidate_RejectedTokenDoesNotBindAlgorithm(t *testing.T) {
 		t.Fatalf("RS256 after rejected PS256: %v", err)
 	}
 }
+
+// A deferred binding binds nothing until Commit, and Commit binds the key to
+// the validated token's algorithm.
+func TestValidate_DeferredBindingBindsOnCommit(t *testing.T) {
+	signing := loadSigningKey(t)
+	set := algLessKeySet(t, signing)
+	ctx := context.Background()
+
+	var binding, uncommitted DeferredAlgorithmBinding
+	if _, err := Validate(ctx, signWith(t, signing, jose.RS256, validClaims()), set, withFixedNow(), WithDeferredAlgorithmBinding(&binding)); err != nil {
+		t.Fatalf("deferred RS256: %v", err)
+	}
+	if _, err := Validate(ctx, signWith(t, signing, jose.PS256, validClaims()), set, withFixedNow(), WithDeferredAlgorithmBinding(&uncommitted)); err != nil {
+		t.Fatalf("deferred PS256 before commit: %v", err)
+	}
+	if err := binding.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	_, err := Validate(ctx, signWith(t, signing, jose.PS256, validClaims()), set, withFixedNow())
+	var mismatch *jwks.KeyAlgorithmMismatchError
+	if !errors.As(err, &mismatch) {
+		t.Fatalf("PS256 after commit err = %v, want *jwks.KeyAlgorithmMismatchError", err)
+	}
+	want := jwks.KeyAlgorithmMismatchError{Kid: testKid, KeyAlg: "RS256", Alg: "PS256", Bound: true}
+	if *mismatch != want {
+		t.Errorf("mismatch = %+v, want %+v", *mismatch, want)
+	}
+}
+
+// Committing the binding of a refused token binds nothing.
+func TestValidate_DeferredBindingOfRefusedTokenCommitsNothing(t *testing.T) {
+	signing := loadSigningKey(t)
+	set := algLessKeySet(t, signing)
+	ctx := context.Background()
+	expired := validClaims()
+	expired["exp"] = fixedNow.Add(-time.Hour).Unix()
+
+	var binding DeferredAlgorithmBinding
+	_, err := Validate(ctx, signWith(t, signing, jose.PS256, expired), set, withFixedNow(), WithDeferredAlgorithmBinding(&binding))
+	if !errors.Is(err, ErrClaimValidation) {
+		t.Fatalf("expired PS256 err = %v, want ErrClaimValidation", err)
+	}
+	if err := binding.Commit(); err != nil {
+		t.Fatalf("commit after refusal: %v", err)
+	}
+	if _, err := Validate(ctx, signWith(t, signing, jose.RS256, validClaims()), set, withFixedNow()); err != nil {
+		t.Fatalf("RS256 after committed refusal: %v", err)
+	}
+}

@@ -83,6 +83,19 @@ def _mock_op(jwk: dict) -> respx.Route:
     )
 
 
+def _mock_op_rotating(stale_jwk: dict, current_jwk: dict) -> respx.Route:
+    """Serve *stale_jwk* on the first JWKS fetch and *current_jwk* after it."""
+    respx.get(DISCO_URL).mock(
+        return_value=httpx.Response(200, json=DISCO_RESPONSE_WITH_JWKS)
+    )
+    responses = iter([{"keys": [stale_jwk]}])
+
+    def serve(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=next(responses, {"keys": [current_jwk]}))
+
+    return respx.get(JWKS_URL).mock(side_effect=serve)
+
+
 def _config() -> TokenValidationConfig:
     return TokenValidationConfig(
         perform_disco=True, audience=None, issuer=ISSUER, algorithms=ALGORITHMS
@@ -187,6 +200,19 @@ class TestSyncBinding:
         )
 
     @respx.mock
+    def test_token_verified_after_key_rotation_binds_the_key(self, signer):
+        jwks_route = _mock_op_rotating(_Signer().public_jwk, signer.public_jwk)
+        assert sync_tv.validate_token(signer.token("RS256"), _config(), ISSUER) == (
+            CLAIMS
+        )
+
+        with pytest.raises(KeyAlgorithmMismatchException) as exc_info:
+            sync_tv.validate_token(signer.token("PS256"), _config(), ISSUER)
+
+        assert exc_info.value.details == _MISMATCH_DETAILS
+        assert jwks_route.call_count == len(["stale fetch", "rotation refetch"])
+
+    @respx.mock
     def test_key_declaring_alg_is_not_bound_further(self, signer):
         _mock_op({**signer.public_jwk, "alg": "RS256"})
         first = sync_tv.validate_token(signer.token("RS256"), _config(), ISSUER)
@@ -209,6 +235,21 @@ class TestAsyncBinding:
             await aio_tv.validate_token(signer.token("PS256"), _config(), ISSUER)
 
         assert exc_info.value.details == _MISMATCH_DETAILS
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_token_verified_after_key_rotation_binds_the_key(self, signer):
+        jwks_route = _mock_op_rotating(_Signer().public_jwk, signer.public_jwk)
+        assert (
+            await aio_tv.validate_token(signer.token("RS256"), _config(), ISSUER)
+            == CLAIMS
+        )
+
+        with pytest.raises(KeyAlgorithmMismatchException) as exc_info:
+            await aio_tv.validate_token(signer.token("PS256"), _config(), ISSUER)
+
+        assert exc_info.value.details == _MISMATCH_DETAILS
+        assert jwks_route.call_count == len(["stale fetch", "rotation refetch"])
 
     @pytest.mark.asyncio
     @respx.mock
@@ -268,6 +309,19 @@ class TestKeyAlgorithmBindings:
             "key_alg": "PS256",
             "jwt_alg": "RS256",
         }
+
+    def test_mismatch_is_a_header_error_naming_both_algorithms(self):
+        bindings = KeyAlgorithmBindings()
+        bindings.bind(RSA_KEY, "RS256")
+
+        with pytest.raises(KeyAlgorithmMismatchException) as exc_info:
+            bindings.bind(RSA_KEY, "PS256")
+
+        assert exc_info.value.message == (
+            "Key is bound to algorithm 'RS256' by an earlier token; "
+            "JWT algorithm is 'PS256'"
+        )
+        assert exc_info.value.token_part == "header"
 
     def test_same_material_under_another_kid_is_the_same_key(self):
         bindings = KeyAlgorithmBindings()
