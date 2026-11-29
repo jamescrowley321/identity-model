@@ -1,5 +1,6 @@
 //! Crate-wide error type for identity-model.
 
+use crate::token::{ProtocolParameterReason, StateError};
 use crate::userinfo::UserInfoSubjectError;
 use thiserror::Error;
 
@@ -350,6 +351,22 @@ pub enum IdentityError {
     /// its `Debug` nor its `Display` prints the unverified JWT.
     #[error("userinfo subject error: {0}")]
     UserInfoSubject(UserInfoSubjectError),
+
+    /// A request parameter breaks a protocol MUST, found before anything is
+    /// built or sent: a `redirect_uri` or `resource` that is not an absolute
+    /// URI without a fragment (RFC 6749 §3.1.2, RFC 8707 §2).
+    #[error("protocol parameter error: {}", .reason.describe(.parameter))]
+    ProtocolParameter {
+        /// The rule the value breaks.
+        reason: ProtocolParameterReason,
+        /// The request parameter, e.g. `redirect_uri` or `resource`.
+        parameter: String,
+    },
+
+    /// The authorization callback's `state` did not pass
+    /// [`crate::validate_state`] (RFC 6749 §10.12).
+    #[error("state error: {0}")]
+    State(StateError),
 }
 
 #[cfg(test)]

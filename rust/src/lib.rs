@@ -68,9 +68,10 @@ pub use jwt::{
 };
 pub use revocation::{RevocationClient, RevocationClientBuilder};
 pub use token::{
-    ClientAuthMethod, PkceChallenge, TOKEN_TYPE_ACCESS_TOKEN, TOKEN_TYPE_ID_TOKEN, TOKEN_TYPE_JWT,
-    TOKEN_TYPE_REFRESH_TOKEN, TOKEN_TYPE_SAML1, TOKEN_TYPE_SAML2, TOKEN_TYPE_URIS, TokenClient,
-    TokenClientBuilder, TokenExchangeRequest, TokenResponse, authorization_url,
+    AuthorizationUrlBuilder, ClientAuthMethod, PkceChallenge, ProtocolParameterReason, StateError,
+    TOKEN_TYPE_ACCESS_TOKEN, TOKEN_TYPE_ID_TOKEN, TOKEN_TYPE_JWT, TOKEN_TYPE_REFRESH_TOKEN,
+    TOKEN_TYPE_SAML1, TOKEN_TYPE_SAML2, TOKEN_TYPE_URIS, TokenClient, TokenClientBuilder,
+    TokenExchangeRequest, TokenResponse, authorization_url, validate_state,
 };
 pub use userinfo::{
     Address, UserInfoClient, UserInfoClientBuilder, UserInfoResponse, UserInfoSubjectError,

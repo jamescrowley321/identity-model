@@ -31,14 +31,14 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rs_identity_model::token::s256_challenge;
 use rs_identity_model::{
-    BoxedClaimsValidator, CombineMode, DiscoveryClient, DiscoveryError, DpopAlgorithm, DpopKey,
-    DpopProofOptions, DpopVerifyOptions, IdTokenValidationOptions, IdentityError, Introspection,
-    IntrospectionClient, JsonWebKeySet, JwksClient, PkceChallenge, ProviderMetadata,
-    RevocationClient, TOKEN_TYPE_ACCESS_TOKEN, TOKEN_TYPE_JWT, TokenClient, TokenClientBuilder,
-    TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse, ValidationOptions,
-    authorization_url, combine_claims_validators, dpop_ath, jwk_thumbprint, require_claim_value,
-    require_claims, require_scopes, validate_id_token, validate_token_with_jwks,
-    verify_bound_proof, verify_proof,
+    AuthorizationUrlBuilder, BoxedClaimsValidator, CombineMode, DiscoveryClient, DiscoveryError,
+    DpopAlgorithm, DpopKey, DpopProofOptions, DpopVerifyOptions, IdTokenValidationOptions,
+    IdentityError, Introspection, IntrospectionClient, JsonWebKeySet, JwksClient, PkceChallenge,
+    ProviderMetadata, RevocationClient, TOKEN_TYPE_ACCESS_TOKEN, TOKEN_TYPE_JWT, TokenClient,
+    TokenClientBuilder, TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse,
+    ValidationOptions, authorization_url, combine_claims_validators, dpop_ath, jwk_thumbprint,
+    require_claim_value, require_claims, require_scopes, validate_id_token,
+    validate_token_with_jwks, verify_bound_proof, verify_proof,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -683,18 +683,11 @@ mod signature {
     }
 
     pub fn authorization_url_call(
-        metadata: &ProviderMetadata,
-        pkce: &PkceChallenge,
-    ) -> rs_identity_model::Result<String> {
-        authorization_url(
-            metadata,
-            CLIENT_ID,
-            REDIRECT_URI,
-            "openid",
-            "state",
-            None,
-            pkce,
-        )
+        authorization_endpoint: &str,
+        client_id: &str,
+        redirect_uri: &str,
+    ) -> AuthorizationUrlBuilder {
+        authorization_url(authorization_endpoint, client_id, redirect_uri)
     }
 }
 
@@ -1459,8 +1452,7 @@ fn cfg_code_verifier_omitted() -> ProbeFuture {
 /// CFG-004 empty.
 fn cfg_redirect_uri_empty() -> ProbeFuture {
     boxed(async {
-        let pkce = PkceChallenge::generate().map_err(|e| format!("{e:?}"))?;
-        let result = authorization_url(&metadata(), CLIENT_ID, "", "openid", "state", None, &pkce);
+        let result = authorization_url(&metadata().authorization_endpoint, CLIENT_ID, "").build();
         refused("redirect_uri = \"\"", result, untyped)
     })
 }
