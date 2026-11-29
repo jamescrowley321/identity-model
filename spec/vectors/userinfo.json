@@ -233,6 +233,30 @@
             "outcome": "reject",
             "error": "missing_sub"
           }
+        },
+        {
+          "name": "case-variant-sub",
+          "input": {
+            "token": "the-token",
+            "expected_sub": "248289761001"
+          },
+          "http": {
+            "/userinfo": {
+              "status": 200,
+              "body_fixture": "userinfo/case-variant-sub.json"
+            }
+          },
+          "expect_request": {
+            "path": "/userinfo",
+            "method": "GET",
+            "headers": {
+              "authorization": "Bearer the-token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "subject_mismatch"
+          }
         }
       ]
     },
