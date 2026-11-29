@@ -107,6 +107,23 @@ def _sanitize_options(
     return options
 
 
+def _with_required_claims(
+    options: dict | None, required_claims: tuple[str, ...]
+) -> dict | None:
+    """Return *options* with *required_claims* added to its ``require`` list.
+
+    The caller's dict is never mutated; its own ``require`` entries are kept.
+    """
+    if not required_claims:
+        return options
+    merged = dict(options or {})
+    caller_required = list(merged.get("require", ()))
+    merged["require"] = caller_required + [
+        claim for claim in required_claims if claim not in caller_required
+    ]
+    return merged
+
+
 BLANK_ISSUER_ENTRY_MESSAGE = (
     "issuer list entries must be non-empty strings; an empty or whitespace "
     "entry names no issuer"
@@ -293,6 +310,7 @@ def decode_and_validate_jwt(  # noqa: PLR0913  # RFC 7519 §7.2 validation requi
     options: dict | None,
     leeway: float | None = None,
     subject: str | None = None,
+    required_claims: tuple[str, ...] = (),
 ) -> dict:
     """
     Decode and validate JWT with proper exception handling.
@@ -308,6 +326,9 @@ def decode_and_validate_jwt(  # noqa: PLR0913  # RFC 7519 §7.2 validation requi
         options: Additional validation options
         leeway: Clock skew tolerance in seconds for exp/nbf claims
         subject: Expected ``sub`` claim.  Validated after decoding.
+        required_claims: Claims the token must carry whatever ``options``
+            say, added to any caller ``require`` list (e.g. ``exp`` and ``iat``
+            for an RFC 9068 access token).
 
     Returns:
         Decoded token claims
@@ -335,7 +356,9 @@ def decode_and_validate_jwt(  # noqa: PLR0913  # RFC 7519 §7.2 validation requi
         reject_blank_issuer_entries(issuer)
 
         # Sanitize options — block attempts to disable core security checks
-        sanitized_options = _sanitize_options(options, audience, issuer)
+        sanitized_options = _with_required_claims(
+            _sanitize_options(options, audience, issuer), required_claims
+        )
 
         # Accept a typed JsonWebKey or a plain JWK dict, and drop None-valued
         # members so a public key is never misread as private (see

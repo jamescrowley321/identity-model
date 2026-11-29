@@ -69,7 +69,7 @@ from ..token_validation_helpers import (
     disco_cache_key,
     generate_rsa_keypair,
     jwks_cache_key,
-    sign_jwt,
+    sign_access_token,
 )
 
 
@@ -97,7 +97,7 @@ def _disco_cache_key() -> tuple[TrustScope, str, tuple]:
 
 
 def _signed_token(pem: bytes, kid: str = KID) -> str:
-    return sign_jwt(pem, {"sub": "user1", "iss": ISSUER}, headers={"kid": kid})
+    return sign_access_token(pem, {"sub": "user1", "iss": ISSUER}, headers={"kid": kid})
 
 
 def _published_key() -> tuple[dict, bytes]:

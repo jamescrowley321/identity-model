@@ -217,16 +217,14 @@ impl Claims {
     /// Enforces the registered and configured claim rules against `now_unix`
     /// (seconds since the Unix epoch).
     ///
-    /// `iat` must always be present (JWT-013). `exp` must be present and
-    /// unexpired by default (JWT-005), but its presence requirement can be
-    /// relaxed with [`ValidationOptions`] `require_exp(false)` — a present `exp`
-    /// is still checked for expiry. The remaining checks apply only when the
-    /// matching option is configured.
+    /// `iat` and `exp` must always be present, and `exp` unexpired (RFC 9068
+    /// §2.2, JWT-005, JWT-013, JWT-018); no option relaxes either. The
+    /// remaining checks apply only when the matching option is configured.
     ///
     /// # Errors
     ///
-    /// [`IdentityError::MissingClaim`] for an absent required claim (`iat`, a
-    /// required `exp`/`nbf`, a `required_claims` entry);
+    /// [`IdentityError::MissingClaim`] for an absent required claim (`iat`,
+    /// `exp`, a required `nbf`, a `required_claims` entry);
     /// [`IdentityError::Expired`] / [`IdentityError::NotYetValid`] for a time
     /// claim outside the skew; [`IdentityError::IssuerMismatch`] /
     /// [`IdentityError::AudienceMismatch`] / [`IdentityError::NonceMismatch`]
@@ -234,16 +232,16 @@ impl Claims {
     pub(crate) fn validate(&self, opts: &ValidationOptions, now_unix: i64) -> Result<()> {
         let skew = i64::try_from(opts.clock_skew.as_secs()).unwrap_or(i64::MAX);
 
-        // iat MUST be present (JWT-002/JWT-013). Required by this validator even
-        // though RFC 7519 §4.1.6 marks it optional.
+        // iat MUST be present: RFC 9068 §2.2 makes it REQUIRED in a JWT access
+        // token (JWT-002/JWT-013), though RFC 7519 §4.1.6 alone does not.
         if self.issued_at.is_none() {
             return Err(missing_claim("iat"));
         }
 
-        // exp is required by default and, when present, must not be expired
-        // allowing for clock skew (JWT-005/JWT-011, AC-3/AC-6, RFC 7519 §4.1.4).
+        // exp MUST be present (RFC 9068 §2.2, JWT-018) and not expired allowing
+        // for clock skew (JWT-005/JWT-011, AC-6, RFC 7519 §4.1.4).
         match self.expiry {
-            None if opts.require_exp => {
+            None => {
                 return Err(missing_claim("exp"));
             }
             // AC-6: surface the exp value (and the reference now) so the
@@ -673,28 +671,52 @@ mod tests {
         );
     }
 
-    // AC-3: with require_exp(false), a token lacking exp validates; a present but
-    // expired exp is still rejected.
+    // RFC 9068 §2.2: exp and iat are REQUIRED in a JWT access token, and no
+    // option relaxes either (JWT-013, JWT-018). A present exp is still checked
+    // for expiry.
     #[test]
-    fn require_exp_false_allows_missing_exp() {
-        let opts = ValidationOptions::builder().require_exp(false).build();
-        let err = claims(serde_json::json!({ "iat": NOW }))
-            .validate(&ValidationOptions::new(), NOW)
-            .expect_err("missing exp rejected by default");
-        assert_eq!(
-            err,
-            IdentityError::MissingClaim {
-                claim: "exp".into()
-            }
-        );
+    fn exp_and_iat_required_whatever_the_options() {
+        let option_sets = [
+            ("default", ValidationOptions::new()),
+            (
+                "every knob set",
+                ValidationOptions::builder()
+                    .require_nbf(false)
+                    .required_claims(["sub"])
+                    .clock_skew(std::time::Duration::from_secs(3600))
+                    .build(),
+            ),
+        ];
+        for (label, opts) in option_sets {
+            let no_exp = claims(serde_json::json!({ "iat": NOW, "sub": "s" }));
+            assert_eq!(
+                no_exp.validate(&opts, NOW).expect_err(label),
+                IdentityError::MissingClaim {
+                    claim: "exp".into()
+                },
+                "{label}"
+            );
 
-        let no_exp = claims(serde_json::json!({ "iat": NOW }));
-        no_exp.validate(&opts, NOW).expect("missing exp tolerated");
+            let no_iat = claims(serde_json::json!({ "exp": NOW + 60, "sub": "s" }));
+            assert_eq!(
+                no_iat.validate(&opts, NOW).expect_err(label),
+                IdentityError::MissingClaim {
+                    claim: "iat".into()
+                },
+                "{label}"
+            );
+        }
 
         let expired = claims(serde_json::json!({ "exp": NOW - 3600, "iat": NOW - 7200 }));
-        expired
-            .validate(&opts, NOW)
-            .expect_err("present-but-expired exp still rejected");
+        assert_eq!(
+            expired
+                .validate(&ValidationOptions::new(), NOW)
+                .expect_err("expired"),
+            IdentityError::Expired {
+                exp: NOW - 3600,
+                now: NOW
+            }
+        );
     }
 
     // AC-3: with require_nbf(true), a token lacking nbf is rejected.

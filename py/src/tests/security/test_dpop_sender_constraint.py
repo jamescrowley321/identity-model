@@ -37,7 +37,7 @@ from py_identity_model.sync.token_validation import (
     validate_token,
 )
 
-from ._security_helpers import generate_rsa_keypair, sign_jwt
+from ._security_helpers import generate_rsa_keypair, sign_access_token
 
 
 pytestmark = pytest.mark.unit
@@ -80,7 +80,7 @@ def op():
             claims: dict[str, object] = {"sub": "user", "iss": ISSUER, "aud": AUDIENCE}
             if cnf is not None:
                 claims["cnf"] = cnf
-            return sign_jwt(pem, claims, headers={"kid": key_dict["kid"]})
+            return sign_access_token(pem, claims, headers={"kid": key_dict["kid"]})
 
         yield mint
 

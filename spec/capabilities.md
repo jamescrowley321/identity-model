@@ -115,6 +115,7 @@ Normative keywords (MUST / SHOULD / MAY) follow [RFC 2119](https://www.rfc-edito
 - Implementations MUST verify the JWS signature using the key resolved by `kid` ([RFC 7515 §4.1](https://www.rfc-editor.org/rfc/rfc7515#section-4.1)).
 - `alg: "none"` MUST be rejected unconditionally ([RFC 7519 §7.2](https://www.rfc-editor.org/rfc/rfc7519#section-7.2)).
 - Registered claims MUST be checked: `iss` (exact match), `aud` (contains expected), `exp` (not expired, configurable clock skew), `nbf` (not before), `iat` (present) ([RFC 7519 §4.1](https://www.rfc-editor.org/rfc/rfc7519#section-4.1)).
+- An access token MUST carry both `exp` and `iat`; a token missing either is rejected, and no option relaxes this ([RFC 9068 §2.2](https://www.rfc-editor.org/rfc/rfc9068#section-2.2), JWT-013, JWT-018). Generic JWT decoding outside the access-token profile (RFC 7519 §4.1.4, §4.1.6) leaves both optional.
 - When an expected `nonce` is supplied, it MUST be validated ([OIDC Core 1.0 §3.1.3.7](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)).
 
 ### Client Credentials / Authorization Code + PKCE

@@ -148,6 +148,8 @@ func runDemo() {
 // cannot compare the sub of an unverified JWT, so the example verifies it with
 // jwt.Validate against the issuer's JWKS (aud = client_id, iss = the OP
 // issuer) and only then compares its sub with the ID token's (§5.3.2).
+// jwt.Validate requires exp and iat (RFC 9068 §2.2, access-token rules), so a
+// signed response without them fails here until identity-model#1246.
 func verifySigned(ctx context.Context, cfg *discovery.ProviderConfiguration, clientID, expectedSub string, insecureHTTP bool, signed string) {
 	if cfg == nil || clientID == "" {
 		fmt.Fprintln(os.Stderr, "signed userinfo response: -issuer and -client-id are needed to verify it")

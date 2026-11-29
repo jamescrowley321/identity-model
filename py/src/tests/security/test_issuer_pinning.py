@@ -237,7 +237,25 @@ class TestDecodeWithConfigChokepoint:
             "options": {"verify_aud": False},
             "leeway": 17.0,
             "subject": "sub-sentinel",
+            "required_claims": (),  # generic decode: exp/iat stay optional
         }
+
+    def test_access_token_decode_requires_exp_and_iat(self, monkeypatch):
+        # RFC 9068 section 2.2: the access-token path asks decode for exp and iat.
+        cfg = TokenValidationConfig(
+            perform_disco=False,
+            key={"kty": "oct", "k": "AA"},
+            algorithms=["HS256"],
+            issuer=_LEGIT,
+        )
+        captured: dict = {}
+        monkeypatch.setattr(
+            token_validation_logic,
+            "decode_and_validate_jwt",
+            lambda **kwargs: captured.update(kwargs) or {"ok": True},
+        )
+        decode_with_config("a.b.c", cfg, access_token=True)
+        assert captured["required_claims"] == ("exp", "iat")
 
     def test_multi_issuer_list_with_discovery_override_warns(self, monkeypatch):
         cfg = TokenValidationConfig(

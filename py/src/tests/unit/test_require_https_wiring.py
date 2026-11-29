@@ -43,7 +43,7 @@ from ..constants import DISCO_URL, ISSUER
 from ..token_validation_helpers import (
     DISCO_RESPONSE_WITH_JWKS,
     generate_rsa_keypair,
-    sign_jwt,
+    sign_access_token,
 )
 
 
@@ -132,7 +132,7 @@ class TestSyncRequireHttpsWiring:
         Legitimate use case: local development with http://localhost.
         """
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "http://localhost:8080"},
             headers={"kid": "test-key-1"},
@@ -163,7 +163,7 @@ class TestSyncRequireHttpsWiring:
     def test_require_https_false_allows_http_discovery_di_path(self, rsa_keypair):
         """require_https=False allows HTTP discovery URL (DI path)."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "http://localhost:8080"},
             headers={"kid": "test-key-1"},
@@ -196,7 +196,7 @@ class TestSyncRequireHttpsWiring:
     def test_https_always_works_regardless_of_require_https(self, rsa_keypair):
         """HTTPS URLs work whether require_https is True or False."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "test-key-1"},
@@ -245,7 +245,7 @@ class TestSyncRequireHttpsWiring:
             "subject_types_supported": ["public"],
             "id_token_signing_alg_values_supported": ["RS256"],
         }
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "http://external.example.com"},
             headers={"kid": "test-key-1"},
@@ -335,7 +335,7 @@ class TestAsyncRequireHttpsWiring:
     ):
         """require_https=False allows HTTP discovery URL (cached path)."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "http://localhost:8080"},
             headers={"kid": "test-key-1"},
@@ -367,7 +367,7 @@ class TestAsyncRequireHttpsWiring:
     async def test_require_https_false_allows_http_discovery_di_path(self, rsa_keypair):
         """require_https=False allows HTTP discovery URL (DI path)."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "http://localhost:8080"},
             headers={"kid": "test-key-1"},
@@ -401,7 +401,7 @@ class TestAsyncRequireHttpsWiring:
     async def test_https_always_works_regardless_of_require_https(self, rsa_keypair):
         """HTTPS URLs work whether require_https is True or False."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "test-key-1"},
@@ -449,7 +449,7 @@ class TestAsyncRequireHttpsWiring:
             "subject_types_supported": ["public"],
             "id_token_signing_alg_values_supported": ["RS256"],
         }
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "http://external.example.com"},
             headers={"kid": "test-key-1"},

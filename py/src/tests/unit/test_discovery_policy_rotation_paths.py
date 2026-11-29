@@ -73,7 +73,7 @@ from py_identity_model.sync.token_validation import (
 )
 from py_identity_model.sync.validation_cache import get_default_validation_cache
 
-from ..token_validation_helpers import generate_rsa_keypair, sign_jwt
+from ..token_validation_helpers import generate_rsa_keypair, sign_access_token
 
 
 # ── Non-loopback HTTP endpoint: the default policy rejects it, an injected
@@ -116,7 +116,7 @@ def _keypair_with_kid(kid: str) -> tuple[dict, bytes]:
 
 
 def _token(pem: bytes, kid: str) -> str:
-    return sign_jwt(
+    return sign_access_token(
         pem,
         {"sub": SUBJECT, "iss": HTTP_ISSUER},
         headers={"kid": kid},

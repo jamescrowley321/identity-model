@@ -1,6 +1,7 @@
 """Shared test helpers for sync and async token validation tests."""
 
 import base64
+import time
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -86,3 +87,17 @@ def generate_rsa_keypair() -> tuple[dict, bytes]:
 def sign_jwt(pem: bytes, claims: dict, headers: dict | None = None) -> str:
     """Sign a JWT with the given private key."""
     return pyjwt.encode(claims, pem, algorithm="RS256", headers=headers)
+
+
+ACCESS_TOKEN_LIFETIME = 300
+
+
+def sign_access_token(pem: bytes, claims: dict, headers: dict | None = None) -> str:
+    """Sign an access token, adding ``iat`` (now) and ``exp`` when absent.
+
+    ``validate_token`` requires both (RFC 9068 §2.2); tests that are about
+    something else use this so the token is otherwise a valid access token.
+    """
+    now = int(time.time())
+    timed = {"iat": now, "exp": now + ACCESS_TOKEN_LIFETIME, **claims}
+    return sign_jwt(pem, timed, headers=headers)

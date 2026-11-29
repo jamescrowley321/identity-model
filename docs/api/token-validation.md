@@ -124,6 +124,19 @@ not run this check.
 
 ::: py_identity_model.exceptions.AccessTokenTypeErrorKind
 
+## Required claims
+
+`validate_token` is for access tokens, and RFC 9068 §2.2 makes `exp` and `iat`
+REQUIRED in a JWT access token. A token missing either is rejected with a
+`TokenValidationException` whose `validation_kind` is
+`TokenValidationErrorKind.EXPIRATION` (`exp`) or `ISSUED_AT` (`iat`), in
+discovery and manual mode. No `options` value removes the check: a `require`
+list only adds claims. A present `exp`, `nbf` or `iat` is then checked against
+the clock, within `leeway`. ID Tokens (`validate_id_token`) and Logout Tokens
+(`validate_logout_token`) have their own required claims. To verify a JWT that
+is not an access token and need not carry `exp`/`iat`, such as a signed
+UserInfo response, use `py_identity_model.core.decode_and_validate_jwt`.
+
 ## Configuration
 
 ::: py_identity_model.core.models.TokenValidationConfig

@@ -28,6 +28,10 @@
 // (jwks.FetchKeySet of the discovered jwks_uri), with the client_id as the
 // expected audience and the OP issuer as the expected issuer, then compare its
 // "sub" with the ID token's. (An encrypted response must be decrypted first.)
+// jwt.Validate applies the access-token rules, so it requires "exp" and "iat"
+// (RFC 9068 §2.2), which a signed UserInfo response need not carry (OIDC Core
+// §5.3.2). Such a response fails this recipe until a UserInfo-specific verifier
+// lands (identity-model#1246).
 //
 // Example:
 //

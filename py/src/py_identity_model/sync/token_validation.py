@@ -391,7 +391,7 @@ def _retry_with_refreshed_jwks(
     client: HTTPClient,
     cache: ValidationCache,
     *,
-    accept_token_issuers: bool = False,
+    access_token: bool = False,
 ) -> dict:
     """Re-fetch JWKS and retry decode once (key rotation recovery).
 
@@ -440,7 +440,8 @@ def _retry_with_refreshed_jwks(
             jwt,
             resolved_config,
             disco_doc_response.issuer,
-            accept_token_issuers=accept_token_issuers,
+            accept_token_issuers=access_token,
+            access_token=access_token,
         )
     except Exception:
         # Refresh delivered a usable response but the chain (find_key,
@@ -524,7 +525,7 @@ def validate_token(
         issuer,
         http_client,
         cache=cache,
-        accept_token_issuers=True,
+        access_token=True,
     )
     check_token_binding(claims, jwt, token_validation_config, presentation)
     return claims
@@ -537,7 +538,7 @@ def _validate_jwt_without_binding(
     http_client: HTTPClient | None,
     *,
     cache: ValidationCache | None,
-    accept_token_issuers: bool = False,
+    access_token: bool = False,
 ) -> dict:
     """Validate a JWT without checking its sender constraint.
 
@@ -545,10 +546,11 @@ def _validate_jwt_without_binding(
     §2.6), which arrive with no presentation. An access token must go through
     ``validate_token``, which adds the RFC 9449 §7 / RFC 8705 §3 check.
 
-    *accept_token_issuers* is ``True`` only from ``validate_token``: in
-    discovery mode ``token_issuers``, when set, is then the set ``iss`` is
-    checked against. ID Tokens and Logout Tokens are always checked against
-    the discovery issuer.
+    *access_token* is ``True`` only from ``validate_token``. The token is then
+    an RFC 9068 access token: ``exp`` and ``iat`` are REQUIRED (RFC 9068 §2.2),
+    and in discovery mode ``token_issuers``, when set, is the set ``iss`` is
+    checked against. ID Tokens and Logout Tokens check their own required
+    claims and are always checked against the discovery issuer.
     """
     log_validation_start(jwt, token_validation_config)
     validate_token_config(token_validation_config)
@@ -573,7 +575,8 @@ def _validate_jwt_without_binding(
                 jwt,
                 resolved_config,
                 disco_doc_response.issuer,
-                accept_token_issuers=accept_token_issuers,
+                accept_token_issuers=access_token,
+                access_token=access_token,
             )
         except SignatureVerificationException:
             decoded_token = _retry_with_refreshed_jwks(
@@ -582,11 +585,13 @@ def _validate_jwt_without_binding(
                 disco_doc_response,
                 client,
                 cache,
-                accept_token_issuers=accept_token_issuers,
+                access_token=access_token,
             )
     else:
         validate_config_for_manual_validation(token_validation_config)
-        decoded_token = decode_with_config(jwt, token_validation_config)
+        decoded_token = decode_with_config(
+            jwt, token_validation_config, access_token=access_token
+        )
 
     validate_claims(decoded_token, token_validation_config)
     log_validation_success(decoded_token)
