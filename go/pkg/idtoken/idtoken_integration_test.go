@@ -238,9 +238,7 @@ func TestIntegration_ValidateIDToken_WrongAudience(t *testing.T) {
 // TestIntegration_Validate_AudienceRequired confirms RFC 7519 §4.1.3 (JWT-019)
 // on a real provider-signed token, whose aud names the RP: base validation with
 // no expected audience rejects it on aud instead of skipping the check, and the
-// same token passes once the audience is named. ID Token validation with no
-// client_id, trusting the RP only through WithTrustedAudiences, now fails the
-// same base aud check.
+// same token passes once the audience is named.
 func TestIntegration_Validate_AudienceRequired(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -263,14 +261,60 @@ func TestIntegration_Validate_AudienceRequired(t *testing.T) {
 		jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience(live.clientID)); err != nil {
 		t.Fatalf("jwt.Validate with the RP as audience: %v", err)
 	}
+}
 
-	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
-		idtoken.WithIssuer(live.issuer),
-		idtoken.WithTrustedAudiences(live.clientID),
-	)
-	var cve *jwt.ClaimValidationError
-	if !errors.As(err, &cve) || *cve != want {
-		t.Fatalf("ValidateIDToken without a client_id: err = %v, want %#v", err, want)
+// TestIntegration_ClientIDRequired confirms §3.1.3.7 step 3 (IDT-020, #1210)
+// on a real ID Token: with no client_id, even when every real aud value is
+// trusted through WithTrustedAudiences, ValidateIDToken and ValidateClaims
+// refuse with ErrClientIDRequired instead of accepting; with the client_id the
+// same claims validate.
+func TestIntegration_ClientIDRequired(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+	claims := decodeUnverifiedClaims(t, live.idToken)
+	alg, _ := decodeUnverifiedHeader(t, live.idToken)["alg"].(string)
+	trusted := idtoken.WithTrustedAudiences(liveAudiences(t, claims)...)
+
+	for name, opts := range map[string][]idtoken.Option{
+		"omitted": {trusted},
+		"empty":   {trusted, idtoken.WithClientID("")},
+	} {
+		_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
+			append([]idtoken.Option{idtoken.WithIssuer(live.issuer)}, opts...)...)
+		if !errors.Is(err, idtoken.ErrClientIDRequired) {
+			t.Errorf("ValidateIDToken, client_id %s: err = %v, want ErrClientIDRequired", name, err)
+		}
+		if err := idtoken.ValidateClaims(claims, alg, live.nonce, opts...); !errors.Is(err, idtoken.ErrClientIDRequired) {
+			t.Errorf("ValidateClaims, client_id %s: err = %v, want ErrClientIDRequired", name, err)
+		}
+	}
+
+	if err := idtoken.ValidateClaims(claims, alg, live.nonce, trusted, idtoken.WithClientID(live.clientID)); err != nil {
+		t.Fatalf("ValidateClaims on the live claims with the client_id: %v", err)
+	}
+}
+
+// liveAudiences returns the real token's aud values, a string or an array.
+func liveAudiences(t *testing.T, claims map[string]any) []string {
+	t.Helper()
+	switch aud := claims["aud"].(type) {
+	case string:
+		return []string{aud}
+	case []any:
+		out := make([]string, 0, len(aud))
+		for _, a := range aud {
+			s, ok := a.(string)
+			if !ok {
+				t.Fatalf("live aud element %v is not a string", a)
+			}
+			out = append(out, s)
+		}
+		return out
+	default:
+		t.Fatalf("live aud %v is neither a string nor an array", claims["aud"])
+		return nil
 	}
 }
 
