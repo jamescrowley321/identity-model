@@ -446,11 +446,6 @@ func TestValidateClaims_UntrustedAudience(t *testing.T) {
 			claims: with(map[string]any{"aud": "other-client-9x"}),
 			opts:   []idtoken.Option{client},
 		},
-		{
-			name:   "client_id unset and no trusted list fails closed",
-			claims: baseClaims(),
-			opts:   nil,
-		},
 	}
 	for _, tc := range rejects {
 		t.Run(tc.name, func(t *testing.T) {
@@ -499,8 +494,8 @@ func TestValidateClaims_UntrustedAudience(t *testing.T) {
 }
 
 // TestValidateClaims_MissingAudience pins §2: aud is REQUIRED, so a token that
-// names no audience is rejected with or without a client_id, ahead of the
-// untrusted-audience rule.
+// names no audience is rejected ahead of the untrusted-audience rule. Without a
+// client_id the call never reads aud (TestValidateClaims_ClientIDRequired).
 func TestValidateClaims_MissingAudience(t *testing.T) {
 	nullAud := baseClaims()
 	nullAud["aud"] = nil
@@ -509,13 +504,11 @@ func TestValidateClaims_MissingAudience(t *testing.T) {
 		claims map[string]any
 		opts   []idtoken.Option
 	}{
-		{"absent, no client_id", with(map[string]any{"aud": nil}), nil},
 		{"absent, client_id set", with(map[string]any{"aud": nil}), []idtoken.Option{idtoken.WithClientID(testClientID)}},
 		{"null", nullAud, []idtoken.Option{idtoken.WithClientID(testClientID)}},
 		{"empty string", with(map[string]any{"aud": ""}), []idtoken.Option{idtoken.WithClientID(testClientID)}},
 		{"empty array", with(map[string]any{"aud": []any{}}), []idtoken.Option{idtoken.WithClientID(testClientID)}},
 		{"array of empty strings", with(map[string]any{"aud": []any{"", ""}}), []idtoken.Option{idtoken.WithClientID(testClientID)}},
-		{"absent, trusted list only", with(map[string]any{"aud": nil}), []idtoken.Option{idtoken.WithTrustedAudiences("api")}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -533,6 +526,108 @@ func TestValidateClaims_MissingAudience(t *testing.T) {
 	err := idtoken.ValidateClaims(claims, "RS256", idtoken.NoNonce(), idtoken.WithNow(fixedNow), idtoken.WithClientID(testClientID))
 	if got, want := profileReason(t, err), idtoken.ReasonUntrustedAudience; got != want {
 		t.Fatalf("reason = %q, want %q (err: %v)", got, want, err)
+	}
+}
+
+// TestValidateClaims_ClientIDRequired pins #1210 (IDT-020): §3.1.3.7 step 3
+// binds the ID Token to the client's client_id, and trusted audiences never
+// stand in for it. Without WithClientID (or with an empty one) ValidateClaims
+// returns ErrClientIDRequired before any claim is read, never a ProfileError
+// and never an accept.
+func TestValidateClaims_ClientIDRequired(t *testing.T) {
+	trusted := idtoken.WithTrustedAudiences("other-client-9x")
+	cases := []struct {
+		name   string
+		claims map[string]any
+		opts   []idtoken.Option
+	}{
+		{"only a trusted audience, array", with(map[string]any{"aud": []any{"other-client-9x"}}), []idtoken.Option{trusted}},
+		{"only a trusted audience, string", with(map[string]any{"aud": "other-client-9x"}), []idtoken.Option{trusted}},
+		{"no trusted list", baseClaims(), nil},
+		{"empty client_id", with(map[string]any{"aud": "other-client-9x"}), []idtoken.Option{trusted, idtoken.WithClientID("")}},
+		{"aud absent", with(map[string]any{"aud": nil}), []idtoken.Option{trusted}},
+		{"missing sub", with(map[string]any{"sub": nil, "aud": "other-client-9x"}), []idtoken.Option{trusted}},
+		{"empty claims", map[string]any{}, []idtoken.Option{trusted}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := append([]idtoken.Option{idtoken.WithNow(fixedNow)}, tc.opts...)
+			err := idtoken.ValidateClaims(tc.claims, "RS256", idtoken.NoNonce(), opts...)
+			if !errors.Is(err, idtoken.ErrClientIDRequired) {
+				t.Fatalf("err = %v, want ErrClientIDRequired", err)
+			}
+			if errors.Is(err, idtoken.ErrIDTokenProfile) {
+				t.Fatalf("err = %v must not be an ID-Token profile violation", err)
+			}
+		})
+	}
+
+	// Order: the azp configuration error comes first (IDT-014), the missing
+	// client_id before an empty nonce (IDT-018).
+	claims := with(map[string]any{"aud": "other-client-9x"})
+	err := idtoken.ValidateClaims(claims, "RS256", idtoken.NoNonce(), trusted, idtoken.WithAZPValidation())
+	if !errors.Is(err, idtoken.ErrAZPRequiresClientID) {
+		t.Fatalf("validate_azp without client_id: err = %v, want ErrAZPRequiresClientID", err)
+	}
+	err = idtoken.ValidateClaims(claims, "RS256", idtoken.SentNonce(""), trusted)
+	if !errors.Is(err, idtoken.ErrClientIDRequired) {
+		t.Fatalf("empty nonce without client_id: err = %v, want ErrClientIDRequired", err)
+	}
+}
+
+// TestValidateIDToken_ClientIDRequired confirms the wrapper reports the
+// missing client_id before touching the token (a malformed token and a nil key
+// set would otherwise fail base validation first), after the issuer and nonce
+// configuration errors.
+func TestValidateIDToken_ClientIDRequired(t *testing.T) {
+	for name, opts := range map[string][]idtoken.Option{
+		"omitted":      {idtoken.WithIssuer(wrapperIssuer), idtoken.WithTrustedAudiences(testClientID)},
+		"empty":        {idtoken.WithIssuer(wrapperIssuer), idtoken.WithClientID("")},
+		"no audiences": {idtoken.WithIssuer(wrapperIssuer)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := idtoken.ValidateIDToken(context.Background(), "not-a-jwt", nil, idtoken.NoNonce(), opts...)
+			if !errors.Is(err, idtoken.ErrClientIDRequired) {
+				t.Fatalf("err = %v, want ErrClientIDRequired", err)
+			}
+		})
+	}
+	_, err := idtoken.ValidateIDToken(context.Background(), "not-a-jwt", nil, idtoken.NoNonce())
+	if !errors.Is(err, idtoken.ErrIssuerRequired) {
+		t.Fatalf("no issuer, no client_id: err = %v, want ErrIssuerRequired", err)
+	}
+	_, err = idtoken.ValidateIDToken(context.Background(), "not-a-jwt", nil, idtoken.SentNonce(""), idtoken.WithIssuer(wrapperIssuer))
+	if !errors.Is(err, idtoken.ErrNonceRequired) {
+		t.Fatalf("empty nonce, no client_id: err = %v, want ErrNonceRequired", err)
+	}
+}
+
+// TestValidateClaims_ClientIDNotInAud pins IDT-015 (#1166, §3.1.3.7 step 3):
+// the ID Token MUST list the client as an audience, so a token whose every aud
+// value is trusted but none is the client_id is rejected. The untrusted-
+// audience rule runs first.
+func TestValidateClaims_ClientIDNotInAud(t *testing.T) {
+	opts := []idtoken.Option{
+		idtoken.WithNow(fixedNow),
+		idtoken.WithClientID(testClientID),
+		idtoken.WithTrustedAudiences("other-client-9x", "api-7q"),
+	}
+	for name, aud := range map[string]any{
+		"array":            []any{"other-client-9x"},
+		"string":           "other-client-9x",
+		"two trusted only": []any{"other-client-9x", "api-7q"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := idtoken.ValidateClaims(with(map[string]any{"aud": aud}), "RS256", idtoken.NoNonce(), opts...)
+			if got, want := profileReason(t, err), idtoken.ReasonClientIDNotInAud; got != want {
+				t.Fatalf("reason = %q, want %q (err: %v)", got, want, err)
+			}
+		})
+	}
+
+	err := idtoken.ValidateClaims(with(map[string]any{"aud": []any{"other-client-9x", "unknown-api-7q"}}), "RS256", idtoken.NoNonce(), opts...)
+	if got, want := profileReason(t, err), idtoken.ReasonUntrustedAudience; got != want {
+		t.Fatalf("untrusted and client_id missing: reason = %q, want %q (err: %v)", got, want, err)
 	}
 }
 

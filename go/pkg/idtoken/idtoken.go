@@ -36,7 +36,8 @@ import (
 // missing, empty or blank [WithIssuer] returns [ErrIssuerRequired] (§3.1.3.7
 // step 2; no option turns the check off), then an empty or zero nonce returns
 // [ErrNonceRequired], then [WithAZPValidation] without [WithClientID] returns
-// [ErrAZPRequiresClientID].
+// [ErrAZPRequiresClientID], then an omitted or empty [WithClientID] returns
+// [ErrClientIDRequired] (§3.1.3.7 step 3).
 func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebKeySet, nonce Nonce, opts ...Option) (*jwt.Claims, error) {
 	cfg := newConfig(opts...)
 	if err := cfg.validateBase(); err != nil {
@@ -72,9 +73,10 @@ func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebK
 
 // ValidateClaims applies the ID-Token profile rules to an already-decoded claim
 // set, without any network or signature work. It assumes the JWT signature,
-// iss, aud and the exp/iat values have ALREADY been verified (e.g. by
-// [jwt.Validate]) and that the caller's client_id has been enforced as an aud
-// member there. It still requires exp and iat to be present (§2).
+// iss and the exp/iat values have ALREADY been verified (e.g. by
+// [jwt.Validate]). It still requires exp and iat to be present (§2) and
+// applies §3.1.3.7 step 3 in full: the client_id is required and aud must list
+// it, whatever [WithTrustedAudiences] lists.
 //
 // claims is the decoded claim set (as produced by json.Unmarshal into a
 // map[string]any: JSON numbers are float64, arrays are []any). headerAlg is the
@@ -82,8 +84,9 @@ func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebK
 // for at_hash/c_hash. nonce is required, as for [ValidateIDToken].
 //
 // Before any claim is read it returns [ErrAZPRequiresClientID] when
-// [WithAZPValidation] is set without [WithClientID], then [ErrNonceRequired]
-// for an empty or zero nonce. A missing (absent or null) exp or iat is a
+// [WithAZPValidation] is set without [WithClientID], then [ErrClientIDRequired]
+// when [WithClientID] is omitted or empty, then [ErrNonceRequired] for an empty
+// or zero nonce. A missing (absent or null) exp or iat is a
 // *[jwt.ClaimValidationError] naming the claim, exp first, as [ValidateIDToken]
 // reports it. Every other violation is a *[ProfileError].
 //
@@ -218,10 +221,19 @@ func validateAudiences(claims map[string]any, cfg *config) error {
 	if namesNoAudience(audiences) {
 		return profileErr(ReasonMissingAud, "ID token missing required 'aud' claim")
 	}
+	listsClient := false
 	for _, a := range audiences {
-		if aud, isString := a.(string); !isString || !cfg.trustsAudience(aud) {
+		aud, isString := a.(string)
+		if !isString || !cfg.trustsAudience(aud) {
 			return profileErr(ReasonUntrustedAudience, "ID token 'aud' contains an audience not trusted by the client")
 		}
+		listsClient = listsClient || aud == cfg.clientID
+	}
+	// Trusted additional audiences never stand in for the client_id: the token
+	// MUST list the client itself. Checked after the untrusted-audience rule,
+	// so a token failing both reports untrusted_audience.
+	if !listsClient {
+		return profileErr(ReasonClientIDNotInAud, "ID token 'aud' does not list the client_id")
 	}
 	return nil
 }

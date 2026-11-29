@@ -58,6 +58,7 @@ const idTokenConfigurationError = "configuration"
 var idTokenConfigurationErrors = map[string]error{
 	"azp_requires_client_id": idtoken.ErrAZPRequiresClientID,
 	"nonce_required":         idtoken.ErrNonceRequired,
+	"client_id_required":     idtoken.ErrClientIDRequired,
 }
 
 // idTokenMissingClaim is the canonical family of vectors whose token lacks a
@@ -69,13 +70,8 @@ const idTokenMissingClaim = "missing_claim"
 // that idtoken.ValidateClaims does not meet yet, with the issue tracking each.
 // A listed vector must still be accepted: once the validator rejects it the
 // runner fails, so the gap is removed and the vector claimed with its reason.
-//
-// The IDT-015 gap is not confined to ValidateClaims: ValidateIDToken with
-// WithTrustedAudiences but no WithClientID runs no audience check at all, so it
-// accepts a token issued to a trusted other client (#1166).
-var idTokenKnownGaps = map[string]string{
-	"IDT-015 (only a trusted foreign audience)": "#1166: aud lacking the client_id is accepted when every aud value is trusted (OIDC Core 1.0 §3.1.3.7 step 3)",
-}
+// ValidateClaims meets every vector today.
+var idTokenKnownGaps = map[string]string{}
 
 func runIDTokenVector(t *testing.T, id string, idx int, v IDTokenVector) {
 	t.Helper()
