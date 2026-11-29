@@ -146,7 +146,7 @@ class TestSyncDiscoAlgorithmAllowlist:
         _mock_op(jwks)
         disco = get_discovery_document(DiscoveryDocumentRequest(issuer=ISSUER))
 
-        decoded = sync_tv._retry_with_refreshed_jwks(
+        decoded, _pending = sync_tv._retry_with_refreshed_jwks(
             token,
             _config(algorithms),
             disco,
@@ -226,7 +226,7 @@ class TestAsyncDiscoAlgorithmAllowlist:
             DiscoveryDocumentRequest(issuer=ISSUER)
         )
 
-        decoded = await aio_tv._retry_with_refreshed_jwks(
+        decoded, _pending = await aio_tv._retry_with_refreshed_jwks(
             token,
             _config(algorithms),
             disco,
