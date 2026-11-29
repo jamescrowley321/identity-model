@@ -2392,3 +2392,34 @@ Their default algorithm allowlists now include `EdDSA`, and Ed25519 (`OKP`)
 keys verify: in Go with `jwt.Validate` and `idtoken`, in Rust with
 `validate_token` and `validate_token_with_jwks`. A caller that passes its own
 allowlist is unaffected.
+
+Base JWT validation now rejects a token that names an audience when the caller
+configured none ([#1162](https://github.com/jamescrowley321/identity-model/issues/1162)),
+as Python does (RFC 7519 §4.1.3, RFC 8725 §3.9). Previously Go `jwt.Validate`
+without `jwt.WithExpectedAudience`, and Rust `validate_token` /
+`validate_token_with_jwks` without `ValidationOptionsBuilder::audience`, skipped
+the `aud` check. Now a non-empty `aud` string or array (`[""]` included) fails with
+`*jwt.ClaimValidationError{Claim: "aud"}` in Go and
+`IdentityError::AudienceMismatch { expected: None, .. }` in Rust. An absent,
+`null`, `""` or `[]` `aud` still passes. Name the audience your resource server
+expects:
+
+```go
+claims, err := jwt.Validate(ctx, rawToken, keySet,
+    jwt.WithExpectedIssuer(issuer),
+    jwt.WithExpectedAudience("https://api.example.com"),
+)
+```
+
+```rust
+let options = ValidationOptions::builder()
+    .issuer(issuer)
+    .audience("https://api.example.com")
+    .build();
+```
+
+In Rust, `IdentityError::AudienceMismatch.expected` is now an `Option<String>`,
+and `validate_id_token` uses the profile `client_id` as the base audience when
+the base options name none. In Go, `idtoken.ValidateIDToken` without
+`WithClientID` now fails every ID Token at the base `aud` check, whatever
+`WithTrustedAudiences` lists.
