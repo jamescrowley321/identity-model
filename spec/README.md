@@ -70,7 +70,7 @@ See [`vectors/validation.json`](vectors/validation.json) for the full set.
 | Capability | Vector file | Fixtures |
 |------------|-----------------|----------|
 | OIDC Discovery | `vectors/discovery.json` (DISC-001..010) — **executable vectors** | `test-fixtures/discovery/` |
-| JWKS | `vectors/jwks.json` (JWKS-001..012) — **executable vectors** | `test-fixtures/jwks/` |
+| JWKS | `vectors/jwks.json` (JWKS-001..013) — **executable vectors** | `test-fixtures/jwks/` |
 | Validation | `vectors/validation.json` (JWT-001..017) — **executable vectors** | `test-fixtures/validation/` |
 | ID Token | `vectors/id-token.json` (IDT-001..014) — **executable vectors** | `test-fixtures/validation/` |
 | Revocation | `vectors/revocation.json` (REV-001..005) — **executable vectors** | `test-fixtures/revocation/` |

@@ -166,7 +166,7 @@ pub fn validate_token(
 /// and more than one key could verify it; [`IdentityError::KeyAlgorithmMismatch`]
 /// when the resolved key declares an `alg` other than the token's (JWKS-010),
 /// or, with `bound` set, when it declares none and an earlier token it
-/// validated used another `alg` (RFC 8725 §3.1, JWKS-012: a key with no `alg`
+/// validated used another `alg` (RFC 8725 §3.1, JWKS-013: a key with no `alg`
 /// is bound to the first algorithm it validates, for the life of the cached
 /// set, so [`JwksClient::force_refresh`] resets it); otherwise the errors of
 /// [`validate_token`] and [`JwksClient::resolve_signing_key`].

@@ -114,7 +114,7 @@ pub enum IdentityError {
     /// header `alg`, so it is not used. Either the key declares `key_alg`
     /// (RFC 7517 §4.4, JWKS-010), whether it was found by `kid` or selected
     /// without one, or, with `bound` set, the key declares no `alg` and an
-    /// earlier token bound it to `key_alg` (RFC 8725 §3.1, JWKS-012). Distinct
+    /// earlier token bound it to `key_alg` (RFC 8725 §3.1, JWKS-013). Distinct
     /// from [`IdentityError::KeyNotFound`] and [`IdentityError::AmbiguousKey`].
     #[error(
         "key algorithm mismatch: key {kid:?} {how} alg {key_alg:?}, token alg is {alg:?}",

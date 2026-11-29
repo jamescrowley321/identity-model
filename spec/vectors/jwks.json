@@ -906,7 +906,7 @@
       ]
     },
     {
-      "id": "JWKS-012",
+      "id": "JWKS-013",
       "title": "Bind a key with no alg to one algorithm",
       "given": "A key set whose RSA key declares no alg, and tokens signed with that key under RS256 and PS256",
       "when": "The tokens are verified in turn against the cached key set",
