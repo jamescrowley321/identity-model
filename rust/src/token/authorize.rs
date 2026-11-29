@@ -211,14 +211,24 @@ impl AuthorizationUrlBuilder {
         self
     }
 
-    /// Builds the URL. The endpoint's fragment is dropped and its query kept.
+    /// Whether the request sets `name` itself: a reserved parameter (whether
+    /// or not its option is set) or an extra parameter.
+    fn sets_param(&self, name: &str) -> bool {
+        RESERVED_PARAMS.contains(&name) || self.extra.iter().any(|(n, _)| n == name)
+    }
+
+    /// Builds the URL. The endpoint's fragment is dropped and its other query
+    /// parameters kept.
     ///
     /// # Errors
     ///
     /// Before anything is built:
     /// - [`IdentityError::Configuration`] for a blank or unparseable endpoint,
-    ///   a reserved extra parameter, a `code_challenge` without its method (or
-    ///   the reverse), or a method other than `S256` or `plain`;
+    ///   a reserved extra parameter, an endpoint query that already names a
+    ///   reserved or extra parameter (compared after percent-decoding; RFC 6749
+    ///   §3.1: a parameter MUST NOT be sent more than once), a
+    ///   `code_challenge` without its method (or the reverse), or a method
+    ///   other than `S256` or `plain`;
     /// - [`IdentityError::ProtocolParameter`] when `redirect_uri`, or a
     ///   `resource` extra parameter, is not an absolute URI without a fragment
     ///   (RFC 6749 §3.1.2, RFC 8707 §2).
@@ -265,6 +275,15 @@ impl AuthorizationUrlBuilder {
             ))
         })?;
         url.set_fragment(None);
+        if let Some(name) = url
+            .query_pairs()
+            .map(|(name, _)| name)
+            .find(|name| self.sets_param(name))
+        {
+            return Err(IdentityError::Configuration(format!(
+                "the authorization endpoint query already carries {name:?} (RFC 6749 §3.1)"
+            )));
+        }
         {
             let mut query = url.query_pairs_mut();
             query
@@ -596,7 +615,9 @@ mod tests {
         }
     }
 
-    // ACG-008: invalid arguments, with their exact messages.
+    // ACG-008: invalid arguments, including an endpoint query that already
+    // names a parameter the request sets (RFC 6749 §3.1), with their exact
+    // messages.
     #[test]
     fn refuses_invalid_arguments() {
         let config = |m: &str| Err(IdentityError::Configuration(m.to_string()));
@@ -618,6 +639,37 @@ mod tests {
                     .extra_param("scope", "x")
                     .extra_param("client_id", "y"),
                 config(r#"extra parameter "client_id" is reserved"#),
+            ),
+            (
+                authorization_url(&format!("{ENDPOINT}?client_id=old"), "c", REDIRECT),
+                config(
+                    r#"the authorization endpoint query already carries "client_id" (RFC 6749 §3.1)"#,
+                ),
+            ),
+            (
+                authorization_url(&format!("{ENDPOINT}?a=1&state=s1"), "c", REDIRECT),
+                config(
+                    r#"the authorization endpoint query already carries "state" (RFC 6749 §3.1)"#,
+                ),
+            ),
+            (
+                authorization_url(&format!("{ENDPOINT}?nonce"), "c", REDIRECT),
+                config(
+                    r#"the authorization endpoint query already carries "nonce" (RFC 6749 §3.1)"#,
+                ),
+            ),
+            (
+                authorization_url(&format!("{ENDPOINT}?response%5ftype=code"), "c", REDIRECT),
+                config(
+                    r#"the authorization endpoint query already carries "response_type" (RFC 6749 §3.1)"#,
+                ),
+            ),
+            (
+                authorization_url(&format!("{ENDPOINT}?prompt=none"), "c", REDIRECT)
+                    .extra_param("prompt", "login"),
+                config(
+                    r#"the authorization endpoint query already carries "prompt" (RFC 6749 §3.1)"#,
+                ),
             ),
             (builder().code_challenge(CHALLENGE, ""), config(unpaired)),
             (builder().code_challenge("", "S256"), config(unpaired)),
