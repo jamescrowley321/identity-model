@@ -121,7 +121,12 @@ func Validate(ctx context.Context, rawToken string, keySet *jwks.JSONWebKeySet, 
 	}
 	// RFC 8725 §3.1: a key with no alg is bound to the algorithm of the first
 	// token it validates; a token with another algorithm is a jwks
-	// key-alg-mismatch error. Only a validated token binds.
+	// key-alg-mismatch error. Only a validated token binds; a caller with
+	// checks of its own commits the binding after them.
+	if d := cfg.deferredBinding; d != nil {
+		*d = DeferredAlgorithmBinding{keySet: keySet, key: key, alg: header.Alg}
+		return claims, nil
+	}
 	if err := keySet.BindAlgorithm(key, header.Alg); err != nil {
 		return nil, err
 	}
