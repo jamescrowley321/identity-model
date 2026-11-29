@@ -86,6 +86,27 @@ class TestBuildAuthorizationUrl:
         )
         assert "?tenant=abc&" in url
 
+    @pytest.mark.parametrize(
+        ("endpoint", "separator"),
+        [
+            (f"{AUTHZ_ENDPOINT}?", ""),
+            (f"{AUTHZ_ENDPOINT}?#fragment", ""),
+            (f"{AUTHZ_ENDPOINT}?#", ""),
+            (f"{AUTHZ_ENDPOINT}#", "?"),
+            (f"{AUTHZ_ENDPOINT}?tenant=a?", "&"),
+        ],
+    )
+    def test_request_starts_its_own_parameter(self, endpoint, separator):
+        """A bare "?" gets no second "?"; a value ending in "?" still gets "&"."""
+        url = build_authorization_url(
+            endpoint, client_id="app1", redirect_uri="https://app.com/cb"
+        )
+        base = endpoint.split("#", 1)[0]
+        assert url == (
+            f"{base}{separator}client_id=app1&redirect_uri=https%3A%2F%2Fapp.com%2Fcb"
+            "&scope=openid&response_type=code"
+        )
+
     def test_omitted_optional_params(self):
         url = build_authorization_url(
             AUTHZ_ENDPOINT,
