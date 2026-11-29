@@ -432,16 +432,17 @@
     {
       "id": "ACG-008",
       "title": "The authorization URL builder refuses an invalid request before building",
-      "given": "An authorization request with a blank endpoint, a redirect_uri or resource that is not an absolute URI without a fragment, an extra parameter that names a reserved parameter, or an unpaired or unknown PKCE challenge method",
+      "given": "An authorization request with a blank endpoint, an endpoint whose query already carries a parameter the request sets (a reserved parameter or an extra parameter's name), a redirect_uri or resource that is not an absolute URI without a fragment, an extra parameter that names a reserved parameter, or an unpaired or unknown PKCE challenge method",
       "when": "The authorization URL is built",
       "then": "No URL is returned. A redirect_uri or resource that has no scheme fails with protocol_parameter reason not_absolute_uri, one with a fragment (even an empty one) with reason uri_has_fragment; the other cases fail with invalid_argument",
       "references": [
+        "RFC 6749 §3.1",
         "RFC 6749 §3.1.2",
         "RFC 6749 §4.1.1",
         "RFC 7636 §4.3",
         "RFC 8707 §2"
       ],
-      "notes": "error: protocol_parameter (with reason and parameter) or invalid_argument. Python raises ValueError for invalid_argument (identity-model#1123); Go returns token.ErrInvalidAuthorizationRequest and *token.ProtocolParameterError; Rust IdentityError::Configuration and IdentityError::ProtocolParameter. A language whose extra parameters are keyword arguments of the builder (Python) cannot pass a reserved name as an extra; the call that cannot be made meets the reserved-extra vectors.",
+      "notes": "error: protocol_parameter (with reason and parameter) or invalid_argument. Python raises ValueError for invalid_argument (identity-model#1123); Go returns token.ErrInvalidAuthorizationRequest and *token.ProtocolParameterError; Rust IdentityError::Configuration and IdentityError::ProtocolParameter. A language whose extra parameters are keyword arguments of the builder (Python) cannot pass a reserved name as an extra; the call that cannot be made meets the reserved-extra vectors. RFC 6749 §3.1: request parameters MUST NOT be included more than once, so an endpoint query that names client_id, redirect_uri, scope, response_type, state, nonce, code_challenge, code_challenge_method or an extra parameter (compared after percent-decoding) is invalid_argument, whether or not the request sets that optional parameter; an unrelated endpoint query parameter is kept (ACG-007 endpoint-query-and-fragment).",
       "vectors": [
         {
           "name": "redirect-uri-empty",
@@ -605,6 +606,75 @@
             "redirect_uri": "https://rp.example.com/cb",
             "extra_params": {
               "client_id": "other"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "endpoint-query-client-id",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize?client_id=old",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "endpoint-query-state",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize?state=s1",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "state": "s2"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "endpoint-query-reserved-not-set",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize?nonce=n0",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "endpoint-query-encoded-name",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize?client%5Fid=old",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "endpoint-query-extra-name",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize?prompt=none",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "extra_params": {
+              "prompt": "login"
             }
           },
           "expect": {
