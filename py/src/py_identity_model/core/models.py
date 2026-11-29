@@ -1571,9 +1571,13 @@ class UserInfoRequest(BaseRequest):
 
     Attributes:
         address: The UserInfo endpoint URL.
-        token: A valid access token with ``openid`` scope.
+        token: A valid access token with ``openid`` scope.  An empty token
+            raises :class:`~py_identity_model.exceptions.InvalidArgumentError`
+            (``InvalidArgumentKind.MISSING``) when the request is built.
         expected_sub: The ``sub`` of the ID token the access token was issued
-            with.  Required and keyword-only: OIDC Core 1.0 §5.3.2 says the
+            with.  Required, keyword-only and non-empty (an empty value raises
+            :class:`~py_identity_model.exceptions.InvalidArgumentError` when the
+            request is built): OIDC Core 1.0 §5.3.2 says the
             UserInfo ``sub`` MUST exactly match the ID token's ``sub``, so a
             response whose ``sub`` differs fails with
             :attr:`UserInfoErrorKind.SUB_MISMATCH`.  A signed or encrypted
@@ -1601,6 +1605,19 @@ class UserInfoRequest(BaseRequest):
     expected_sub: str = field(kw_only=True)
     dpop_key: DPoPKey | None = None
     mtls: MtlsClientAuth | None = None
+
+    def __post_init__(self) -> None:
+        # Refused when the request is built, so no request is ever sent with
+        # an empty value. RFC 6750 §2.1: a Bearer token has at least one
+        # character. OIDC Core 1.0 §5.3.2: an empty expected_sub can never be
+        # an ID token sub.
+        for name, value in (("token", self.token), ("expected_sub", self.expected_sub)):
+            if not value:
+                raise InvalidArgumentError(
+                    name,
+                    InvalidArgumentKind.MISSING,
+                    f"UserInfoRequest.{name} must not be empty",
+                )
 
 
 class UserInfoErrorKind(Enum):

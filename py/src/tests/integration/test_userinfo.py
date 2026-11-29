@@ -1,6 +1,14 @@
 """Integration tests for UserInfo endpoint operations."""
 
+from typing import Any
+
+import httpx
+import pytest
+
 from py_identity_model import (
+    HTTPClient,
+    InvalidArgumentError,
+    InvalidArgumentKind,
     UserInfoRequest,
     get_userinfo,
 )
@@ -51,3 +59,28 @@ def test_get_userinfo_with_invalid_endpoint(client_credentials_token):
 
     assert response.is_successful is False
     assert response.error is not None
+
+
+@pytest.mark.parametrize("argument", ["token", "expected_sub"])
+def test_get_userinfo_refuses_empty_input_before_request(
+    argument, userinfo_endpoint, client_credentials_token
+):
+    """An empty token (RFC 6750 §2.1) or expected sub (OIDC Core 1.0 §5.3.2)
+    is refused before any request, even with the provider's real endpoint and
+    a real access token."""
+    sent: list[httpx.Request] = []
+    kwargs: dict[str, Any] = {
+        "address": userinfo_endpoint,
+        "token": client_credentials_token.token["access_token"],
+        "expected_sub": NO_END_USER_SUB,
+    } | {argument: ""}
+
+    with (
+        httpx.Client(event_hooks={"request": [sent.append]}) as raw,
+        pytest.raises(InvalidArgumentError) as exc_info,
+    ):
+        get_userinfo(UserInfoRequest(**kwargs), http_client=HTTPClient(raw))
+
+    assert exc_info.value.argument == argument
+    assert exc_info.value.kind is InvalidArgumentKind.MISSING
+    assert sent == []

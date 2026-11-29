@@ -2026,6 +2026,12 @@ keyword argument `expected_sub`, the `sub` of the validated ID token of the
 login the access token belongs to. There is no default. In 4.x the check ran
 only when you passed it.
 
+An empty `expected_sub` or an empty `token` raises `InvalidArgumentError`
+(`InvalidArgumentKind.MISSING`, a `ConfigurationException`) when the
+`UserInfoRequest` is built, so no request is sent. In 4.x an empty token was
+sent as `Authorization: Bearer `, and an empty `expected_sub` failed every
+response with `SUB_MISMATCH`.
+
 ```python
 # Before
 response = get_userinfo(UserInfoRequest(address=USERINFO_URL, token=access_token))

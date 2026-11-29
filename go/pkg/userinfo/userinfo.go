@@ -24,7 +24,7 @@ const maxBodyBytes = 1 << 20
 // expectedSub is the "sub" of the ID token the access token was issued with.
 // OIDC Core 1.0 §5.3.2 requires the UserInfo "sub" to exactly match it, so it
 // is required: an empty expectedSub returns [ErrExpectedSubRequired] before
-// any request. A response that fails the check is a [SubjectError]: kind
+// any request, and an empty accessToken returns [ErrAccessTokenRequired]. A response that fails the check is a [SubjectError]: kind
 // [SubjectMissing] (no non-empty "sub"), [SubjectMismatch] (a different
 // "sub"), or [SubjectUnverifiable] (a signed or encrypted application/jwt
 // response, kept on [SubjectError.UnverifiedJWT] for the caller to verify).
@@ -45,7 +45,7 @@ func Fetch(ctx context.Context, userInfoEndpoint, accessToken, expectedSub strin
 		return nil, &RequestError{Op: "userinfo endpoint", Err: fmt.Errorf("endpoint has no host: %q", userInfoEndpoint)}
 	}
 	if accessToken == "" {
-		return nil, &RequestError{Op: "userinfo request", Err: fmt.Errorf("access token is required")}
+		return nil, ErrAccessTokenRequired
 	}
 	if expectedSub == "" {
 		return nil, ErrExpectedSubRequired

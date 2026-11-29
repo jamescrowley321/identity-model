@@ -426,12 +426,6 @@ var inputProbes = map[string]probe{
 	"userinfo/inputs/address": {check: func(*testing.T) []string {
 		return pinned[func(context.Context, string, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
 	}},
-	"userinfo/inputs/token": {check: func(t *testing.T) []string {
-		rec := newRecorder(t)
-		_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "", idSubject,
-			userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
-		return collect(map[string]string{"empty accessToken": shared[*userinfo.RequestError](rec, err)})
-	}},
 }
 
 // ---- Configuration-error cases (must inputs) ----
@@ -479,13 +473,13 @@ func validateIDTokenRefusedIs(t *testing.T, sentinel error, opts ...idtoken.Opti
 	return refusedIs(rec, err, sentinel)
 }
 
-// fetchUserInfoRefusedIs calls userinfo.Fetch with expectedSub against a recorder that
-// would serve a matching sub, and requires a refusal matching sentinel before
-// any request.
-func fetchUserInfoRefusedIs(t *testing.T, expectedSub string, sentinel error) string {
+// fetchUserInfoRefusedIs calls userinfo.Fetch with accessToken and expectedSub
+// against a recorder that would serve a matching sub, and requires a refusal
+// matching sentinel before any request.
+func fetchUserInfoRefusedIs(t *testing.T, accessToken, expectedSub string, sentinel error) string {
 	rec := newRecorder(t)
 	rec.body = []byte(`{"sub":"` + idSubject + `"}`)
-	_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "access-token", expectedSub,
+	_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), accessToken, expectedSub,
 		userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
 	return refusedIs(rec, err, sentinel)
 }
@@ -621,9 +615,17 @@ var contractCases = map[string]contractCase{
 			return tokenExchange(t, "subject", token.TokenTypeAccessToken, refusedExchange, token.WithActorToken("actor", ""))
 		},
 	}},
+	"userinfo/inputs/token": {vectors: map[string]vectorFunc{
+		ModeOmitted: cannotOmit(pinUserInfo),
+		ModeEmpty: func(t *testing.T) string {
+			return fetchUserInfoRefusedIs(t, "", idSubject, userinfo.ErrAccessTokenRequired)
+		},
+	}},
 	"userinfo/inputs/expected_sub": {vectors: map[string]vectorFunc{
 		ModeOmitted: cannotOmit(pinUserInfo),
-		ModeEmpty:   func(t *testing.T) string { return fetchUserInfoRefusedIs(t, "", userinfo.ErrExpectedSubRequired) },
+		ModeEmpty: func(t *testing.T) string {
+			return fetchUserInfoRefusedIs(t, "access-token", "", userinfo.ErrExpectedSubRequired)
+		},
 	}},
 }
 
