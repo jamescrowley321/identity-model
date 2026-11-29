@@ -45,7 +45,7 @@ output and forms the Python parametrize id (`<id>-<name>`) that known gaps are k
 
 ### Executable vectors
 
-A case becomes machine-checkable by adding `vectors`. Expected outcomes use **canonical, language-neutral** codes — `malformed`, `alg_none`, `unsupported_alg`, `signature`, `key_conversion`, `weak_key`, `claim_validation`, `token_type` — that each runner maps to its own error type, so the expected result lives in the shared spec rather than in per-language test code. Time-based claims (`exp`/`nbf`/`iat`) are duration strings resolved against `options.now` at run time, so minted tokens stay fresh.
+A case becomes machine-checkable by adding `vectors`. Expected outcomes use **canonical, language-neutral** codes — `malformed`, `alg_none`, `unsupported_alg`, `signature`, `key_conversion`, `weak_key`, `claim_validation`, `token_type` — that each runner maps to its own error type, so the expected result lives in the shared spec rather than in per-language test code. Time-based claims (`exp`/`nbf`/`iat`) are duration strings resolved against `options.now` at run time, so minted tokens stay fresh. `literal_claims` are emitted verbatim, with no duration resolution, and override `claims`, so a vector can carry a non-numeric time claim (JWT-018).
 
 ```json
 {
