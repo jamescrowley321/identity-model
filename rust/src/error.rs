@@ -205,12 +205,16 @@ pub enum IdentityError {
     #[error("configuration error: validate_azp requires a client_id to compare 'azp' against")]
     IdTokenAzpRequiresClientId,
 
-    /// [`validate_id_token`](crate::validate_id_token) was called with neither
-    /// a profile [`client_id`](crate::IdTokenValidationOptionsBuilder::client_id)
-    /// nor a base audience to default it from. OIDC Core 1.0 §3.1.3.7 step 3
-    /// requires the ID Token to list the client as an audience, so with no
-    /// client id the token cannot be bound to this client. A caller
-    /// misconfiguration, reported before any JWKS fetch or token parse.
+    /// ID Token validation was called with no client id:
+    /// [`validate_id_token`](crate::validate_id_token) with neither a profile
+    /// [`client_id`](crate::IdTokenValidationOptionsBuilder::client_id) nor a
+    /// base audience to default it from, or
+    /// [`validate_id_token_claims`](crate::validate_id_token_claims) with no
+    /// profile `client_id`. OIDC Core 1.0 §3.1.3.7 step 3 requires the ID Token
+    /// to list the client as an audience, so with no client id the token cannot
+    /// be bound to this client, whatever the trusted audiences hold. A caller
+    /// misconfiguration, reported before any JWKS fetch, token parse or claim
+    /// read.
     #[error(
         "configuration error: ID token validation requires a client_id (or a base audience) to check 'aud' against"
     )]
