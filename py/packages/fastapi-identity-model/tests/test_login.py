@@ -18,8 +18,8 @@ from fastapi_identity_model import (
     OIDCSettings,
     TokenValidationMiddleware,
     build_oidc_router,
+    login,
     oidc_public_paths,
-    rp,
 )
 from py_identity_model import (
     AuthorizeCallbackException,
@@ -58,9 +58,9 @@ _DISCO = SimpleNamespace(
 
 
 def _patch(monkeypatch, *, disco=_DISCO, token=None, claims=None, userinfo=None):
-    monkeypatch.setattr(rp, "get_discovery_document", AsyncMock(return_value=disco))
+    monkeypatch.setattr(login, "get_discovery_document", AsyncMock(return_value=disco))
     monkeypatch.setattr(
-        rp,
+        login,
         "request_authorization_code_token",
         AsyncMock(
             return_value=SimpleNamespace(
@@ -73,12 +73,12 @@ def _patch(monkeypatch, *, disco=_DISCO, token=None, claims=None, userinfo=None)
         ),
     )
     monkeypatch.setattr(
-        rp,
+        login,
         "validate_id_token",
         AsyncMock(return_value=claims if claims is not None else {"sub": "user-1"}),
     )
     monkeypatch.setattr(
-        rp,
+        login,
         "get_userinfo",
         AsyncMock(
             return_value=UserInfoResponse(
@@ -135,7 +135,7 @@ async def test_full_login_flow(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
 
         resp = await client.get(f"/auth/callback?code=abc&state={state}")
         assert resp.status_code == 302
@@ -151,7 +151,7 @@ async def test_store_tokens_persists_tokens(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app(store_tokens=True)) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
         await client.get(f"/auth/callback?code=abc&state={state}")
         me = (await client.get("/me")).json()
     assert me["tokens"] == {
@@ -168,7 +168,7 @@ async def test_form_post_callback_full_login_flow(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
 
         resp = await client.post("/auth/callback", data={"code": "abc", "state": state})
         assert resp.status_code == 302
@@ -325,20 +325,20 @@ async def test_fetch_userinfo_disabled_skips_userinfo(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app(fetch_userinfo=False)) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
         resp = await client.get(f"/auth/callback?code=abc&state={state}")
         assert resp.status_code == 302
         me = (await client.get("/me")).json()
     assert me["sub"] == "user-1"
     assert me["userinfo"] == {}
-    rp.get_userinfo.assert_not_called()
+    login.get_userinfo.assert_not_called()
 
 
 async def test_callback_token_exchange_failure(monkeypatch, caplog):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, _ = await _login(client)
-        rp.request_authorization_code_token.return_value = SimpleNamespace(
+        login.request_authorization_code_token.return_value = SimpleNamespace(
             is_successful=False, error="invalid_grant", token=None
         )
         with caplog.at_level(logging.WARNING, logger="fastapi_identity_model"):
@@ -354,7 +354,7 @@ async def test_callback_invalid_id_token(monkeypatch, caplog):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, _ = await _login(client)
-        rp.validate_id_token.side_effect = TokenValidationException("bad iss")
+        login.validate_id_token.side_effect = TokenValidationException("bad iss")
         with caplog.at_level(logging.INFO, logger="fastapi_identity_model"):
             resp = await client.get(f"/auth/callback?code=abc&state={state}")
     assert resp.status_code == 401
@@ -375,7 +375,7 @@ async def test_callback_malformed_response_detail_is_generic(monkeypatch, caplog
         raise AuthorizeCallbackException(secret)
 
     _patch(monkeypatch)
-    monkeypatch.setattr(rp, "parse_authorize_callback_response", _raise)
+    monkeypatch.setattr(login, "parse_authorize_callback_response", _raise)
     async with _client(_app()) as client:
         state, _ = await _login(client)
         with caplog.at_level(logging.INFO, logger="fastapi_identity_model"):
@@ -420,8 +420,8 @@ async def test_callback_userinfo_failure_is_tolerated(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
-        rp.get_userinfo.return_value = UserInfoResponse(
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.get_userinfo.return_value = UserInfoResponse(
             is_successful=False, error="unreachable"
         )
         resp = await client.get(f"/auth/callback?code=abc&state={state}")
@@ -435,8 +435,8 @@ async def test_callback_userinfo_sub_mismatch_aborts(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
-        rp.get_userinfo.return_value = UserInfoResponse(
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.get_userinfo.return_value = UserInfoResponse(
             is_successful=True, claims={"sub": "someone-else"}
         )
         resp = await client.get(f"/auth/callback?code=abc&state={state}")
@@ -450,8 +450,8 @@ async def test_callback_userinfo_sub_mismatch_kind_aborts(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
-        rp.get_userinfo.return_value = UserInfoResponse(
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.get_userinfo.return_value = UserInfoResponse(
             is_successful=False,
             error="UserInfo sub mismatch: expected 'user-1', got 'someone-else'",
             error_kind=UserInfoErrorKind.SUB_MISMATCH,
@@ -459,7 +459,7 @@ async def test_callback_userinfo_sub_mismatch_kind_aborts(monkeypatch):
         resp = await client.get(f"/auth/callback?code=abc&state={state}")
     assert resp.status_code == 401
     assert resp.json() == {"detail": "UserInfo subject does not match ID token subject"}
-    [call] = rp.get_userinfo.call_args_list
+    [call] = login.get_userinfo.call_args_list
     assert call.args[0].expected_sub == "user-1"
 
 
@@ -469,8 +469,8 @@ async def test_callback_signed_userinfo_aborts(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
-        rp.get_userinfo.return_value = UserInfoResponse(
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.get_userinfo.return_value = UserInfoResponse(
             is_successful=False,
             error="UserInfo sub cannot be verified",
             error_kind=UserInfoErrorKind.UNVERIFIABLE_SUB,
@@ -487,8 +487,8 @@ async def test_callback_userinfo_missing_sub_aborts(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app(store_tokens=True)) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
-        rp.get_userinfo.return_value = parse_userinfo_response(
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.get_userinfo.return_value = parse_userinfo_response(
             httpx.Response(
                 200,
                 json={"email": "u@e"},
@@ -507,7 +507,7 @@ async def test_callback_missing_id_token_rejected(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, _ = await _login(client)
-        rp.request_authorization_code_token.return_value = SimpleNamespace(
+        login.request_authorization_code_token.return_value = SimpleNamespace(
             is_successful=True, error=None, token={"access_token": "at"}
         )
         resp = await client.get(f"/auth/callback?code=abc&state={state}")
@@ -536,7 +536,7 @@ async def test_logout_clears_session(monkeypatch):
     _patch(monkeypatch)
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
         await client.get(f"/auth/callback?code=abc&state={state}")
         assert (await client.get("/me")).json().get("sub") == "user-1"
 
@@ -572,9 +572,9 @@ async def test_middleware_composition_excludes_login_routes(monkeypatch):
     _patch(monkeypatch)
     app = _composed_app(oidc_public_paths("/auth"))
     async with _client(app) as client:
-        login = await client.get("/auth/login")
-        assert login.status_code == 302
-        assert login.headers["location"].startswith("https://op/authorize")
+        login_resp = await client.get("/auth/login")
+        assert login_resp.status_code == 302
+        assert login_resp.headers["location"].startswith("https://op/authorize")
         assert (await client.get("/protected")).status_code == 401
 
 
@@ -640,7 +640,7 @@ def real_id_token_validation(monkeypatch, id_token_key):
         kwargs.pop("issuer")
         return await avalidate_id_token(id_token, config, **kwargs)
 
-    monkeypatch.setattr(rp, "validate_id_token", _validate)
+    monkeypatch.setattr(login, "validate_id_token", _validate)
 
 
 def _id_token(
@@ -674,7 +674,7 @@ async def _callback(
     app.include_router(build_oidc_router(settings), prefix="/auth")
     async with _client(app) as client:
         state, nonce = await _login(client)
-        rp.request_authorization_code_token.return_value.token = {
+        login.request_authorization_code_token.return_value.token = {
             "id_token": _id_token(
                 key, None if omit_nonce else token_nonce or nonce, **token_claims
             ),
@@ -766,7 +766,7 @@ async def test_callback_rejects_issuer(monkeypatch, disco, iss_param):
         resp = await client.get(f"/auth/callback?code=abc&state={state}{iss_param}")
         me = (await client.get("/me")).json()
     assert (resp.status_code, resp.json(), me) == (*_ISS_REJECTED, {})
-    rp.request_authorization_code_token.assert_not_awaited()
+    login.request_authorization_code_token.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -791,7 +791,7 @@ async def test_callback_accepts_issuer(monkeypatch, disco, iss_param):
     _patch(monkeypatch, disco=disco)
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
         resp = await client.get(f"/auth/callback?code=abc&state={state}{iss_param}")
         me = (await client.get("/me")).json()
     assert (resp.status_code, me["sub"]) == (302, "user-1")
@@ -808,11 +808,11 @@ async def test_userinfo_fetched_for_any_case_of_bearer(monkeypatch, token_type):
     )
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
         await client.get(f"/auth/callback?code=abc&state={state}")
         me = (await client.get("/me")).json()
     assert me["userinfo"] == {"sub": "user-1", "email": "u@e"}
-    assert rp.get_userinfo.await_args.args[0].token == "at"
+    assert login.get_userinfo.await_args.args[0].token == "at"
 
 
 @pytest.mark.parametrize("token_type", ["DPoP", "mac"])
@@ -823,11 +823,11 @@ async def test_userinfo_skipped_for_a_non_bearer_token(monkeypatch, token_type):
     )
     async with _client(_app()) as client:
         state, nonce = await _login(client)
-        rp.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
+        login.validate_id_token.return_value = {"sub": "user-1", "nonce": nonce}
         resp = await client.get(f"/auth/callback?code=abc&state={state}")
         me = (await client.get("/me")).json()
     assert (resp.status_code, me["sub"], me["userinfo"]) == (302, "user-1", {})
-    rp.get_userinfo.assert_not_awaited()
+    login.get_userinfo.assert_not_awaited()
 
 
 # --- ID token validation error mapping ---------------------------------------
@@ -843,7 +843,7 @@ async def test_userinfo_skipped_for_a_non_bearer_token(monkeypatch, token_type):
 )
 async def test_provider_outage_during_id_token_validation_is_502(monkeypatch, error):
     _patch(monkeypatch)
-    rp.validate_id_token.side_effect = error
+    login.validate_id_token.side_effect = error
     async with _client(_app()) as client:
         state, _ = await _login(client)
         resp = await client.get(f"/auth/callback?code=abc&state={state}")
@@ -855,7 +855,7 @@ async def test_provider_outage_during_id_token_validation_is_502(monkeypatch, er
 
 async def test_configuration_error_during_id_token_validation_is_500(monkeypatch):
     _patch(monkeypatch)
-    rp.validate_id_token.side_effect = ConfigurationException("bad config")
+    login.validate_id_token.side_effect = ConfigurationException("bad config")
     app = _app()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
@@ -904,7 +904,7 @@ async def test_router_callback_diagnostics_do_not_return_validation_details(
     app.include_router(build_oidc_router(SETTINGS, **options), prefix="/auth")
     async with _client(app) as client:
         state, _ = await _login(client)
-        rp.validate_id_token.side_effect = InvalidIssuerException("private issuer")
+        login.validate_id_token.side_effect = InvalidIssuerException("private issuer")
         response = await client.get(f"/auth/callback?code=abc&state={state}")
     assert response.status_code == 401
     assert response.json() == {"detail": "ID token validation failed"}
