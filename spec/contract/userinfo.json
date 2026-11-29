@@ -73,6 +73,7 @@
       "required": "always",
       "missing": "TypeError.",
       "empty": "InvalidArgumentError (InvalidArgumentKind.MISSING) when the request is built; no request is sent.",
+      "must": true,
       "spec": [
         {
           "ref": "OIDC Core 1.0 §5.3.1",
@@ -85,11 +86,8 @@
       ],
       "go": {
         "name": "accessToken",
-        "status": "diverges",
-        "note": "Empty is refused before any request, but with *RequestError, the type also used for transport and malformed-response failures (Op is a free-form string); no typed configuration error.",
-        "issues": [
-          1240
-        ]
+        "status": "matches",
+        "note": "Required positional argument; empty returns ErrAccessTokenRequired before any request."
       },
       "rust": {
         "name": "access_token",

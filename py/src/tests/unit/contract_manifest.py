@@ -570,6 +570,9 @@ def build_vector_runners() -> dict[tuple[str, str], Callable[[str], bool]]:
             "subject_token_type",
         ),
         ("token-exchange", "actor_token_type"): _actor_token_type,
+        ("userinfo", "token"): _request_input(
+            pim.UserInfoRequest, pim.get_userinfo, _USERINFO, "token"
+        ),
         ("userinfo", "expected_sub"): _request_input(
             pim.UserInfoRequest, pim.get_userinfo, _USERINFO, "expected_sub"
         ),

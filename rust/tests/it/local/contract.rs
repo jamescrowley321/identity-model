@@ -1259,15 +1259,6 @@ fn in_userinfo_address() -> ProbeFuture {
     })
 }
 
-/// access_token is a required positional argument; empty is refused.
-fn in_userinfo_token() -> ProbeFuture {
-    boxed(async {
-        let server = MockServer::start().await;
-        let result = userinfo_client(&server).fetch("", SUBJECT).await;
-        refused_before_request(&server, "access_token = \"\"", result, configuration).await
-    })
-}
-
 const INPUT_PROBES: &[InputProbe] = &[
     InputProbe {
         key: "authorization-code/inputs/address",
@@ -1397,7 +1388,7 @@ const INPUT_PROBES: &[InputProbe] = &[
     },
     InputProbe {
         key: "userinfo/inputs/token",
-        probe: Probe::Runtime(in_userinfo_token),
+        probe: Probe::Case,
     },
     InputProbe {
         key: "userinfo/inputs/expected_sub",
@@ -1708,6 +1699,15 @@ fn cfg_actor_token_type_empty() -> ProbeFuture {
     ))
 }
 
+/// CFG-017 empty.
+fn cfg_access_token_empty() -> ProbeFuture {
+    boxed(async {
+        let server = MockServer::start().await;
+        let result = userinfo_client(&server).fetch("", SUBJECT).await;
+        refused_before_request(&server, "access_token = \"\"", result, configuration).await
+    })
+}
+
 /// CFG-016 empty.
 fn cfg_expected_sub_empty() -> ProbeFuture {
     boxed(async {
@@ -1717,9 +1717,9 @@ fn cfg_expected_sub_empty() -> ProbeFuture {
     })
 }
 
-/// CFG-016 omitted: `fetch` takes the expected subject as a required
-/// positional argument.
-fn cfg_expected_sub_omitted() -> ProbeFuture {
+/// CFG-016 / CFG-017 omitted: `fetch` takes the access token and the expected
+/// subject as required positional arguments.
+fn cfg_userinfo_positional() -> ProbeFuture {
     pinned(signature::userinfo)
 }
 
@@ -1865,6 +1865,16 @@ const VECTOR_PROBES: &[VectorProbe] = &[
         run: cfg_token_exchange_positional,
     },
     VectorProbe {
+        key: "userinfo/inputs/token",
+        mode: Mode::Empty,
+        run: cfg_access_token_empty,
+    },
+    VectorProbe {
+        key: "userinfo/inputs/token",
+        mode: Mode::Omitted,
+        run: cfg_userinfo_positional,
+    },
+    VectorProbe {
         key: "userinfo/inputs/expected_sub",
         mode: Mode::Empty,
         run: cfg_expected_sub_empty,
@@ -1872,7 +1882,7 @@ const VECTOR_PROBES: &[VectorProbe] = &[
     VectorProbe {
         key: "userinfo/inputs/expected_sub",
         mode: Mode::Omitted,
-        run: cfg_expected_sub_omitted,
+        run: cfg_userinfo_positional,
     },
 ];
 
