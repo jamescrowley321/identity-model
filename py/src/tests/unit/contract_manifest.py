@@ -270,14 +270,12 @@ _OP = "https://op.example.com"
 
 
 def cannot_build(build: Callable[[], object]) -> bool:
-    """An input left out of a constructor or positional call: TypeError, or a typed refusal."""
+    """An input left out of a constructor or positional call: TypeError, or a typed refusal, before any request."""
     with respx.mock(assert_all_called=False) as router:
         router.route().respond(200, json={})
         try:
             build()
-        except TypeError:
-            return True
-        except ConfigurationException:
+        except (TypeError, ConfigurationException):
             return not router.calls
         return False
 

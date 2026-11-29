@@ -22,6 +22,7 @@ import importlib
 import json
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
 import py_identity_model as pim
@@ -269,3 +270,23 @@ class TestSchemaCheck:
         assert schema_errors(doc, self._schema, self._schema) == [
             "$.inputs[0].spec: fewer than 1 items"
         ]
+
+
+_HELPER_OP = "https://op.example.com"
+
+
+class TestRefusalHelpers:
+    """A refusal counts only when nothing was sent before it."""
+
+    def test_type_error_after_a_request_is_not_a_refusal(self) -> None:
+        def build() -> None:
+            httpx.get(f"{_HELPER_OP}/x")
+            raise TypeError("raised after the request")
+
+        assert cannot_build(build) is False
+
+    def test_type_error_before_any_request_is_a_refusal(self) -> None:
+        def build() -> None:
+            raise TypeError("missing argument")
+
+        assert cannot_build(build) is True
