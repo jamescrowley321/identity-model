@@ -13,11 +13,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use rs_identity_model::{
     ClientAuthMethod, DiscoveryClient, DiscoveryError, IdentityError, Introspection,
     IntrospectionClient, JsonWebKey, JwksClient, ProviderMetadata, RevocationClient, TokenClient,
-    TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse,
+    TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse, ValidationOptions,
+    validate_token_with_jwks,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -621,7 +623,37 @@ fn jwk_members(key: &JsonWebKey) -> BTreeMap<String, String> {
     .collect()
 }
 
-/// Runs `input.steps` against one `JwksClient`.
+/// The validation fixture key that signs `verify`-step tokens (PKCS#1 DER of
+/// `signing-key.jwk.json`).
+const SIGNING_KEY_DER: &str = "../spec/test-fixtures/validation/signing-key.pkcs1.der";
+const HOUR: i64 = 3600;
+
+/// Mints a `verify`-step token (see the jwks.json notes).
+fn jwks_vector_token(base: &str, kid: &str, token: &Value) -> String {
+    let alg = match token["alg"].as_str() {
+        Some("RS256") => Algorithm::RS256,
+        Some("PS256") => Algorithm::PS256,
+        other => panic!("unsupported verify alg {other:?}"),
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_secs()
+        .cast_signed();
+    let exp = if token["expired"].as_bool() == Some(true) {
+        now - HOUR
+    } else {
+        now + HOUR
+    };
+    let mut header = Header::new(alg);
+    header.kid = (!kid.is_empty()).then(|| kid.to_string());
+    let key = EncodingKey::from_rsa_der(&std::fs::read(SIGNING_KEY_DER).expect("signing key"));
+    let claims = json!({"iss": base, "sub": "jwks-vector", "iat": now, "exp": exp});
+    jsonwebtoken::encode(&header, &claims, &key).expect("sign verify token")
+}
+
+/// Runs `input.steps` against one `JwksClient`. A `verify` step is
+/// `validate_token_with_jwks` against the client.
 async fn jwks_call(base: &str, v: &HttpVector) -> Result<Vec<JsonWebKey>, IdentityError> {
     let client = JwksClient::builder().allow_http(true).build();
     let uri = format!("{base}/jwks");
@@ -636,9 +668,20 @@ async fn jwks_call(base: &str, v: &HttpVector) -> Result<Vec<JsonWebKey>, Identi
         .into_iter()
         .flatten()
         .filter_map(Value::as_str);
+    // Each `verify` takes the next of `input.tokens`.
+    let mut tokens = v
+        .input
+        .get("tokens")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    let verify_options = ValidationOptions::builder()
+        .allowed_algorithms(["RS256", "PS256"])
+        .build();
     let steps = v.input["steps"].as_array().expect("steps");
     let mut keys = Vec::new();
     for (idx, step) in steps.iter().enumerate() {
+        let mut expired = false;
         let result = match step.as_str() {
             Some("fetch") => client.fetch(&uri).await.map(|set| set.keys),
             Some("resolve") => {
@@ -649,12 +692,28 @@ async fn jwks_call(base: &str, v: &HttpVector) -> Result<Vec<JsonWebKey>, Identi
                     .map(|key| vec![key])
             }
             Some("force_refresh") => client.force_refresh(&uri).await.map(|set| set.keys),
+            Some("verify") => {
+                let token = tokens.next().expect("a token for each verify step");
+                expired = token["expired"].as_bool() == Some(true);
+                let raw = jwks_vector_token(base, kid, token);
+                match validate_token_with_jwks(&raw, &client, &uri, &verify_options).await {
+                    Ok(_) => client.fetch(&uri).await.map(|set| set.keys),
+                    Err(e) => Err(e),
+                }
+            }
             other => panic!("unknown step {other:?}"),
         };
+        let more = idx + 1 < steps.len();
         keys = match result {
             Ok(keys) => keys,
-            // A key-not-found miss before the last step does not end the run.
-            Err(IdentityError::KeyNotFound(_)) if idx + 1 < steps.len() => Vec::new(),
+            // A key-not-found miss, or an expired token's rejection, before the
+            // last step does not end the run.
+            Err(IdentityError::KeyNotFound(_)) if more => Vec::new(),
+            Err(IdentityError::Validation(msg))
+                if more && expired && msg.starts_with("claim \"exp\"") =>
+            {
+                Vec::new()
+            }
             Err(e) => return Err(e),
         };
     }

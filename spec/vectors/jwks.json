@@ -904,7 +904,190 @@
           }
         }
       ]
+    },
+    {
+      "id": "JWKS-012",
+      "title": "Bind a key with no alg to one algorithm",
+      "given": "A key set whose RSA key declares no alg, and tokens signed with that key under RS256 and PS256",
+      "when": "The tokens are verified in turn against the cached key set",
+      "then": "The first token that validates binds the key to its alg; a later token with another alg is refused with a key-alg-mismatch error, a token that fails validation binds nothing, and a refetched key set starts unbound",
+      "references": [
+        "RFC 8725 \u00a73.1",
+        "RFC 7517 \u00a74.4"
+      ],
+      "vectors": [
+        {
+          "name": "second-algorithm-refused",
+          "input": {
+            "steps": [
+              "fetch",
+              "verify",
+              "verify"
+            ],
+            "kid": "test-key-1",
+            "tokens": [
+              {
+                "alg": "RS256"
+              },
+              {
+                "alg": "PS256"
+              }
+            ]
+          },
+          "http": {
+            "/jwks": {
+              "status": 200,
+              "body_fixture": "jwks/alg-less-rsa.json"
+            },
+            "/.well-known/openid-configuration": {
+              "status": 200,
+              "body_fixture": "jwks/discovery.json"
+            }
+          },
+          "expect_calls": {
+            "/jwks": 1
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "key_alg_mismatch"
+          }
+        },
+        {
+          "name": "same-algorithm-reused",
+          "input": {
+            "steps": [
+              "fetch",
+              "verify",
+              "verify"
+            ],
+            "kid": "test-key-1",
+            "tokens": [
+              {
+                "alg": "RS256"
+              },
+              {
+                "alg": "RS256"
+              }
+            ]
+          },
+          "http": {
+            "/jwks": {
+              "status": 200,
+              "body_fixture": "jwks/alg-less-rsa.json"
+            },
+            "/.well-known/openid-configuration": {
+              "status": 200,
+              "body_fixture": "jwks/discovery.json"
+            }
+          },
+          "expect_calls": {
+            "/jwks": 1
+          },
+          "expect": {
+            "outcome": "accept",
+            "keys": [
+              {
+                "kty": "RSA",
+                "kid": "test-key-1",
+                "use": "sig",
+                "n": "uOKx7PZczzJ60AiSEIS2i_B5HP6sulerCGQv3s4zgHdLm7Bno6CQ_7KFmeEbA9sXpftdHXPZGlFuLS3rd3r4lgL4SfNTcyTJOH7NkYD41vccpVi5b32th-BJRqRwJYPXL5dn3lH5NWabWbS3jaKSyOwrmzMMmcEqX9YCrFHlS7DiA0TxZM8MiKDugoJ6ifMO0h1FELhWV00-wcqHuOBQt-4YeA8kGIBaUgPj1uKaOTLliRNpOJbEdc59vstU1Aw3xGCldmMiVvGwgd5RXJiOIZILc3Z6vMJr9zG8sFMn3sBe_541mN_J3okZ14nBzjrIzAplyOrf8DRVLXhSRkl5-Q",
+                "e": "AQAB"
+              }
+            ]
+          }
+        },
+        {
+          "name": "refetch-resets-binding",
+          "input": {
+            "steps": [
+              "fetch",
+              "verify",
+              "force_refresh",
+              "verify"
+            ],
+            "kid": "test-key-1",
+            "tokens": [
+              {
+                "alg": "RS256"
+              },
+              {
+                "alg": "PS256"
+              }
+            ]
+          },
+          "http": {
+            "/jwks": {
+              "status": 200,
+              "body_fixture": "jwks/alg-less-rsa.json"
+            },
+            "/.well-known/openid-configuration": {
+              "status": 200,
+              "body_fixture": "jwks/discovery.json"
+            }
+          },
+          "expect_calls": {
+            "/jwks": 2
+          },
+          "expect": {
+            "outcome": "accept",
+            "keys": [
+              {
+                "kty": "RSA",
+                "kid": "test-key-1",
+                "use": "sig",
+                "n": "uOKx7PZczzJ60AiSEIS2i_B5HP6sulerCGQv3s4zgHdLm7Bno6CQ_7KFmeEbA9sXpftdHXPZGlFuLS3rd3r4lgL4SfNTcyTJOH7NkYD41vccpVi5b32th-BJRqRwJYPXL5dn3lH5NWabWbS3jaKSyOwrmzMMmcEqX9YCrFHlS7DiA0TxZM8MiKDugoJ6ifMO0h1FELhWV00-wcqHuOBQt-4YeA8kGIBaUgPj1uKaOTLliRNpOJbEdc59vstU1Aw3xGCldmMiVvGwgd5RXJiOIZILc3Z6vMJr9zG8sFMn3sBe_541mN_J3okZ14nBzjrIzAplyOrf8DRVLXhSRkl5-Q",
+                "e": "AQAB"
+              }
+            ]
+          }
+        },
+        {
+          "name": "rejected-token-does-not-bind",
+          "input": {
+            "steps": [
+              "fetch",
+              "verify",
+              "verify"
+            ],
+            "kid": "test-key-1",
+            "tokens": [
+              {
+                "alg": "PS256",
+                "expired": true
+              },
+              {
+                "alg": "RS256"
+              }
+            ]
+          },
+          "http": {
+            "/jwks": {
+              "status": 200,
+              "body_fixture": "jwks/alg-less-rsa.json"
+            },
+            "/.well-known/openid-configuration": {
+              "status": 200,
+              "body_fixture": "jwks/discovery.json"
+            }
+          },
+          "expect_calls": {
+            "/jwks": 1
+          },
+          "expect": {
+            "outcome": "accept",
+            "keys": [
+              {
+                "kty": "RSA",
+                "kid": "test-key-1",
+                "use": "sig",
+                "n": "uOKx7PZczzJ60AiSEIS2i_B5HP6sulerCGQv3s4zgHdLm7Bno6CQ_7KFmeEbA9sXpftdHXPZGlFuLS3rd3r4lgL4SfNTcyTJOH7NkYD41vccpVi5b32th-BJRqRwJYPXL5dn3lH5NWabWbS3jaKSyOwrmzMMmcEqX9YCrFHlS7DiA0TxZM8MiKDugoJ6ifMO0h1FELhWV00-wcqHuOBQt-4YeA8kGIBaUgPj1uKaOTLliRNpOJbEdc59vstU1Aw3xGCldmMiVvGwgd5RXJiOIZILc3Z6vMJr9zG8sFMn3sBe_541mN_J3okZ14nBzjrIzAplyOrf8DRVLXhSRkl5-Q",
+                "e": "AQAB"
+              }
+            ]
+          }
+        }
+      ]
     }
   ],
-  "notes": "HTTP vectors. The key set is served at /jwks. `input.steps` are the calls made in order against one client (`fetch` the key set, `resolve` `input.kid`, or the next of `input.kids` when given, with a forced refresh on a miss; with neither, `resolve` selects the key for a token whose header has no kid and carries `input.alg` as its alg, `force_refresh` the set); the result is the last step's keys (a resolved key is a one-key list). A `key_not_found` from a `resolve` before the last step does not end the run; any other error does. Automatic refreshes on a miss are rate-limited per jwks_uri by a refresh cooldown (5s by default in every language). `http_sequence` serves the n-th listed response for the n-th request to a path (the last one repeats); `expect_calls` is the exact number of requests per path. `expect.keys` lists each key's non-empty kty/kid/use/alg/n/e/crv/x/y. A reject carries a canonical `error`: `malformed` (not a JWK Set document), `empty_key_set`, `key_not_found`, `ambiguous_key` (a token with no kid matches more than one key), or `key_alg_mismatch` (the resolved key declares an alg other than `input.alg`)."
+  "notes": "HTTP vectors. The key set is served at /jwks. `input.steps` are the calls made in order against one client (`fetch` the key set, `resolve` `input.kid`, or the next of `input.kids` when given, with a forced refresh on a miss; with neither, `resolve` selects the key for a token whose header has no kid and carries `input.alg` as its alg, `force_refresh` the set, `verify` the next of `input.tokens`); the result is the last step's keys (a resolved key is a one-key list; `verify` yields the key set it verified against). `verify` validates a compact JWS signed with spec/test-fixtures/validation/signing-key.jwk.json under the token's `alg`, with header `kid` `input.kid` and claims `iss` (the vector's base URL), `sub`, `iat` (now) and `exp` (an hour from now, or an hour ago when the token is `expired`), against the key set at /jwks with RS256 and PS256 allowed. A key with no alg is bound to the alg of the first token it validates, for as long as that key set is cached (RFC 8725 \u00a73.1). A `key_not_found` from a `resolve`, or the claim-validation error of an `expired` token's `verify`, before the last step does not end the run; any other error does. Automatic refreshes on a miss are rate-limited per jwks_uri by a refresh cooldown (5s by default in every language). `http_sequence` serves the n-th listed response for the n-th request to a path (the last one repeats); `expect_calls` is the exact number of requests per path. `expect.keys` lists each key's non-empty kty/kid/use/alg/n/e/crv/x/y. A reject carries a canonical `error`: `malformed` (not a JWK Set document), `empty_key_set`, `key_not_found`, `ambiguous_key` (a token with no kid matches more than one key), or `key_alg_mismatch` (the resolved key declares an alg other than `input.alg`, or declares none and is bound to another alg)."
 }
