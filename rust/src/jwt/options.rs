@@ -28,8 +28,8 @@ pub const DEFAULT_ALLOWED_ALGORITHMS: &[&str] = &[
 /// Construct one with [`ValidationOptions::builder`]. An empty
 /// [`ValidationOptions`] (via [`ValidationOptions::new`]) checks only the
 /// mandatory rules — signature, the algorithm allowlist, `exp` and `iat`
-/// presence, and `exp` expiry — leaving issuer, audience, and nonce
-/// unchecked. The `With*` surface mirrors the discovery and jwks builders so
+/// presence, and `exp` expiry — leaving issuer and audience unchecked (an ID
+/// Token's `nonce` is checked by [`crate::validate_id_token`]). The `With*` surface mirrors the discovery and jwks builders so
 /// the modules compose consistently.
 ///
 /// `exp` and `iat` are REQUIRED in a JWT access token (RFC 9068 §2.2), so no
@@ -42,9 +42,6 @@ pub const DEFAULT_ALLOWED_ALGORITHMS: &[&str] = &[
 pub struct ValidationOptions {
     pub(crate) expected_issuer: Option<String>,
     pub(crate) expected_audience: Option<String>,
-    /// `Some` records that a nonce was requested; the empty string is a valid
-    /// expected value, so presence is tracked separately from the value.
-    pub(crate) expected_nonce: Option<String>,
     pub(crate) clock_skew: Duration,
     pub(crate) required_claims: Vec<String>,
     pub(crate) allowed_algorithms: Vec<String>,
@@ -62,7 +59,6 @@ impl fmt::Debug for ValidationOptions {
         f.debug_struct("ValidationOptions")
             .field("expected_issuer", &self.expected_issuer)
             .field("expected_audience", &self.expected_audience)
-            .field("expected_nonce", &self.expected_nonce)
             .field("clock_skew", &self.clock_skew)
             .field("required_claims", &self.required_claims)
             .field("allowed_algorithms", &self.allowed_algorithms)
@@ -76,7 +72,7 @@ impl fmt::Debug for ValidationOptions {
 }
 
 impl ValidationOptions {
-    /// Returns options with the defaults: no issuer/audience/nonce check, zero
+    /// Returns options with the defaults: no issuer/audience check, zero
     /// clock skew, no custom required claims, and the default asymmetric
     /// algorithm allowlist ([`DEFAULT_ALLOWED_ALGORITHMS`]).
     pub fn new() -> Self {
@@ -101,7 +97,6 @@ impl Default for ValidationOptions {
 pub struct ValidationOptionsBuilder {
     expected_issuer: Option<String>,
     expected_audience: Option<String>,
-    expected_nonce: Option<String>,
     clock_skew: Duration,
     required_claims: Vec<String>,
     allowed_algorithms: Vec<String>,
@@ -114,7 +109,6 @@ impl fmt::Debug for ValidationOptionsBuilder {
         f.debug_struct("ValidationOptionsBuilder")
             .field("expected_issuer", &self.expected_issuer)
             .field("expected_audience", &self.expected_audience)
-            .field("expected_nonce", &self.expected_nonce)
             .field("clock_skew", &self.clock_skew)
             .field("required_claims", &self.required_claims)
             .field("allowed_algorithms", &self.allowed_algorithms)
@@ -133,7 +127,6 @@ impl ValidationOptionsBuilder {
         Self {
             expected_issuer: None,
             expected_audience: None,
-            expected_nonce: None,
             clock_skew: Duration::ZERO,
             required_claims: Vec::new(),
             allowed_algorithms: DEFAULT_ALLOWED_ALGORITHMS
@@ -156,14 +149,6 @@ impl ValidationOptionsBuilder {
     /// RFC 7519 §4.1.3). When unset, `aud` is not checked.
     pub fn audience(mut self, audience: impl Into<String>) -> Self {
         self.expected_audience = Some(audience.into());
-        self
-    }
-
-    /// Requires the token's `nonce` claim to equal `nonce` (JWT-004, OIDC Core
-    /// 1.0 §3.1.3.7). When unset, `nonce` is not checked. An empty string is a
-    /// valid expected value, so calling this records that a nonce was requested.
-    pub fn expected_nonce(mut self, nonce: impl Into<String>) -> Self {
-        self.expected_nonce = Some(nonce.into());
         self
     }
 
@@ -235,7 +220,6 @@ impl ValidationOptionsBuilder {
         ValidationOptions {
             expected_issuer: self.expected_issuer,
             expected_audience: self.expected_audience,
-            expected_nonce: self.expected_nonce,
             clock_skew: self.clock_skew,
             required_claims: self.required_claims,
             allowed_algorithms: self.allowed_algorithms,
@@ -256,13 +240,12 @@ mod tests {
     use super::*;
 
     // AC3: an empty options set carries the default asymmetric allowlist and no
-    // issuer/audience/nonce expectations.
+    // issuer/audience expectations.
     #[test]
     fn defaults_are_empty_with_asymmetric_allowlist() {
         let opts = ValidationOptions::new();
         assert!(opts.expected_issuer.is_none());
         assert!(opts.expected_audience.is_none());
-        assert!(opts.expected_nonce.is_none());
         assert_eq!(opts.clock_skew, Duration::ZERO);
         assert!(opts.required_claims.is_empty());
         // nbf is not required by default (exp and iat always are, RFC 9068 §2.2).
@@ -279,7 +262,6 @@ mod tests {
         let opts = ValidationOptions::builder()
             .issuer("https://issuer.example.com")
             .audience("test-client")
-            .expected_nonce("n-123")
             .clock_skew(Duration::from_secs(60))
             .required_claims(["scope", "email"])
             .build();
@@ -288,7 +270,6 @@ mod tests {
             Some("https://issuer.example.com")
         );
         assert_eq!(opts.expected_audience.as_deref(), Some("test-client"));
-        assert_eq!(opts.expected_nonce.as_deref(), Some("n-123"));
         assert_eq!(opts.clock_skew, Duration::from_secs(60));
         assert_eq!(opts.required_claims, vec!["scope", "email"]);
     }
@@ -298,14 +279,6 @@ mod tests {
     fn builder_toggles_nbf_requirement() {
         let opts = ValidationOptions::builder().require_nbf(true).build();
         assert!(opts.require_nbf);
-    }
-
-    // JWT-004: an empty expected nonce is still "set" (presence tracked apart
-    // from value), so an empty-string nonce can be required explicitly.
-    #[test]
-    fn empty_nonce_is_recorded_as_set() {
-        let opts = ValidationOptions::builder().expected_nonce("").build();
-        assert_eq!(opts.expected_nonce.as_deref(), Some(""));
     }
 
     // A custom allowlist replaces the default and drops none/empty entries.
@@ -335,7 +308,7 @@ mod tests {
     fn options_debug_lists_every_setting() {
         let expected = format!(
             "ValidationOptions {{ expected_issuer: None, expected_audience: None, \
-             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             clock_skew: 0ns, required_claims: [], \
              allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
              claims_validator: None }}"
         );
@@ -347,7 +320,6 @@ mod tests {
         let opts = ValidationOptions::builder()
             .issuer("https://issuer.example.com")
             .audience("api")
-            .expected_nonce("n")
             .clock_skew(Duration::from_secs(5))
             .required_claims(["scope"])
             .allowed_algorithms(["RS256"])
@@ -356,7 +328,7 @@ mod tests {
             .build();
         let expected = "ValidationOptions { \
             expected_issuer: Some(\"https://issuer.example.com\"), \
-            expected_audience: Some(\"api\"), expected_nonce: Some(\"n\"), \
+            expected_audience: Some(\"api\"), \
             clock_skew: 5s, required_claims: [\"scope\"], \
             allowed_algorithms: [\"RS256\"], require_nbf: true, \
             claims_validator: Some(\"<claims_validator>\") }";
@@ -367,7 +339,7 @@ mod tests {
     fn builder_debug_lists_every_setting() {
         let expected = format!(
             "ValidationOptionsBuilder {{ expected_issuer: None, expected_audience: None, \
-             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             clock_skew: 0ns, required_claims: [], \
              allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
              claims_validator: None }}"
         );
@@ -382,7 +354,7 @@ mod tests {
         let expected = format!(
             "ValidationOptionsBuilder {{ \
              expected_issuer: Some(\"https://issuer.example.com\"), expected_audience: None, \
-             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             clock_skew: 0ns, required_claims: [], \
              allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
              claims_validator: Some(\"<claims_validator>\") }}"
         );

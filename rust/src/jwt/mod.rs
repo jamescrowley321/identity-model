@@ -60,7 +60,7 @@ pub use claims_validation::{
     boxed, combine_claims_validators, from_fn, require_claim_value, require_claims, require_scopes,
 };
 pub use id_token::{
-    IdTokenValidationOptions, IdTokenValidationOptionsBuilder, validate_id_token,
+    IdTokenNonce, IdTokenValidationOptions, IdTokenValidationOptionsBuilder, validate_id_token,
     validate_id_token_claims,
 };
 use key_strength::check_key_strength;

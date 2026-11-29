@@ -5,6 +5,7 @@
 //! path. [`validate_id_token_claims`] enforces only the additional rules that
 //! make an ID Token an ID Token, on an already-decoded [`Claims`] set:
 //!
+//! * `exp` and `iat` are REQUIRED (§2).
 //! * `sub` is REQUIRED and must be non-empty (§2 / §3.1.3.7).
 //! * every `aud` value must be trusted by the client — its `client_id` or one
 //!   of the caller's
@@ -14,8 +15,10 @@
 //! * `azp` authorized-party rules, only when the caller opts in with
 //!   [`validate_azp`](IdTokenValidationOptionsBuilder::validate_azp)
 //!   (§3.1.3.7 steps 4-5; §2 says to ignore `azp` otherwise).
-//! * `nonce` binding, when the caller supplies the `nonce` it sent on the
-//!   authorization request (§3.1.3.7 step 11).
+//! * `nonce` binding on every call, against the required [`IdTokenNonce`]:
+//!   the nonce sent on the authorization request (present and equal), none
+//!   sent (a token carrying one is rejected), or the original nonce of a
+//!   refreshed ID Token (absent or equal) (§2, §3.1.3.7 step 11, §12.2).
 //! * `auth_time` freshness against `max_age` (§3.1.3.7 step 12).
 //! * `at_hash` / `c_hash` token/code binding for the hybrid and
 //!   authorization-code flows (§3.3.2.11). A present hash claim must match. An
@@ -32,7 +35,7 @@
 //! ([`subtle::ConstantTimeEq`]).
 //!
 //! Behaviour is proven against the cross-language spec-vector IDs
-//! `IDT-001`..`IDT-015` in `spec/vectors/id-token.json`
+//! `IDT-001`..`IDT-019` in `spec/vectors/id-token.json`
 //! (`rust/tests/it/internal/id_token.rs`) — the same language-neutral
 //! vector set the Python (`core/id_token_logic.py`) and Go runners execute.
 //!
@@ -43,7 +46,7 @@
 //! ```no_run
 //! # async fn run() -> rs_identity_model::Result<()> {
 //! use rs_identity_model::{
-//!     IdTokenValidationOptions, JwksClient, ValidationOptions, validate_id_token,
+//!     IdTokenNonce, IdTokenValidationOptions, JwksClient, ValidationOptions, validate_id_token,
 //! };
 //!
 //! let jwks = JwksClient::new();
@@ -52,17 +55,18 @@
 //!     .issuer("https://op.example.com")
 //!     .audience("s6BhdRkqt3")
 //!     .build();
-//! // ID-Token profile: bind to the nonce sent on the authorization request.
 //! let profile = IdTokenValidationOptions::builder()
 //!     .client_id("s6BhdRkqt3")
-//!     .nonce("n-0S6_WzA2Mj")
 //!     .build();
+//! // Bind the token to the nonce sent on the authorization request.
+//! let nonce = IdTokenNonce::Sent("n-0S6_WzA2Mj".into());
 //! let claims = validate_id_token(
 //!     "eyJ...",
 //!     &jwks,
 //!     "https://op.example.com/jwks",
 //!     &base,
 //!     &profile,
+//!     &nonce,
 //! )
 //! .await?;
 //! println!("subject = {:?}", claims.subject);
@@ -91,7 +95,9 @@ use super::{now_unix, parse_header_alg, validate_token_with_jwks};
 const EDDSA_ALGS: &[&str] = &["EdDSA", "Ed25519"];
 
 /// Opt-in inputs for the ID-Token profile checks (OIDC Core §3.1.3.7 /
-/// §3.3.2.11).
+/// §3.3.2.11). The nonce is not one of them: it is the separate, required
+/// [`IdTokenNonce`] argument of [`validate_id_token`] and
+/// [`validate_id_token_claims`].
 ///
 /// Construct one with [`IdTokenValidationOptions::builder`]. Every field is
 /// optional: an empty options set enforces only the always-on rules (a
@@ -100,14 +106,13 @@ const EDDSA_ALGS: &[&str] = &["EdDSA", "Ed25519"];
 /// any `aud` value is untrusted, so set a `client_id` (or use
 /// [`validate_id_token`], which defaults it to the base audience and requires
 /// one). Each remaining check runs only when its input is supplied — `validate_azp(true)` (for the `azp`
-/// rules), a `nonce`, an `access_token` (for `at_hash`), a `code` (for
-/// `c_hash`), or a `max_age` (for `auth_time`).
+/// rules), an `access_token` (for `at_hash`), a `code` (for `c_hash`), or a
+/// `max_age` (for `auth_time`).
 #[derive(Clone, Debug)]
 pub struct IdTokenValidationOptions {
     pub(crate) client_id: Option<String>,
     pub(crate) trusted_audiences: Vec<String>,
     pub(crate) validate_azp: bool,
-    pub(crate) nonce: Option<String>,
     pub(crate) access_token: Option<String>,
     pub(crate) access_token_issued_with_id_token: bool,
     pub(crate) code: Option<String>,
@@ -123,7 +128,6 @@ impl Default for IdTokenValidationOptions {
             client_id: None,
             trusted_audiences: Vec::new(),
             validate_azp: false,
-            nonce: None,
             access_token: None,
             // A supplied access token / code is taken to have come back with the
             // ID Token, so its hash claim is required (§3.2.2.10, §3.3.2.11).
@@ -207,13 +211,6 @@ impl IdTokenValidationOptionsBuilder {
         self
     }
 
-    /// Requires the token's `nonce` to be present and equal `nonce` — the value
-    /// the RP sent on the authorization request (§3.1.3.7 step 11).
-    pub fn nonce(mut self, nonce: impl Into<String>) -> Self {
-        self.inner.nonce = Some(nonce.into());
-        self
-    }
-
     /// Requires the token's `at_hash` to match the left-half hash of
     /// `access_token` (§3.3.2.11). The claim must also be present unless
     /// [`access_token_issued_with_id_token`](Self::access_token_issued_with_id_token)
@@ -279,6 +276,76 @@ impl IdTokenValidationOptionsBuilder {
     pub fn build(self) -> IdTokenValidationOptions {
         self.inner
     }
+}
+
+/// The nonce an ID Token is validated against (OIDC Core 1.0 §2, §3.1.3.7 step
+/// 11, §12.2): a required argument of [`validate_id_token`] and
+/// [`validate_id_token_claims`], one value for the three cases.
+///
+/// An empty [`Sent`](Self::Sent) or [`Refresh`](Self::Refresh) value is a
+/// configuration error ([`IdentityError::IdTokenNonceRequired`]) reported
+/// before any claim is read or any key is fetched. Every mismatch is
+/// [`IdentityError::NonceMismatch`]. Replay detection stays with the caller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IdTokenNonce {
+    /// The nonce sent on the authorization request (§3.1.2.1). The token's
+    /// `nonce` MUST be present and equal it, compared in constant time
+    /// (§3.1.3.7 step 11).
+    Sent(String),
+    /// No nonce was sent, so a token carrying a `nonce` claim (whatever its
+    /// value, `null` included) is rejected: §2 requires a present `nonce` to
+    /// equal the value sent.
+    NotSent,
+    /// The `nonce` of the ID Token from the original authentication, for an ID
+    /// Token returned by a refresh (§12.2): an absent `nonce` is accepted, a
+    /// present one MUST equal it. Use [`NotSent`](Self::NotSent) when the
+    /// original authentication sent none.
+    Refresh(String),
+}
+
+impl IdTokenNonce {
+    /// Refuses a nonce that names no nonce: an empty sent or refresh value.
+    fn check_config(&self) -> Result<()> {
+        match self {
+            Self::Sent(value) | Self::Refresh(value) if value.is_empty() => {
+                Err(IdentityError::IdTokenNonceRequired)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Binds the token's `nonce` to this one (§2, §3.1.3.7 step 11, §12.2).
+    /// A JSON `null` nonce is present.
+    fn check(&self, claims: &Claims) -> Result<()> {
+        let present = claims.has("nonce");
+        let expected = match self {
+            Self::NotSent if present => return Err(IdentityError::NonceMismatch),
+            Self::NotSent => return Ok(()),
+            Self::Refresh(_) if !present => return Ok(()),
+            Self::Sent(expected) | Self::Refresh(expected) => expected,
+        };
+        let matches = claims
+            .nonce
+            .as_deref()
+            .is_some_and(|actual| ct_eq(actual, expected));
+        if matches {
+            Ok(())
+        } else {
+            Err(IdentityError::NonceMismatch)
+        }
+    }
+}
+
+/// The claims OIDC Core 1.0 §2 marks REQUIRED on an ID Token that RFC 7519
+/// leaves optional, in the order they are checked.
+fn require_exp_and_iat(claims: &Claims) -> Result<()> {
+    if claims.expiry.is_none() {
+        return Err(missing_claim("exp"));
+    }
+    if claims.issued_at.is_none() {
+        return Err(missing_claim("iat"));
+    }
+    Ok(())
 }
 
 /// Resolves the SHA-2 hash constructor implied by an ID Token `alg` and returns
@@ -385,11 +452,12 @@ fn validate_azp(claims: &Claims, audiences: &[String], client_id: &str) -> Resul
 /// Validates the ID-Token-specific claim rules on an already-decoded claim set
 /// (OIDC Core §3.1.3.7 / §3.3.2.11).
 ///
-/// Assumes the JWT signature, `iss`, `aud`, `iat` and (when present) `exp` have
+/// Assumes the JWT signature, `iss`, `aud` and the `exp`/`iat` values have
 /// ALREADY been verified by the base [`validate_token`](crate::validate_token)
-/// path. This function enforces only the rules unique to ID Tokens, including
-/// §3.1.3.7 step 3 in full: a configured `client_id` must be an `aud` member
-/// whether or not the base path checked an audience.
+/// path. This function enforces the rules unique to ID Tokens, including the
+/// presence of `exp` and `iat` (§2) and §3.1.3.7 step 3 in full: a configured
+/// `client_id` must be an `aud` member whether or not the base path checked an
+/// audience. `nonce` is required: see [`IdTokenNonce`].
 ///
 /// `header_alg` is the ID Token's JOSE-header `alg` (the signature-verified
 /// algorithm), used to select the `at_hash`/`c_hash` hash. Pass it as the
@@ -401,6 +469,11 @@ fn validate_azp(claims: &Claims, audiences: &[String], client_id: &str) -> Resul
 ///
 /// - [`IdentityError::IdTokenAzpRequiresClientId`] when `validate_azp` is set
 ///   without a `client_id`, before any claim is read.
+/// - [`IdentityError::IdTokenNonceRequired`] when `nonce` is an empty
+///   [`Sent`](IdTokenNonce::Sent) or [`Refresh`](IdTokenNonce::Refresh)
+///   value, after the `azp` check and before any claim is read.
+/// - [`IdentityError::MissingClaim`] when `exp` or `iat` is absent or `null`
+///   (§2), `exp` first, ahead of every profile rule.
 /// - [`IdentityError::IdTokenUntrustedAudience`] when an `aud` value is
 ///   neither the `client_id` nor one of the configured trusted audiences
 ///   (§3.1.3.7 step 3), carrying the untrusted values. Checked after `sub` and
@@ -412,7 +485,9 @@ fn validate_azp(claims: &Claims, audiences: &[String], client_id: &str) -> Resul
 ///   absent, null or holds only empty strings (§2, checked after `sub`), a
 ///   multi-audience token has no `azp`, `auth_time` is absent under `max_age`,
 ///   or a required `at_hash` / `c_hash` is absent.
-/// - [`IdentityError::AuthorizedPartyMismatch`], [`IdentityError::NonceMismatch`],
+/// - [`IdentityError::NonceMismatch`] when the token's `nonce` is not the one
+///   `nonce` names.
+/// - [`IdentityError::AuthorizedPartyMismatch`],
 ///   [`IdentityError::MaxAgeExceeded`] or [`IdentityError::TokenHashMismatch`]
 ///   when the matching opt-in check fails; [`IdentityError::MalformedClaim`]
 ///   for a non-numeric `auth_time`.
@@ -423,9 +498,14 @@ pub fn validate_id_token_claims(
     claims: &Claims,
     header_alg: Option<&str>,
     options: &IdTokenValidationOptions,
+    nonce: &IdTokenNonce,
 ) -> Result<()> {
     // §3.1.3.7 step 5 needs a `client_id` to compare `azp` with.
     check_azp_config(options)?;
+    nonce.check_config()?;
+
+    // §2 — `exp` and `iat` are REQUIRED.
+    require_exp_and_iat(claims)?;
 
     // §2 / §3.1.3.7 — `sub` is REQUIRED and must be non-empty.
     if claims.subject.as_deref().unwrap_or_default().is_empty() {
@@ -476,16 +556,8 @@ pub fn validate_id_token_claims(
         validate_azp(claims, audiences, client_id)?;
     }
 
-    // §3.1.3.7 step 11 — `nonce` binding (only when the caller passed one).
-    if let Some(expected) = options.nonce.as_deref() {
-        let matches = claims
-            .nonce
-            .as_deref()
-            .is_some_and(|actual| ct_eq(actual, expected));
-        if !matches {
-            return Err(IdentityError::NonceMismatch);
-        }
-    }
+    // §2, §3.1.3.7 step 11, §12.2 — `nonce` binding.
+    nonce.check(claims)?;
 
     // §3.1.3.7 step 12 — `auth_time` freshness (only when `max_age` passed).
     if let Some(max_age) = options.max_age {
@@ -571,8 +643,9 @@ fn validate_hash_binding(
 /// then applies the ID-Token profile from `profile`: required `sub`, the
 /// `client_id` listed in `aud`, every `aud` value trusted (the `client_id` or a
 /// [`trusted_audiences`](IdTokenValidationOptionsBuilder::trusted_audiences)
-/// entry), and the opt-in `azp`/`nonce`/`max_age`/`at_hash`/`c_hash` checks,
-/// each run only when the corresponding option is supplied.
+/// entry), the `nonce` binding against the required [`IdTokenNonce`], and the
+/// opt-in `azp`/`max_age`/`at_hash`/`c_hash` checks, each run only when the
+/// corresponding option is supplied.
 ///
 /// When `profile.client_id` is unset it defaults to the `base` audience, so a
 /// caller that already set the audience need not repeat the `client_id`. One
@@ -586,6 +659,9 @@ fn validate_hash_binding(
 ///
 /// - [`IdentityError::IdTokenIssuerRequired`] — the `base` issuer is unset,
 ///   empty or blank (§3.1.3.7 step 2). Reported first, before the JWKS fetch.
+/// - [`IdentityError::IdTokenNonceRequired`] — `nonce` is an empty
+///   [`Sent`](IdTokenNonce::Sent) or [`Refresh`](IdTokenNonce::Refresh)
+///   value. Reported next, before the JWKS fetch.
 /// - [`IdentityError::IdTokenAzpRequiresClientId`] — `validate_azp` is set but
 ///   neither `profile` nor the `base` audience supplies a `client_id`. Reported
 ///   before the JWKS fetch.
@@ -614,6 +690,7 @@ pub async fn validate_id_token(
     jwks_uri: &str,
     base: &ValidationOptions,
     profile: &IdTokenValidationOptions,
+    nonce: &IdTokenNonce,
 ) -> Result<Claims> {
     // §3.1.3.7 step 2: `iss` MUST exactly match the OP issuer, so with none
     // configured (unset, empty or blank) there is nothing to match it against.
@@ -624,6 +701,7 @@ pub async fn validate_id_token(
     {
         return Err(IdentityError::IdTokenIssuerRequired);
     }
+    nonce.check_config()?;
     let mut effective = profile.clone();
     // An empty client id (profile or base audience) is unset, as in Python and
     // Go: `aud: [""]` must never bind a token to this client.
@@ -643,7 +721,7 @@ pub async fn validate_id_token(
     // back is the *verified* algorithm, not an unauthenticated header read.
     let header_alg = parse_header_alg(id_token)?;
 
-    validate_id_token_claims(&claims, header_alg.as_deref(), &effective)?;
+    validate_id_token_claims(&claims, header_alg.as_deref(), &effective, nonce)?;
     Ok(claims)
 }
 
@@ -652,9 +730,31 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// Builds a [`Claims`] set from a JSON object literal for the profile tests.
+    /// Builds a [`Claims`] set from a JSON object literal for the profile tests,
+    /// adding the REQUIRED `iat` and `exp` (§2) when the literal omits them so
+    /// each test exercises only the rule it names.
     fn claims(value: Value) -> Claims {
+        let Value::Object(mut map) = value else {
+            panic!("claims literal must be a JSON object");
+        };
+        map.entry("iat").or_insert(json!(1_699_999_900));
+        map.entry("exp").or_insert(json!(1_700_003_600));
+        raw_claims(Value::Object(map))
+    }
+
+    /// Builds a [`Claims`] set from a JSON object literal exactly as given.
+    fn raw_claims(value: Value) -> Claims {
         Claims::from_json(value).expect("valid claims object")
+    }
+
+    /// The profile validator with no nonce sent, for the tests of every rule
+    /// but the nonce binding. Shadows the glob-imported function.
+    fn validate_id_token_claims(
+        claims: &Claims,
+        header_alg: Option<&str>,
+        options: &IdTokenValidationOptions,
+    ) -> Result<()> {
+        super::validate_id_token_claims(claims, header_alg, options, &IdTokenNonce::NotSent)
     }
 
     /// Asserts a rejection is exactly the `want` variant.
@@ -958,16 +1058,23 @@ mod tests {
             "iss": E2E_ISSUER, "sub": "u", "aud": ["other-client-9x"],
             "iat": now - 5, "exp": now + 3600,
         }));
-        let err = validate_id_token(&foreign, &jwks, &uri, &base, &profile)
-            .await
-            .unwrap_err();
+        let err = validate_id_token(
+            &foreign,
+            &jwks,
+            &uri,
+            &base,
+            &profile,
+            &IdTokenNonce::NotSent,
+        )
+        .await
+        .unwrap_err();
         assert_id_token_reject(&err, &client_id_not_in_aud(&["other-client-9x"]));
 
         let own = mint_fixture(&json!({
             "iss": E2E_ISSUER, "sub": "u", "aud": ["s6BhdRkqt3", "other-client-9x"],
             "iat": now - 5, "exp": now + 3600,
         }));
-        let claims = validate_id_token(&own, &jwks, &uri, &base, &profile)
+        let claims = validate_id_token(&own, &jwks, &uri, &base, &profile, &IdTokenNonce::NotSent)
             .await
             .expect("client_id listed among trusted audiences validates");
         assert_eq!(claims.subject.as_deref(), Some("u"));
@@ -988,6 +1095,7 @@ mod tests {
             "http://127.0.0.1:9/jwks",
             &base,
             &profile,
+            &IdTokenNonce::NotSent,
         )
         .await
         .unwrap_err();
@@ -999,6 +1107,106 @@ mod tests {
     // one or a blank one, before any JWKS fetch (`/jwks` expects no request)
     // and ahead of the client_id checks. A genuine token that validates with
     // its issuer is refused without one, and a different issuer is rejected.
+    // IDT-016..IDT-018 end to end: the three nonce cases on a genuinely
+    // signed token, and an empty nonce refused before the JWKS fetch (after
+    // the issuer, before the azp/client_id configuration checks).
+    #[tokio::test]
+    async fn validate_id_token_nonce_cases() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let (_server, uri) = serve_fixture_jwks().await;
+        let jwks = JwksClient::builder().allow_http(true).build();
+        let now = super::super::now_unix();
+        let plain = mint_fixture(&json!({
+            "iss": E2E_ISSUER, "sub": "u", "aud": "s6BhdRkqt3",
+            "iat": now - 5, "exp": now + 3600,
+        }));
+        let nonced = mint_fixture(&json!({
+            "iss": E2E_ISSUER, "sub": "u", "aud": "s6BhdRkqt3", "nonce": SENT,
+            "iat": now - 5, "exp": now + 3600,
+        }));
+        let base = ValidationOptions::builder().issuer(E2E_ISSUER).build();
+        let profile = IdTokenValidationOptions::builder()
+            .client_id("s6BhdRkqt3")
+            .build();
+        let sent = || IdTokenNonce::Sent(SENT.into());
+        let refresh = || IdTokenNonce::Refresh(SENT.into());
+        let cases = [
+            ("sent, matches", &nonced, sent(), None),
+            (
+                "sent, token has none",
+                &plain,
+                sent(),
+                Some(IdentityError::NonceMismatch),
+            ),
+            (
+                "not sent, token has none",
+                &plain,
+                IdTokenNonce::NotSent,
+                None,
+            ),
+            (
+                "not sent, token has one",
+                &nonced,
+                IdTokenNonce::NotSent,
+                Some(IdentityError::NonceMismatch),
+            ),
+            ("refresh, token has none", &plain, refresh(), None),
+            ("refresh, token has the original", &nonced, refresh(), None),
+            (
+                "refresh, token has another",
+                &nonced,
+                IdTokenNonce::Refresh("other".into()),
+                Some(IdentityError::NonceMismatch),
+            ),
+        ];
+        for (name, token, nonce, want) in cases {
+            let got = validate_id_token(token, &jwks, &uri, &base, &profile, &nonce)
+                .await
+                .err();
+            assert_eq!(got, want, "{name}");
+        }
+
+        let silent = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/jwks"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&silent)
+            .await;
+        let silent_uri = format!("{}/jwks", silent.uri());
+        let no_client = IdTokenValidationOptions::builder()
+            .validate_azp(true)
+            .build();
+        for nonce in [
+            IdTokenNonce::Sent(String::new()),
+            IdTokenNonce::Refresh(String::new()),
+        ] {
+            for profile in [&profile, &no_client] {
+                let err = validate_id_token(&plain, &jwks, &silent_uri, &base, profile, &nonce)
+                    .await
+                    .unwrap_err();
+                assert_eq!(err, IdentityError::IdTokenNonceRequired, "{nonce:?}");
+            }
+            let err = validate_id_token(
+                &plain,
+                &jwks,
+                &silent_uri,
+                &ValidationOptions::new(),
+                &profile,
+                &nonce,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(
+                err,
+                IdentityError::IdTokenIssuerRequired,
+                "issuer first: {nonce:?}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn validate_id_token_requires_issuer() {
         use wiremock::matchers::{method, path};
@@ -1016,15 +1224,23 @@ mod tests {
             .build();
         let with_issuer = |iss: &str| ValidationOptions::builder().issuer(iss).build();
 
-        validate_id_token(&token, &jwks, &uri, &with_issuer(E2E_ISSUER), &profile)
-            .await
-            .expect("control: the token validates with its issuer");
+        validate_id_token(
+            &token,
+            &jwks,
+            &uri,
+            &with_issuer(E2E_ISSUER),
+            &profile,
+            &IdTokenNonce::NotSent,
+        )
+        .await
+        .expect("control: the token validates with its issuer");
         let err = validate_id_token(
             &token,
             &jwks,
             &uri,
             &with_issuer("https://other-op.example.com"),
             &profile,
+            &IdTokenNonce::NotSent,
         )
         .await
         .unwrap_err();
@@ -1052,9 +1268,16 @@ mod tests {
                     .validate_azp(true)
                     .build(),
             ] {
-                let err = validate_id_token(&token, &jwks, &silent_uri, &base, &profile)
-                    .await
-                    .unwrap_err();
+                let err = validate_id_token(
+                    &token,
+                    &jwks,
+                    &silent_uri,
+                    &base,
+                    &profile,
+                    &IdTokenNonce::NotSent,
+                )
+                .await
+                .unwrap_err();
                 assert_eq!(err, IdentityError::IdTokenIssuerRequired, "{what}");
             }
         }
@@ -1080,9 +1303,10 @@ mod tests {
             (issuer().build(), trusted().client_id("").build()),
             (issuer().audience("").build(), trusted().build()),
         ] {
-            let err = validate_id_token(&token, &jwks, &uri, &base, &profile)
-                .await
-                .unwrap_err();
+            let err =
+                validate_id_token(&token, &jwks, &uri, &base, &profile, &IdTokenNonce::NotSent)
+                    .await
+                    .unwrap_err();
             assert_eq!(err, IdentityError::IdTokenClientIdRequired);
         }
 
@@ -1278,6 +1502,7 @@ mod tests {
             "http://127.0.0.1:9/jwks",
             &base,
             &profile,
+            &IdTokenNonce::NotSent,
         )
         .await
         .unwrap_err();
@@ -1287,31 +1512,123 @@ mod tests {
         );
     }
 
-    // IDT-005: the nonce binding requires a present, matching nonce.
+    const SENT: &str = "n-0S6_WzA2Mj";
+
+    fn with_nonce(nonce: Value) -> Claims {
+        claims(json!({"sub": "u", "aud": "s6BhdRkqt3", "nonce": nonce}))
+    }
+
+    fn check_nonce(c: &Claims, nonce: &IdTokenNonce) -> Result<()> {
+        let opts = IdTokenValidationOptions::builder()
+            .client_id("s6BhdRkqt3")
+            .build();
+        super::validate_id_token_claims(c, Some("RS256"), &opts, nonce)
+    }
+
+    // IDT-005 / IDT-016 / IDT-017: the three nonce cases (§2, §3.1.3.7 step
+    // 11, §12.2). (A JSON null nonce never reaches the profile: building the
+    // Claims refuses it as MalformedClaim.)
     #[test]
-    fn enforces_nonce_binding() {
-        let c = claims(json!({"sub": "u", "aud": "s6BhdRkqt3", "nonce": "n-0S6_WzA2Mj"}));
-        let matching = IdTokenValidationOptions::builder()
-            .client_id("s6BhdRkqt3")
-            .client_id("s6BhdRkqt3")
-            .nonce("n-0S6_WzA2Mj")
-            .build();
-        validate_id_token_claims(&c, Some("RS256"), &matching).expect("matching nonce validates");
-
-        let mismatch = IdTokenValidationOptions::builder()
-            .client_id("s6BhdRkqt3")
-            .nonce("a-different-nonce")
-            .build();
-        assert_id_token_reject(
-            &validate_id_token_claims(&c, Some("RS256"), &mismatch).unwrap_err(),
-            &IdentityError::NonceMismatch,
-        );
-
+    fn enforces_the_three_nonce_cases() {
         let absent = claims(json!({"sub": "u", "aud": "s6BhdRkqt3"}));
-        assert_id_token_reject(
-            &validate_id_token_claims(&absent, Some("RS256"), &matching).unwrap_err(),
-            &IdentityError::NonceMismatch,
-        );
+        let sent = || IdTokenNonce::Sent(SENT.into());
+        let refresh = || IdTokenNonce::Refresh(SENT.into());
+        let accepted = [
+            ("sent, equal", with_nonce(json!(SENT)), sent()),
+            ("not sent, absent", absent.clone(), IdTokenNonce::NotSent),
+            ("refresh, absent", absent.clone(), refresh()),
+            ("refresh, equal", with_nonce(json!(SENT)), refresh()),
+        ];
+        for (name, c, nonce) in accepted {
+            check_nonce(&c, &nonce).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        }
+        let rejected = [
+            ("sent, different", with_nonce(json!("other")), sent()),
+            ("sent, a prefix", with_nonce(json!("n-0S6")), sent()),
+            ("sent, absent", absent.clone(), sent()),
+            (
+                "not sent, present",
+                with_nonce(json!(SENT)),
+                IdTokenNonce::NotSent,
+            ),
+            (
+                "not sent, empty",
+                with_nonce(json!("")),
+                IdTokenNonce::NotSent,
+            ),
+            ("refresh, different", with_nonce(json!("other")), refresh()),
+            ("refresh, empty", with_nonce(json!("")), refresh()),
+        ];
+        for (name, c, nonce) in rejected {
+            assert_eq!(
+                check_nonce(&c, &nonce),
+                Err(IdentityError::NonceMismatch),
+                "{name}"
+            );
+        }
+    }
+
+    // IDT-018: an empty sent nonce or refresh original is a configuration
+    // error, reported before any claim is read (the empty claim set would
+    // fail every rule) and after the azp configuration check.
+    #[test]
+    fn empty_nonce_is_a_configuration_error() {
+        let empty = raw_claims(json!({}));
+        for nonce in [
+            IdTokenNonce::Sent(String::new()),
+            IdTokenNonce::Refresh(String::new()),
+        ] {
+            assert_eq!(
+                check_nonce(&empty, &nonce),
+                Err(IdentityError::IdTokenNonceRequired),
+                "{nonce:?}"
+            );
+            let azp = IdTokenValidationOptions::builder()
+                .validate_azp(true)
+                .build();
+            assert_eq!(
+                super::validate_id_token_claims(&empty, Some("RS256"), &azp, &nonce),
+                Err(IdentityError::IdTokenAzpRequiresClientId),
+                "{nonce:?}: azp configuration is checked first"
+            );
+        }
+    }
+
+    // IDT-019: exp and iat are REQUIRED on an ID Token (§2). Absent, the
+    // claim-only validator reports MissingClaim, exp first, ahead of every
+    // profile rule. (A null one never reaches it: building the Claims refuses
+    // it as MalformedClaim.)
+    #[test]
+    fn requires_exp_and_iat() {
+        let base =
+            || json!({"sub": "u", "aud": "s6BhdRkqt3", "iat": 1_699_999_900, "exp": 1_700_003_600});
+        let without = |drop: &[&str]| {
+            let mut v = base();
+            for name in drop {
+                v.as_object_mut().expect("object").remove(*name);
+            }
+            v
+        };
+        let mut no_iat_no_sub = without(&["iat"]);
+        no_iat_no_sub.as_object_mut().expect("object").remove("sub");
+        let cases = [
+            ("exp absent", without(&["exp"]), "exp"),
+            ("iat absent", without(&["iat"]), "iat"),
+            ("both absent", without(&["exp", "iat"]), "exp"),
+            ("iat absent, sub absent", no_iat_no_sub, "iat"),
+        ];
+        let opts = IdTokenValidationOptions::builder()
+            .client_id("s6BhdRkqt3")
+            .build();
+        for (name, value, claim) in cases {
+            assert_eq!(
+                validate_id_token_claims(&raw_claims(value), Some("RS256"), &opts),
+                Err(missing(claim)),
+                "{name}"
+            );
+        }
+        validate_id_token_claims(&raw_claims(base()), Some("RS256"), &opts)
+            .expect("exp and iat present");
     }
 
     // IDT-006: auth_time must be present and within max_age (+ leeway).

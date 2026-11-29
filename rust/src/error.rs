@@ -136,8 +136,11 @@ pub enum IdentityError {
         actual: Vec<String>,
     },
 
-    /// The token does not carry the expected `nonce`: absent or different
-    /// (OIDC Core 1.0 §3.1.3.7 step 11).
+    /// The ID Token's `nonce` is not the one the client sent (OIDC Core 1.0
+    /// §2, §3.1.3.7 step 11, §12.2): absent or different for
+    /// [`IdTokenNonce::Sent`](crate::IdTokenNonce::Sent), present for
+    /// [`IdTokenNonce::NotSent`](crate::IdTokenNonce::NotSent), present and
+    /// different for [`IdTokenNonce::Refresh`](crate::IdTokenNonce::Refresh).
     #[error("claim \"nonce\" invalid: does not match the expected value")]
     NonceMismatch,
 
@@ -223,6 +226,17 @@ pub enum IdentityError {
         "configuration error: ID token validation requires the OP issuer to check 'iss' against"
     )]
     IdTokenIssuerRequired,
+
+    /// ID Token validation was given an [`IdTokenNonce`](crate::IdTokenNonce)
+    /// that names no nonce: [`Sent`](crate::IdTokenNonce::Sent) or
+    /// [`Refresh`](crate::IdTokenNonce::Refresh) with an empty value. An empty
+    /// string is not a nonce that was sent (OIDC Core 1.0 §3.1.3.7 step 11), so
+    /// the nonce check cannot run as asked. A caller misconfiguration, reported
+    /// before any claim is read and before any JWKS fetch.
+    #[error(
+        "configuration error: nonce must be the non-empty nonce sent on the authorization request, the original nonce of a refreshed ID token, or NotSent"
+    )]
+    IdTokenNonceRequired,
 
     /// A caller-supplied claims validator (issue #603) rejected the token's
     /// claims. Carries a structured reason and the offending claim name (when
@@ -473,6 +487,10 @@ mod tests {
             (
                 IdentityError::NonceMismatch,
                 r#"claim "nonce" invalid: does not match the expected value"#,
+            ),
+            (
+                IdentityError::IdTokenNonceRequired,
+                "configuration error: nonce must be the non-empty nonce sent on the authorization request, the original nonce of a refreshed ID token, or NotSent",
             ),
             (
                 IdentityError::AuthorizedPartyMismatch {

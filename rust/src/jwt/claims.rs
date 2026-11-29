@@ -227,8 +227,8 @@ impl Claims {
     /// `exp`, a required `nbf`, a `required_claims` entry);
     /// [`IdentityError::Expired`] / [`IdentityError::NotYetValid`] for a time
     /// claim outside the skew; [`IdentityError::IssuerMismatch`] /
-    /// [`IdentityError::AudienceMismatch`] / [`IdentityError::NonceMismatch`]
-    /// for an expected value the token does not carry.
+    /// [`IdentityError::AudienceMismatch`] for an expected value the token does
+    /// not carry. A `nonce` is an ID Token rule, never checked here.
     pub(crate) fn validate(&self, opts: &ValidationOptions, now_unix: i64) -> Result<()> {
         let skew = i64::try_from(opts.clock_skew.as_secs()).unwrap_or(i64::MAX);
 
@@ -285,15 +285,6 @@ impl Claims {
                 expected: expected.clone(),
                 actual: self.audience.values().to_vec(),
             });
-        }
-
-        // nonce match when expected (JWT-004, OIDC Core 1.0 §3.1.3.7). An
-        // expected nonce (even the empty string) requires the claim to be
-        // present — an absent nonce must not satisfy the expectation.
-        if let Some(expected) = &opts.expected_nonce
-            && self.nonce.as_ref() != Some(expected)
-        {
-            return Err(IdentityError::NonceMismatch);
         }
 
         // Custom required claims must be present with a meaningful (non-null,
@@ -530,29 +521,18 @@ mod tests {
         );
     }
 
-    // JWT-004: with an expected nonce, a mismatch is rejected and a match passes.
+    // A nonce is an ID Token rule (`validate_id_token_claims`), not a base
+    // option: base validation exposes the claim and never checks it.
     #[test]
-    fn validates_nonce_when_expected() {
-        let opts = ValidationOptions::builder().expected_nonce("n-123").build();
-
-        let mismatch = claims(serde_json::json!({
-            "nonce": "other",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        let err = mismatch
-            .validate(&opts, NOW)
-            .expect_err("nonce mismatch rejected");
-        assert_eq!(err, IdentityError::NonceMismatch);
-
-        let matching = claims(serde_json::json!({
+    fn base_validation_does_not_check_nonce() {
+        let c = claims(serde_json::json!({
             "nonce": "n-123",
             "exp": NOW + 3600,
             "iat": NOW,
         }));
-        matching
-            .validate(&opts, NOW)
-            .expect("matching nonce passes");
+        c.validate(&ValidationOptions::new(), NOW)
+            .expect("a token carrying a nonce passes base validation");
+        assert_eq!(c.nonce.as_deref(), Some("n-123"));
     }
 
     // azp belongs to the ID-token profile (OIDC Core 1.0 §3.1.3.7 steps 4-6,
@@ -811,27 +791,5 @@ mod tests {
                 }
             );
         }
-    }
-
-    // Blind: an expected nonce (even the empty string) is not satisfied by a
-    // token that omits the nonce claim.
-    #[test]
-    fn expected_empty_nonce_requires_presence() {
-        let opts = ValidationOptions::builder().expected_nonce("").build();
-
-        let absent = claims(serde_json::json!({ "exp": NOW + 3600, "iat": NOW }));
-        let err = absent
-            .validate(&opts, NOW)
-            .expect_err("absent nonce rejected when expected");
-        assert_eq!(err, IdentityError::NonceMismatch);
-
-        let present = claims(serde_json::json!({
-            "nonce": "",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        present
-            .validate(&opts, NOW)
-            .expect("present empty nonce matches expected empty nonce");
     }
 }

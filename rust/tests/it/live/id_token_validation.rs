@@ -27,8 +27,10 @@
 //!   the required `sub` — validate on the real claim set;
 //! * the same real ID Token is rejected when validated for a different
 //!   `client_id` ([`IdentityError::AudienceMismatch`]);
-//! * the `nonce` sent on the authorization request binds (a wrong nonce is
-//!   [`IdentityError::NonceMismatch`]);
+//! * the `nonce` binds in its three cases: the nonce sent, a refresh with the
+//!   original nonce, and (rejected with [`IdentityError::NonceMismatch`]) a
+//!   wrong nonce, no nonce sent, or a refresh with another nonce; an empty
+//!   nonce is [`IdentityError::IdTokenNonceRequired`];
 //! * `max_age`/`auth_time` freshness holds on the real `auth_time`;
 //! * the code-flow (token-endpoint) ID Token is accepted with the issued
 //!   access token whether or not it carries `at_hash` (§3.1.3.6). A present
@@ -41,9 +43,9 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rs_identity_model::{
-    DiscoveryClient, IdTokenValidationOptions, IdentityError, JwksClient, PkceChallenge,
-    StateError, TokenClient, ValidationOptions, authorization_url, validate_id_token,
-    validate_state,
+    DiscoveryClient, IdTokenNonce, IdTokenValidationOptions, IdentityError, JwksClient,
+    PkceChallenge, StateError, TokenClient, ValidationOptions, authorization_url,
+    validate_id_token, validate_state,
 };
 use serde_json::Value;
 
@@ -266,6 +268,14 @@ async fn validate_id_token_end_to_end() {
         .timeout(Duration::from_secs(5))
         .build();
 
+    // The nonce argument matching the minted token: the nonce sent, or none
+    // when the OP did not echo it (the nonce block below then skips).
+    let live_nonce = if payload.get("nonce").is_some() {
+        IdTokenNonce::Sent(LIVE_NONCE.into())
+    } else {
+        IdTokenNonce::NotSent
+    };
+
     // --- Base profile: signature + iss/aud/exp + required sub. ---
     let base = ValidationOptions::builder()
         .issuer(meta.issuer.as_str())
@@ -274,9 +284,16 @@ async fn validate_id_token_end_to_end() {
     let profile = IdTokenValidationOptions::builder()
         .client_id(client_id.as_str())
         .build();
-    let claims = validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &profile)
-        .await
-        .unwrap_or_else(|e| panic!("validate live ID Token: {e}"));
+    let claims = validate_id_token(
+        id_token,
+        &jwks,
+        &meta.jwks_uri,
+        &base,
+        &profile,
+        &live_nonce,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("validate live ID Token: {e}"));
     assert!(
         claims.subject.as_deref().is_some_and(|s| !s.is_empty()),
         "validated ID Token is missing the required sub claim"
@@ -300,9 +317,16 @@ async fn validate_id_token_end_to_end() {
         ("blank", ValidationOptions::builder().issuer("  ")),
     ] {
         let base = no_issuer.audience(client_id.as_str()).build();
-        let err = validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &profile)
-            .await
-            .expect_err("ID Token validation without an OP issuer must be refused");
+        let err = validate_id_token(
+            id_token,
+            &jwks,
+            &meta.jwks_uri,
+            &base,
+            &profile,
+            &live_nonce,
+        )
+        .await
+        .expect_err("ID Token validation without an OP issuer must be refused");
         assert_eq!(err, IdentityError::IdTokenIssuerRequired, "{what} issuer");
     }
     let other_issuer = format!("{}/other", meta.issuer);
@@ -310,9 +334,16 @@ async fn validate_id_token_end_to_end() {
         .issuer(other_issuer.as_str())
         .audience(client_id.as_str())
         .build();
-    let err = validate_id_token(id_token, &jwks, &meta.jwks_uri, &wrong_iss_base, &profile)
-        .await
-        .expect_err("ID Token must be rejected for a different issuer");
+    let err = validate_id_token(
+        id_token,
+        &jwks,
+        &meta.jwks_uri,
+        &wrong_iss_base,
+        &profile,
+        &live_nonce,
+    )
+    .await
+    .expect_err("ID Token must be rejected for a different issuer");
     assert!(
         matches!(&err, IdentityError::IssuerMismatch { expected, .. } if *expected == other_issuer),
         "err = {err:?}, want IssuerMismatch"
@@ -323,37 +354,83 @@ async fn validate_id_token_end_to_end() {
         .issuer(meta.issuer.as_str())
         .audience("some-other-audience")
         .build();
-    let err = validate_id_token(id_token, &jwks, &meta.jwks_uri, &wrong_aud_base, &profile)
-        .await
-        .expect_err("ID Token must be rejected for a different audience");
+    let err = validate_id_token(
+        id_token,
+        &jwks,
+        &meta.jwks_uri,
+        &wrong_aud_base,
+        &profile,
+        &live_nonce,
+    )
+    .await
+    .expect_err("ID Token must be rejected for a different audience");
     assert!(
         matches!(&err, IdentityError::AudienceMismatch { expected, .. } if expected == "some-other-audience"),
         "err = {err:?}, want AudienceMismatch"
     );
 
-    // --- nonce binding (only if the OP echoed the requested nonce). ---
+    // --- nonce binding, the three cases (only if the OP echoed the
+    //     requested nonce): sent (§3.1.3.7 step 11), none sent (§2) and a
+    //     refresh with the original (§12.2); an empty nonce is refused. ---
     if payload.get("nonce").and_then(Value::as_str).is_some() {
-        let matching = IdTokenValidationOptions::builder()
-            .client_id(client_id.as_str())
-            .nonce(LIVE_NONCE)
-            .build();
-        let bound = validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &matching)
-            .await
-            .expect("matching nonce validates on the real ID Token");
+        let bound = validate_id_token(
+            id_token,
+            &jwks,
+            &meta.jwks_uri,
+            &base,
+            &profile,
+            &IdTokenNonce::Sent(LIVE_NONCE.into()),
+        )
+        .await
+        .expect("matching nonce validates on the real ID Token");
         assert_eq!(
             bound.nonce.as_deref(),
             Some(LIVE_NONCE),
             "validated ID Token nonce mismatch"
         );
+        validate_id_token(
+            id_token,
+            &jwks,
+            &meta.jwks_uri,
+            &base,
+            &profile,
+            &IdTokenNonce::Refresh(LIVE_NONCE.into()),
+        )
+        .await
+        .expect("a refresh with the original nonce validates on the real ID Token");
 
-        let wrong_nonce = IdTokenValidationOptions::builder()
-            .client_id(client_id.as_str())
-            .nonce("not-the-nonce-we-sent")
-            .build();
-        let err = validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &wrong_nonce)
-            .await
-            .expect_err("a wrong nonce must be rejected");
-        assert_eq!(err, IdentityError::NonceMismatch);
+        for (what, nonce, want) in [
+            (
+                "a wrong nonce",
+                IdTokenNonce::Sent("not-the-nonce-we-sent".into()),
+                IdentityError::NonceMismatch,
+            ),
+            (
+                "no nonce sent",
+                IdTokenNonce::NotSent,
+                IdentityError::NonceMismatch,
+            ),
+            (
+                "a refresh with another nonce",
+                IdTokenNonce::Refresh("not-the-original".into()),
+                IdentityError::NonceMismatch,
+            ),
+            (
+                "an empty nonce",
+                IdTokenNonce::Sent(String::new()),
+                IdentityError::IdTokenNonceRequired,
+            ),
+            (
+                "an empty refresh original",
+                IdTokenNonce::Refresh(String::new()),
+                IdentityError::IdTokenNonceRequired,
+            ),
+        ] {
+            let err = validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &profile, &nonce)
+                .await
+                .expect_err(what);
+            assert_eq!(err, want, "{what}");
+        }
     } else {
         eprintln!("SKIP(nonce): OP did not echo the requested nonce into the ID Token");
     }
@@ -364,9 +441,16 @@ async fn validate_id_token_end_to_end() {
             .client_id(client_id.as_str())
             .max_age(LIVE_MAX_AGE)
             .build();
-        let fresh = validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &with_max_age)
-            .await
-            .expect("a just-minted auth_time is within max_age");
+        let fresh = validate_id_token(
+            id_token,
+            &jwks,
+            &meta.jwks_uri,
+            &base,
+            &with_max_age,
+            &live_nonce,
+        )
+        .await
+        .expect("a just-minted auth_time is within max_age");
         assert!(
             fresh.get("auth_time").is_some(),
             "validated ID Token missing auth_time under a max_age check"
@@ -397,6 +481,7 @@ async fn validate_id_token_end_to_end() {
         &meta.jwks_uri,
         &base,
         &at_hash_opts(access_token.to_string(), false),
+        &live_nonce,
     )
     .await
     .expect("the issued access token validates with or without an at_hash");
@@ -409,6 +494,7 @@ async fn validate_id_token_end_to_end() {
             &meta.jwks_uri,
             &base,
             &at_hash_opts(format!("{access_token}tampered"), false),
+            &live_nonce,
         )
         .await
         .expect_err("a tampered access token must fail the at_hash check");
@@ -418,13 +504,27 @@ async fn validate_id_token_end_to_end() {
                 claim: "at_hash".into()
             }
         );
-        validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &required)
-            .await
-            .expect("a present, correct at_hash satisfies the presence requirement");
+        validate_id_token(
+            id_token,
+            &jwks,
+            &meta.jwks_uri,
+            &base,
+            &required,
+            &live_nonce,
+        )
+        .await
+        .expect("a present, correct at_hash satisfies the presence requirement");
     } else {
-        let err = validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &required)
-            .await
-            .expect_err("an absent at_hash must fail when it is required");
+        let err = validate_id_token(
+            id_token,
+            &jwks,
+            &meta.jwks_uri,
+            &base,
+            &required,
+            &live_nonce,
+        )
+        .await
+        .expect_err("an absent at_hash must fail when it is required");
         assert_eq!(
             err,
             IdentityError::MissingClaim {
