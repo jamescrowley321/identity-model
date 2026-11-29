@@ -20,10 +20,12 @@ type logicVector struct {
 	HTTP         json.RawMessage `json:"http"`
 	HTTPSequence json.RawMessage `json:"http_sequence"`
 	Expect       struct {
-		Outcome string         `json:"outcome"`
-		Result  map[string]any `json:"result"`
-		Error   string         `json:"error"`
-		Fields  []string       `json:"fields"`
+		Outcome   string         `json:"outcome"`
+		Result    map[string]any `json:"result"`
+		Error     string         `json:"error"`
+		Reason    string         `json:"reason"`
+		Parameter string         `json:"parameter"`
+		Fields    []string       `json:"fields"`
 	} `json:"expect"`
 }
 
@@ -40,16 +42,20 @@ var logicOperations = map[string]func(t *testing.T, label string, v logicVector)
 			t.Errorf("%s: code_challenge = %q, want %v", label, got, want)
 		}
 	},
-	"create_proof": runCreateProofVector,
-	"ath":          runAthVector,
-	"thumbprint":   runThumbprintVector,
-	"verify_proof": runVerifyProofVector,
-	"generate_key": runGenerateKeyVector,
+	"authorization_url": runAuthorizationURLVector,
+	"validate_state":    runValidateStateVector,
+	"create_proof":      runCreateProofVector,
+	"ath":               runAthVector,
+	"thumbprint":        runThumbprintVector,
+	"verify_proof":      runVerifyProofVector,
+	"generate_key":      runGenerateKeyVector,
 }
 
 // rejectingOperations check a reject outcome themselves; every other operation
 // must expect accept.
-var rejectingOperations = map[string]bool{"verify_proof": true, "generate_key": true}
+var rejectingOperations = map[string]bool{
+	"verify_proof": true, "generate_key": true, "authorization_url": true, "validate_state": true,
+}
 
 // TestLogicVectors runs every pure-logic vector (input.operation) in
 // spec/vectors in-process. HTTP vectors in the same files run in
