@@ -1,6 +1,6 @@
 //! Rust executor for the shared ID-Token profile spec vectors.
 //!
-//! Drives every vector in `spec/vectors/id-token.json` (every case, `IDT-001`..`IDT-015`)
+//! Drives every vector in `spec/vectors/id-token.json` (every case, `IDT-001`..`IDT-019`)
 //! through the pure [`rs_identity_model::validate_id_token_claims`] — the same
 //! language-neutral vector set the Python
 //! (`py/src/tests/unit/test_id_token_internal.py`) and Go runners execute —
@@ -14,7 +14,7 @@
 //! the inputs and expected outcomes are the shared oracle.
 
 use rs_identity_model::{
-    Claims, IdTokenValidationOptions, IdentityError, validate_id_token_claims,
+    Claims, IdTokenNonce, IdTokenValidationOptions, IdentityError, validate_id_token_claims,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -84,8 +84,13 @@ struct Input {
     /// Opts in to the `azp` rules. Absent means false.
     #[serde(default)]
     validate_azp: bool,
+    /// The nonce sent on the authorization request. With `refresh_nonce`
+    /// absent too, no nonce was sent; a vector sets at most one.
     #[serde(default)]
     nonce: Option<String>,
+    /// The original nonce of a refreshed ID Token (§12.2).
+    #[serde(default)]
+    refresh_nonce: Option<String>,
     #[serde(default)]
     access_token: Option<String>,
     /// Whether the access token was issued with the ID Token, so `at_hash` is
@@ -113,6 +118,9 @@ struct Expect {
     error: String,
     #[serde(default)]
     reason: String,
+    /// The missing claim of a `missing_claim` rejection.
+    #[serde(default)]
+    claim: String,
 }
 
 // ── Canonical-reason mapping ────────────────────────────────────────────────
@@ -163,12 +171,28 @@ const CONFIGURATION_ERROR: &str = "configuration";
 fn assert_configuration_error(label: &str, reason: &str, err: &IdentityError) {
     let matched = match reason {
         "azp_requires_client_id" => matches!(err, IdentityError::IdTokenAzpRequiresClientId),
+        "nonce_required" => matches!(err, IdentityError::IdTokenNonceRequired),
         other => panic!("{label}: unknown configuration reason {other:?}"),
     };
     assert!(
         matched,
         "{label}: expected configuration error {reason:?}, got {err:?}"
     );
+}
+
+/// The canonical family of vectors whose token lacks a claim OIDC Core 1.0 §2
+/// marks REQUIRED (`exp`, `iat`): the crate's [`IdentityError::MissingClaim`].
+const MISSING_CLAIM: &str = "missing_claim";
+
+/// Maps the vector's nonce input onto the required [`IdTokenNonce`]:
+/// `nonce` → `Sent`, `refresh_nonce` → `Refresh`, neither → `NotSent`.
+fn nonce_for(label: &str, input: &Input) -> IdTokenNonce {
+    match (&input.nonce, &input.refresh_nonce) {
+        (Some(_), Some(_)) => panic!("{label}: a vector sets nonce or refresh_nonce, not both"),
+        (Some(sent), None) => IdTokenNonce::Sent(sent.clone()),
+        (None, Some(original)) => IdTokenNonce::Refresh(original.clone()),
+        (None, None) => IdTokenNonce::NotSent,
+    }
 }
 
 fn options_for(input: &Input) -> IdTokenValidationOptions {
@@ -180,9 +204,6 @@ fn options_for(input: &Input) -> IdTokenValidationOptions {
         b = b.trusted_audiences(trusted);
     }
     b = b.validate_azp(input.validate_azp);
-    if let Some(nonce) = &input.nonce {
-        b = b.nonce(nonce);
-    }
     if let Some(access_token) = &input.access_token {
         b = b.access_token(access_token);
     }
@@ -229,8 +250,13 @@ fn spec_id_token_internal() {
             let claims = Claims::from_json(vector.input.claims.clone())
                 .unwrap_or_else(|e| panic!("{label}: build claims: {e}"));
             let options = options_for(&vector.input);
-            let result =
-                validate_id_token_claims(&claims, vector.input.header_alg.as_deref(), &options);
+            let nonce = nonce_for(&label, &vector.input);
+            let result = validate_id_token_claims(
+                &claims,
+                vector.input.header_alg.as_deref(),
+                &options,
+                &nonce,
+            );
 
             match vector.expect.outcome.as_str() {
                 "accept" => {
@@ -243,6 +269,18 @@ fn spec_id_token_internal() {
                     ));
                     if vector.expect.error == CONFIGURATION_ERROR {
                         assert_configuration_error(&label, &vector.expect.reason, &err);
+                    } else if vector.expect.error == MISSING_CLAIM {
+                        assert!(
+                            !vector.expect.claim.is_empty(),
+                            "{label}: a missing_claim vector names its claim"
+                        );
+                        assert_eq!(
+                            err,
+                            IdentityError::MissingClaim {
+                                claim: vector.expect.claim.clone()
+                            },
+                            "{label}"
+                        );
                     } else {
                         assert_eq!(
                             vector.expect.error, "id_token_profile",

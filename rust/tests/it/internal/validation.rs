@@ -123,8 +123,6 @@ struct VectorOptions {
     #[serde(default)]
     expected_audience: String,
     #[serde(default)]
-    expected_nonce: String,
-    #[serde(default)]
     clock_skew: String,
     #[serde(default)]
     required_claims: Vec<String>,
@@ -309,9 +307,6 @@ fn options_for(o: &VectorOptions) -> ValidationOptions {
     }
     if !o.expected_audience.is_empty() {
         b = b.audience(&o.expected_audience);
-    }
-    if !o.expected_nonce.is_empty() {
-        b = b.expected_nonce(&o.expected_nonce);
     }
     if !o.clock_skew.is_empty() {
         b = b.clock_skew(Duration::from_secs_f64(parse_go_duration(&o.clock_skew)));
