@@ -28,13 +28,15 @@ based on their key rotation schedule (e.g., Google uses ``max-age=19800``).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import json
 import os
 import re
 import threading
 import time
 from typing import TYPE_CHECKING
 
+from ..exceptions import KeyAlgorithmMismatchException
 from ..logging_config import logger
 
 
@@ -356,13 +358,86 @@ def resolve_disco_ttl(cache_control: str | None, default_ttl: float) -> float:
     return default_ttl
 
 
+# JWK members that name or describe a key rather than carry its material.
+_KEY_LABEL_MEMBERS = frozenset({"kid", "alg", "use", "key_ops"})
+
+
+class KeyAlgorithmBindings:
+    """The one algorithm each key with no ``alg`` is used with (RFC 8725 §3.1).
+
+    "Each key MUST be used with exactly one algorithm, and this MUST be
+    checked when the cryptographic operation is performed." A key that
+    declares ``alg`` is held to it when the key is selected. A key that does
+    not is bound here to the algorithm of the first token it validates, and
+    a later token with another algorithm is refused. One instance belongs to
+    one cached JWK Set, so a refetched or cleared set starts unbound. A key is
+    identified by its material, not its ``kid``. Thread-safe.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._algorithms: dict[str, str] = {}
+
+    def bind(self, key: dict, alg: str) -> None:
+        """Bind *key* to *alg*, or check it against its earlier binding.
+
+        Call only after a token signed with *alg* has validated with *key*,
+        so a token that fails cannot bind a key.
+
+        Raises:
+            KeyAlgorithmMismatchException: If *key* declares no ``alg`` and is
+                already bound to an algorithm other than *alg*.
+        """
+        if key.get("alg"):
+            return
+        material = json.dumps(
+            {k: v for k, v in key.items() if k not in _KEY_LABEL_MEMBERS},
+            sort_keys=True,
+        )
+        with self._lock:
+            bound = self._algorithms.setdefault(material, alg)
+        if bound != alg:
+            raise KeyAlgorithmMismatchException(
+                f"Key is bound to algorithm '{bound}' by an earlier token; "
+                f"JWT algorithm is '{alg}'",
+                token_part="header",
+                details={"kid": key.get("kid"), "key_alg": bound, "jwt_alg": alg},
+            )
+
+
 @dataclass
 class JwksCacheEntry:
-    """A cached JWKS response with timestamp and TTL."""
+    """A cached JWKS response with timestamp and TTL.
+
+    ``key_algorithms`` binds each of its keys with no ``alg`` to one
+    algorithm; it lives and dies with the entry.
+    """
 
     response: JwksResponse
     cached_at: float
     ttl: float = DEFAULT_JWKS_CACHE_TTL_SECONDS
+    key_algorithms: KeyAlgorithmBindings = field(
+        default_factory=KeyAlgorithmBindings, compare=False, repr=False
+    )
+
+
+def bind_cached_key_algorithm(
+    cache: OrderedDict[JwksCacheKey, JwksCacheEntry],
+    cache_key: JwksCacheKey,
+    key: dict,
+    alg: str,
+) -> None:
+    """Bind *key* to *alg* in the cached JWK Set at *cache_key*.
+
+    Called after a token validates. A set that is no longer cached (cleared,
+    evicted) holds no binding, as a refetched one would not.
+
+    Raises:
+        KeyAlgorithmMismatchException: See :meth:`KeyAlgorithmBindings.bind`.
+    """
+    entry = cache.get(cache_key)
+    if entry is not None:
+        entry.key_algorithms.bind(key, alg)
 
 
 @dataclass
@@ -531,8 +606,10 @@ __all__ = [
     "MIN_KID_MISS_COOLDOWN_SECONDS",
     "DiscoCacheEntry",
     "JwksCacheEntry",
+    "KeyAlgorithmBindings",
     "apply_disco_cache_outcome",
     "apply_jwks_cache_outcome",
+    "bind_cached_key_algorithm",
     "clear_cache_locked",
     "is_cache_expired",
     "is_uncacheable",

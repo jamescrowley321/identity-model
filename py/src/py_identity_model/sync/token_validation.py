@@ -19,6 +19,7 @@ from ..core.discovery_policy import (
 )
 from ..core.jwks_cache import (
     apply_disco_cache_outcome,
+    bind_cached_key_algorithm,
     clear_cache_locked,
     is_cache_expired,
     should_attempt_kid_miss_refresh,
@@ -442,6 +443,9 @@ def _retry_with_refreshed_jwks(
             disco_doc_response.issuer,
             accept_token_issuers=accept_token_issuers,
         )
+        bind_cached_key_algorithm(
+            cache._jwks, (client.trust_scope, jwks_uri), key_dict, alg
+        )
     except Exception:
         # Refresh delivered a usable response but the chain (find_key,
         # decode) still failed — DoS amplifier case. Stamp to suppress
@@ -583,6 +587,14 @@ def _validate_jwt_without_binding(
                 client,
                 cache,
                 accept_token_issuers=accept_token_issuers,
+            )
+        else:
+            # RFC 8725 §3.1: one algorithm per key; see KeyAlgorithmBindings.
+            bind_cached_key_algorithm(
+                cache._jwks,
+                (client.trust_scope, validate_jwks_uri(disco_doc_response)),
+                key_dict,
+                alg,
             )
     else:
         validate_config_for_manual_validation(token_validation_config)
