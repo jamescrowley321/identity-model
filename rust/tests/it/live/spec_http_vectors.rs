@@ -110,6 +110,10 @@ struct Expect {
     error_description: Option<String>,
     #[serde(default)]
     error_uri: Option<String>,
+    /// The spec/test-fixtures file the JWT exposed on an `unverifiable_sub`
+    /// error must equal.
+    #[serde(default)]
+    unverified_jwt_fixture: Option<String>,
 }
 
 impl HttpVector {
@@ -326,15 +330,18 @@ fn userinfo_expect(label: &str, expect: &Expect, result: Result<UserInfoResponse
             ),
             "{label}: expected UserInfoSubject(Missing), got {result:?}"
         ),
-        "reject" if expect.error == "unverifiable_sub" => assert!(
-            matches!(
-                result,
-                Err(IdentityError::UserInfoSubject(
-                    UserInfoSubjectError::Unverifiable { .. }
-                ))
-            ),
-            "{label}: expected UserInfoSubject(Unverifiable), got {result:?}"
-        ),
+        "reject" if expect.error == "unverifiable_sub" => match result {
+            Err(IdentityError::UserInfoSubject(UserInfoSubjectError::Unverifiable {
+                unverified_jwt,
+            })) => {
+                if let Some(fixture) = &expect.unverified_jwt_fixture {
+                    let want = std::fs::read_to_string(format!("../spec/test-fixtures/{fixture}"))
+                        .unwrap_or_else(|e| panic!("{label}: read {fixture}: {e}"));
+                    assert_eq!(unverified_jwt, want, "{label}: unverified_jwt");
+                }
+            }
+            other => panic!("{label}: expected UserInfoSubject(Unverifiable), got {other:?}"),
+        },
         "reject" if !expect.error.is_empty() => {
             panic!("{label}: unknown expected error {:?}", expect.error)
         }

@@ -245,6 +245,9 @@ def _userinfo_expect(case_id: str, expect: dict, response: Any) -> None:
     assert not response.is_successful, f"{case_id}: expected reject"
     if error in _USERINFO_ERROR_KINDS:
         assert response.error_kind is _USERINFO_ERROR_KINDS[error], case_id
+        if "unverified_jwt_fixture" in expect:
+            jwt = (_FIXTURES_DIR / expect["unverified_jwt_fixture"]).read_text()
+            assert response.unverified_jwt == jwt, f"{case_id}: unverified_jwt"
         return
     assert not error, f"{case_id}: unknown expected error {error!r}"
     assert f"status code: {expect['status']}" in (response.error or "")

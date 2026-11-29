@@ -30,7 +30,7 @@
     "package": "go/pkg/userinfo",
     "entry_points": [
       {
-        "name": "userinfo.Fetch(ctx, userInfoEndpoint, accessToken, ...Option)",
+        "name": "userinfo.Fetch(ctx, userInfoEndpoint, accessToken, expectedSub, ...Option)",
         "status": "matches"
       }
     ]
@@ -39,17 +39,8 @@
     "package": "rust/src/userinfo",
     "entry_points": [
       {
-        "name": "UserInfoClient::fetch_with_subject(access_token, expected_sub)",
+        "name": "UserInfoClient::fetch(access_token, expected_sub)",
         "status": "matches"
-      }
-    ],
-    "extra_entry_points": [
-      {
-        "name": "UserInfoClient::fetch(access_token)",
-        "note": "Skips the sub comparison.",
-        "issues": [
-          1137
-        ]
       }
     ]
   },
@@ -103,7 +94,9 @@
         "name": "accessToken",
         "status": "diverges",
         "note": "Empty is refused before any request, but with *RequestError, the type also used for transport and malformed-response failures (Op is a free-form string); no typed configuration error.",
-        "issues": [1240]
+        "issues": [
+          1240
+        ]
       },
       "rust": {
         "name": "access_token",
@@ -133,20 +126,14 @@
         ]
       },
       "go": {
-        "name": "WithSubjectValidation",
-        "status": "diverges",
-        "note": "Optional; omitted, sub is not compared.",
-        "issues": [
-          1137
-        ]
+        "name": "expectedSub",
+        "status": "matches",
+        "note": "Required positional argument; empty returns ErrExpectedSubRequired before any request."
       },
       "rust": {
-        "name": "fetch_with_subject",
-        "status": "diverges",
-        "note": "fetch skips the comparison.",
-        "issues": [
-          1137
-        ]
+        "name": "expected_sub",
+        "status": "matches",
+        "note": "Required argument of fetch; empty returns IdentityError::Configuration before any request."
       }
     },
     {
@@ -223,21 +210,12 @@
       "python": "UserInfoErrorKind.MISSING_SUB",
       "when": "The response has no non-empty string sub.",
       "go": {
-        "name": "*RequestError",
-        "status": "diverges",
-        "note": "Generic request error, no sub-specific type.",
-        "issues": [
-          1137
-        ]
+        "name": "*SubjectError{Kind: SubjectMissing}",
+        "status": "matches"
       },
       "rust": {
-        "name": "IdentityError::Validation",
-        "status": "diverges",
-        "note": "IdentityError string variant; the kind is only in the message.",
-        "issues": [
-          1137,
-          993
-        ]
+        "name": "IdentityError::UserInfoSubject(UserInfoSubjectError::Missing)",
+        "status": "matches"
       }
     },
     {
@@ -245,17 +223,12 @@
       "python": "UserInfoErrorKind.SUB_MISMATCH",
       "when": "The response sub differs from expected_sub.",
       "go": {
-        "name": "*SubjectMismatchError",
+        "name": "*SubjectError{Kind: SubjectMismatch}",
         "status": "matches"
       },
       "rust": {
-        "name": "IdentityError::Validation",
-        "status": "diverges",
-        "note": "IdentityError string variant; the kind is only in the message.",
-        "issues": [
-          1137,
-          993
-        ]
+        "name": "IdentityError::UserInfoSubject(UserInfoSubjectError::Mismatch)",
+        "status": "matches"
       }
     },
     {
@@ -263,19 +236,12 @@
       "python": "UserInfoErrorKind.UNVERIFIABLE_SUB (JWT kept on unverified_jwt)",
       "when": "The response is application/jwt.",
       "go": {
-        "status": "diverges",
-        "note": "Rejected without the JWT.",
-        "issues": [
-          1137
-        ]
+        "name": "*SubjectError{Kind: SubjectUnverifiable} (JWT on UnverifiedJWT)",
+        "status": "matches"
       },
       "rust": {
-        "name": "IdentityError::Validation",
-        "status": "diverges",
-        "note": "Rejected without the JWT.",
-        "issues": [
-          1137
-        ]
+        "name": "IdentityError::UserInfoSubject(UserInfoSubjectError::Unverifiable { unverified_jwt })",
+        "status": "matches"
       }
     },
     {

@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -55,7 +57,16 @@ func runUserInfoVector(t *testing.T, label, base string, v HTTPVector) {
 			subjectErrorKind(t, label, err, userinfo.SubjectMissing)
 			return
 		case "unverifiable_sub":
-			subjectErrorKind(t, label, err, userinfo.SubjectUnverifiable)
+			se := subjectErrorKind(t, label, err, userinfo.SubjectUnverifiable)
+			if f := v.Expect.UnverifiedJWTFixture; f != "" {
+				want, rerr := os.ReadFile(filepath.Join(fixtureRoot, filepath.FromSlash(f)))
+				if rerr != nil {
+					t.Fatalf("%s: read %s: %v", label, f, rerr)
+				}
+				if se.UnverifiedJWT != string(want) {
+					t.Errorf("%s: UnverifiedJWT = %q, want the %s fixture %q", label, se.UnverifiedJWT, f, want)
+				}
+			}
 			return
 		default:
 			t.Fatalf("%s: unknown expected error %q", label, v.Expect.Error)

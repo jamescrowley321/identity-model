@@ -212,7 +212,7 @@ var entryPointProbes = map[string]probe{
 		},
 	},
 	"userinfo/entry_points/0": {
-		name: "userinfo.Fetch(ctx, userInfoEndpoint, accessToken, ...Option)",
+		name: "userinfo.Fetch(ctx, userInfoEndpoint, accessToken, expectedSub, ...Option)",
 		check: func(*testing.T) []string {
 			return pinned[func(context.Context, string, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
 		},
@@ -479,12 +479,15 @@ func validateIDTokenRefusedIs(t *testing.T, sentinel error, opts ...idtoken.Opti
 	return refusedIs(rec, err, sentinel)
 }
 
-func fetchUserInfo(t *testing.T, expectedSub string) string {
+// fetchUserInfoRefusedIs calls userinfo.Fetch with expectedSub against a recorder that
+// would serve a matching sub, and requires a refusal matching sentinel before
+// any request.
+func fetchUserInfoRefusedIs(t *testing.T, expectedSub string, sentinel error) string {
 	rec := newRecorder(t)
 	rec.body = []byte(`{"sub":"` + idSubject + `"}`)
 	_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "access-token", expectedSub,
 		userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
-	return untyped(rec, err)
+	return refusedIs(rec, err, sentinel)
 }
 
 // Typed function values of the entry points whose omitted vector is a
@@ -496,6 +499,7 @@ var (
 	pinTokenExchange     = pin[func(context.Context, string, string, string, string, string, ...token.Option) (*token.TokenResponse, error)](token.TokenExchange)
 	pinIntrospect        = pin[func(context.Context, string, string, string, string, ...introspection.Option) (*introspection.Introspection, error)](introspection.Introspect)
 	pinRevoke            = pin[func(context.Context, string, string, string, string, ...revocation.Option) error](revocation.Revoke)
+	pinUserInfo          = pin[func(context.Context, string, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
 	pinDiscovery         = pin[func(context.Context, string, ...discovery.Option) (*discovery.ProviderConfiguration, error)](discovery.FetchConfiguration)
 	// WithActorToken takes the actor token and its type together: an actor
 	// token without a type cannot be expressed.
@@ -618,9 +622,8 @@ var contractCases = map[string]contractCase{
 		},
 	}},
 	"userinfo/inputs/expected_sub": {vectors: map[string]vectorFunc{
-		// Flipped with the manifest in the test(spec) commit.
-		ModeOmitted: func(t *testing.T) string { return fetchUserInfo(t, "") },
-		ModeEmpty:   func(t *testing.T) string { return fetchUserInfo(t, "") },
+		ModeOmitted: cannotOmit(pinUserInfo),
+		ModeEmpty:   func(t *testing.T) string { return fetchUserInfoRefusedIs(t, "", userinfo.ErrExpectedSubRequired) },
 	}},
 }
 

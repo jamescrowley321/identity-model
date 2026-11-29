@@ -63,7 +63,7 @@ Each file follows [`contract.schema.json`](contract.schema.json):
     ]
   },
   "go": { "package": "go/pkg/userinfo", "entry_points": [{ "name": "userinfo.Fetch", "status": "matches" }] },
-  "rust": { "package": "rust/src/userinfo", "entry_points": [{ "name": "UserInfoClient::fetch_with_subject", "status": "matches" }] },
+  "rust": { "package": "rust/src/userinfo", "entry_points": [{ "name": "UserInfoClient::fetch", "status": "matches" }] },
   "inputs": [
     {
       "name": "expected_sub",
@@ -72,8 +72,8 @@ Each file follows [`contract.schema.json`](contract.schema.json):
       "missing": "TypeError at construction; the request cannot be built.",
       "must": true,
       "spec": [{ "ref": "OIDC Core 1.0 §5.3.2" }],
-      "go": { "name": "WithSubjectValidation", "status": "diverges", "note": "Optional; omitted skips the check.", "issues": [1137] },
-      "rust": { "name": "UserInfoClient::fetch_with_subject", "status": "diverges", "note": "fetch skips the check.", "issues": [1137] }
+      "go": { "name": "expectedSub", "status": "matches" },
+      "rust": { "name": "expected_sub", "status": "matches" }
     }
   ],
   "errors": [],

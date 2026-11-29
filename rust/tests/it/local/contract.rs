@@ -1134,7 +1134,7 @@ const ENTRY_PROBES: &[EntryProbe] = &[
     },
     EntryProbe {
         key: "userinfo/entry_points/0",
-        name: Some("UserInfoClient::fetch_with_subject(access_token, expected_sub)"),
+        name: Some("UserInfoClient::fetch(access_token, expected_sub)"),
         probe: Probe::Runtime(ep_userinfo),
     },
 ];
@@ -1713,19 +1713,14 @@ fn cfg_expected_sub_empty() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
         let result = userinfo_client(&server).fetch("access-token", "").await;
-        refused_before_request(&server, "expected_sub = \"\"", result, untyped).await
+        refused_before_request(&server, "expected_sub = \"\"", result, configuration).await
     })
 }
 
-/// CFG-016 omitted: the call without an expected subject no longer exists, so
-/// the closest call is the empty one. Still `untyped`: flipped with the
-/// manifest in the test(spec) commit.
+/// CFG-016 omitted: `fetch` takes the expected subject as a required
+/// positional argument.
 fn cfg_expected_sub_omitted() -> ProbeFuture {
-    boxed(async {
-        let server = MockServer::start().await;
-        let result = userinfo_client(&server).fetch("access-token", "").await;
-        refused_before_request(&server, "expected_sub omitted (fetch)", result, untyped).await
-    })
+    pinned(signature::userinfo)
 }
 
 const VECTOR_PROBES: &[VectorProbe] = &[
