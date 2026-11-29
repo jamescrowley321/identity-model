@@ -204,6 +204,31 @@ func TestAuthorizationURL_EndpointWithEmptyQuery(t *testing.T) {
 	}
 }
 
+// An endpoint whose last query value ends with "?" gets "&": the request must
+// not run on into that value.
+func TestAuthorizationURL_EndpointQueryValueEndsWithQuestionMark(t *testing.T) {
+	got, err := AuthorizationURL("https://op.example.com/authorize?tenant=a?", "c", testRedirectURI)
+	if err != nil {
+		t.Fatalf("AuthorizationURL: %v", err)
+	}
+	want := "https://op.example.com/authorize?tenant=a?&client_id=c&redirect_uri=https%3A%2F%2Frp.example.com%2Fcb&response_type=code&scope=openid"
+	if got != want {
+		t.Errorf("url = %q, want %q", got, want)
+	}
+}
+
+// An endpoint query that ends with "&" gets no extra separator.
+func TestAuthorizationURL_EndpointQueryEndsWithAmpersand(t *testing.T) {
+	got, err := AuthorizationURL("https://op.example.com/authorize?tenant=a&", "c", testRedirectURI)
+	if err != nil {
+		t.Fatalf("AuthorizationURL: %v", err)
+	}
+	want := "https://op.example.com/authorize?tenant=a&client_id=c&redirect_uri=https%3A%2F%2Frp.example.com%2Fcb&response_type=code&scope=openid"
+	if got != want {
+		t.Errorf("url = %q, want %q", got, want)
+	}
+}
+
 // ACG-008: a redirect_uri or resource that is not an absolute URI without a
 // fragment is a *ProtocolParameterError, and nothing is built.
 func TestAuthorizationURL_ProtocolParameterErrors(t *testing.T) {
@@ -248,7 +273,7 @@ func TestAuthorizationURL_ProtocolParameterErrors(t *testing.T) {
 
 // ACG-008: a blank or unparseable endpoint, a reserved extra parameter, an
 // endpoint query that already names a parameter the request sets (RFC 6749
-// §3.1) and an unpaired or unknown PKCE method are
+// §3.1) and a PKCE challenge or method that is empty or unknown are
 // ErrInvalidAuthorizationRequest.
 func TestAuthorizationURL_InvalidArguments(t *testing.T) {
 	tests := []struct {
@@ -268,8 +293,9 @@ func TestAuthorizationURL_InvalidArguments(t *testing.T) {
 		{"endpoint query plus-encoded name", testAuthorizeEndpoint + "?response%5ftype=code", nil, `token: invalid authorization request: the authorization endpoint query already carries "response_type" (RFC 6749 §3.1)`},
 		{"endpoint query extra name", testAuthorizeEndpoint + "?prompt=none", []AuthorizeOption{WithAuthorizationParam("prompt", "login")}, `token: invalid authorization request: the authorization endpoint query already carries "prompt" (RFC 6749 §3.1)`},
 		{"endpoint query undecodable extra name", testAuthorizeEndpoint + "?x%zz=0", []AuthorizeOption{WithAuthorizationParam("x%zz", "1")}, `token: invalid authorization request: the authorization endpoint query already carries "x%zz" (RFC 6749 §3.1)`},
-		{"challenge without method", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge(testChallenge, "")}, "token: invalid authorization request: code_challenge and code_challenge_method must both be set or both be omitted (RFC 7636 §4.3)"},
-		{"method without challenge", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge("", ChallengeMethodS256)}, "token: invalid authorization request: code_challenge and code_challenge_method must both be set or both be omitted (RFC 7636 §4.3)"},
+		{"challenge without method", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge(testChallenge, "")}, "token: invalid authorization request: code_challenge and code_challenge_method must both be non-empty (RFC 7636 §4.3)"},
+		{"method without challenge", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge("", ChallengeMethodS256)}, "token: invalid authorization request: code_challenge and code_challenge_method must both be non-empty (RFC 7636 §4.3)"},
+		{"challenge and method both empty", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge("", "")}, "token: invalid authorization request: code_challenge and code_challenge_method must both be non-empty (RFC 7636 §4.3)"},
 		{"unknown method", testAuthorizeEndpoint, []AuthorizeOption{WithCodeChallenge(testChallenge, "S512")}, `token: invalid authorization request: code_challenge_method must be "S256" or "plain", got "S512"`},
 	}
 	for _, tt := range tests {

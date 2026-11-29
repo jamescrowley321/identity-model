@@ -13,8 +13,8 @@ import (
 // anything is built, for a blank or unparseable authorization endpoint, an
 // extra parameter that names a reserved parameter, an endpoint query that
 // already carries a parameter the request sets (RFC 6749 §3.1), a
-// code_challenge without its code_challenge_method (or the reverse, RFC 7636
-// §4.3), or a method other than S256 or plain. The error text names the cause.
+// [WithCodeChallenge] whose challenge or method is empty (RFC 7636 §4.3), or
+// a method other than S256 or plain. The error text names the cause.
 var ErrInvalidAuthorizationRequest = errors.New("token: invalid authorization request")
 
 // ProtocolParameterReason names the request-parameter rule a
@@ -68,6 +68,7 @@ type authorizeConfig struct {
 	responseType        string
 	state               *string
 	nonce               *string
+	pkceSet             bool
 	codeChallenge       string
 	codeChallengeMethod string
 	extra               map[string]string
@@ -103,9 +104,10 @@ func WithNonce(nonce string) AuthorizeOption {
 // WithCodeChallenge sets the PKCE code_challenge and code_challenge_method
 // (RFC 7636 §4.3), e.g. [S256Challenge] of the verifier with
 // [ChallengeMethodS256]. Both must be non-empty, and the method must be S256
-// or plain.
+// or plain: an empty pair is refused, never read as "no PKCE".
 func WithCodeChallenge(challenge, method string) AuthorizeOption {
 	return func(c *authorizeConfig) {
+		c.pkceSet = true
 		c.codeChallenge = challenge
 		c.codeChallengeMethod = method
 	}
@@ -136,8 +138,8 @@ func WithAuthorizationParam(name, value string) AuthorizeOption {
 // Errors, returned before anything is built: [ErrInvalidAuthorizationRequest]
 // for a blank or unparseable endpoint, a reserved extra parameter, an
 // endpoint query that already names a reserved or extra parameter (RFC 6749
-// §3.1: a parameter MUST NOT be sent more than once), or an unpaired or
-// unknown PKCE method; a [*ProtocolParameterError] when
+// §3.1: a parameter MUST NOT be sent more than once), or a PKCE challenge or
+// method that is empty or unknown; a [*ProtocolParameterError] when
 // redirectURI, or a resource extra parameter, is not an absolute URI without
 // a fragment (RFC 6749 §3.1.2, RFC 8707 §2).
 func AuthorizationURL(authorizationEndpoint, clientID, redirectURI string, opts ...AuthorizeOption) (string, error) {
@@ -153,11 +155,11 @@ func AuthorizationURL(authorizationEndpoint, clientID, redirectURI string, opts 
 			return "", fmt.Errorf("%w: extra parameter %q is reserved", ErrInvalidAuthorizationRequest, name)
 		}
 	}
-	if (cfg.codeChallenge == "") != (cfg.codeChallengeMethod == "") {
-		return "", fmt.Errorf("%w: code_challenge and code_challenge_method must both be set or both be omitted (RFC 7636 §4.3)",
+	if cfg.pkceSet && (cfg.codeChallenge == "" || cfg.codeChallengeMethod == "") {
+		return "", fmt.Errorf("%w: code_challenge and code_challenge_method must both be non-empty (RFC 7636 §4.3)",
 			ErrInvalidAuthorizationRequest)
 	}
-	if cfg.codeChallengeMethod != "" && cfg.codeChallengeMethod != ChallengeMethodS256 && cfg.codeChallengeMethod != ChallengeMethodPlain {
+	if cfg.pkceSet && cfg.codeChallengeMethod != ChallengeMethodS256 && cfg.codeChallengeMethod != ChallengeMethodPlain {
 		return "", fmt.Errorf("%w: code_challenge_method must be %q or %q, got %q",
 			ErrInvalidAuthorizationRequest, ChallengeMethodS256, ChallengeMethodPlain, cfg.codeChallengeMethod)
 	}
@@ -190,7 +192,7 @@ func AuthorizationURL(authorizationEndpoint, clientID, redirectURI string, opts 
 	if cfg.nonce != nil {
 		params.Set("nonce", *cfg.nonce)
 	}
-	if cfg.codeChallenge != "" {
+	if cfg.pkceSet {
 		params.Set("code_challenge", cfg.codeChallenge)
 		params.Set("code_challenge_method", cfg.codeChallengeMethod)
 	}
@@ -198,14 +200,23 @@ func AuthorizationURL(authorizationEndpoint, clientID, redirectURI string, opts 
 		params.Set(name, value)
 	}
 
-	separator := "?"
-	if strings.Contains(endpoint, "?") {
-		separator = "&"
-		if strings.HasSuffix(endpoint, "?") || strings.HasSuffix(endpoint, "&") {
-			separator = ""
+	return endpoint + querySeparator(parsed) + params.Encode(), nil
+}
+
+// querySeparator is what goes between the endpoint and the request
+// parameters: nothing after a bare "?" or a query's trailing "&", "&" after
+// any other query (even one whose last value ends with "?"), else "?".
+func querySeparator(endpoint *url.URL) string {
+	if endpoint.RawQuery == "" {
+		if endpoint.ForceQuery {
+			return ""
 		}
+		return "?"
 	}
-	return endpoint + separator + params.Encode(), nil
+	if strings.HasSuffix(endpoint.RawQuery, "&") {
+		return ""
+	}
+	return "&"
 }
 
 // checkEndpointQuery refuses an endpoint query that already carries a
