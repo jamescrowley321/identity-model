@@ -103,11 +103,10 @@ def build_authorization_url(  # noqa: PLR0913  # RFC 6749 §4.1.1 + RFC 7636 §4
     if "resource" in extra_params:
         validate_absolute_uri_without_fragment(extra_params["resource"], "resource")
 
-    # Strip fragment — query params after #fragment are ignored by browsers
+    # Strip the fragment, even an empty one: query params after "#" are
+    # ignored by browsers.
+    authorization_endpoint = authorization_endpoint.split("#", 1)[0]
     parsed = urlparse(authorization_endpoint)
-    if parsed.fragment:
-        authorization_endpoint = authorization_endpoint.split("#", 1)[0]
-        parsed = urlparse(authorization_endpoint)
 
     # RFC 6749 §3.1: request parameters MUST NOT be included more than once,
     # so the endpoint's own query may not name one the request sets.
@@ -134,8 +133,21 @@ def build_authorization_url(  # noqa: PLR0913  # RFC 6749 §4.1.1 + RFC 7636 §4
         params["code_challenge_method"] = code_challenge_method
     params.update(extra_params)
 
-    separator = "&" if parsed.query else "?"
+    separator = _query_separator(authorization_endpoint, parsed.query)
     return f"{authorization_endpoint}{separator}{urlencode(params)}"
+
+
+def _query_separator(endpoint: str, query: str) -> str:
+    """Return what joins *endpoint* (fragment already stripped) to the request.
+
+    A bare trailing ``?`` already starts the query; a non-empty query gets
+    ``&`` even when its last value ends with ``?``.
+    """
+    if query:
+        return "&"
+    if endpoint.endswith("?"):
+        return ""
+    return "?"
 
 
 def build_par_authorization_url(
