@@ -113,16 +113,19 @@ func Fetch(ctx context.Context, userInfoEndpoint, accessToken, expectedSub strin
 		return nil, &SubjectError{Kind: SubjectMissing, Expected: expectedSub}
 	}
 
+	// Subject consistency: the UserInfo sub MUST match the ID token sub
+	// (OIDC Core 1.0 §5.3.2) to defend against token substitution. The
+	// comparison uses the exact "sub" key read above, never a struct field
+	// that encoding/json fills case-insensitively from a "Sub" or "SUB" key.
+	if sub != expectedSub {
+		return nil, &SubjectError{Kind: SubjectMismatch, Expected: expectedSub, Actual: sub}
+	}
+
 	var ui UserInfoResponse
 	if err := json.Unmarshal(body, &ui); err != nil {
 		return nil, &RequestError{Op: "decode userinfo response", StatusCode: resp.StatusCode, Err: err}
 	}
-
-	// Subject consistency: the UserInfo sub MUST match the ID token sub
-	// (OIDC Core 1.0 §5.3.2) to defend against token substitution.
-	if ui.Sub != expectedSub {
-		return nil, &SubjectError{Kind: SubjectMismatch, Expected: expectedSub, Actual: ui.Sub}
-	}
+	ui.Sub = sub
 
 	return &ui, nil
 }

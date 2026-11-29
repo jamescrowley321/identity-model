@@ -156,6 +156,61 @@ func TestFetch_SubjectMismatch(t *testing.T) {
 	assertSubjectSentinels(t, err, ErrSubjectMismatch)
 }
 
+// UI-003: the §5.3.2 comparison uses the exact "sub" key. encoding/json
+// matches struct fields case-insensitively (last key wins), so a "Sub" or
+// "SUB" key carrying the expected subject must not mask a different "sub".
+func TestFetch_SubjectMismatch_CaseVariantKey(t *testing.T) {
+	for name, body := range map[string]string{
+		"Sub_after":  `{"sub":"attacker","Sub":"` + fixtureSub + `"}`,
+		"SUB_after":  `{"sub":"attacker","SUB":"` + fixtureSub + `"}`,
+		"Sub_before": `{"Sub":"` + fixtureSub + `","sub":"attacker"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+
+			_, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
+			var se *SubjectError
+			if !errors.As(err, &se) {
+				t.Fatalf("error = %T (%v), want *SubjectError", err, err)
+			}
+			want := SubjectError{Kind: SubjectMismatch, Expected: fixtureSub, Actual: "attacker"}
+			if !reflect.DeepEqual(*se, want) {
+				t.Errorf("SubjectError = %+v, want %+v", *se, want)
+			}
+			assertSubjectSentinels(t, err, ErrSubjectMismatch)
+		})
+	}
+}
+
+// The typed Sub field is the exact "sub" claim: a case-variant key, whatever
+// its value, neither replaces it nor fails the decode.
+func TestFetch_SubIgnoresCaseVariantKey(t *testing.T) {
+	for name, body := range map[string]string{
+		"string_variant": `{"sub":"` + fixtureSub + `","Sub":"attacker"}`,
+		"number_variant": `{"sub":"` + fixtureSub + `","SUB":123}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+
+			resp, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
+			if err != nil {
+				t.Fatalf("Fetch: %v", err)
+			}
+			if resp.Sub != fixtureSub || resp.Claims()["sub"] != fixtureSub {
+				t.Errorf("Sub = %q, Claims()[sub] = %v, want %q", resp.Sub, resp.Claims()["sub"], fixtureSub)
+			}
+		})
+	}
+}
+
 // assertSubjectSentinels checks err matches ErrSubject and exactly the one
 // per-kind sentinel want, and none of the generic request/response sentinels.
 func assertSubjectSentinels(t *testing.T, err, want error) {
