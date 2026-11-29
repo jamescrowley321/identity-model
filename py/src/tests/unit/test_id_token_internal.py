@@ -74,6 +74,7 @@ _REASON_EXCEPTION = {
 _CONFIGURATION_EXCEPTION: dict[str, type[ConfigurationException]] = {
     "azp_requires_client_id": AzpRequiresClientIdError,
     "nonce_required": ConfigurationException,
+    "client_id_required": ConfigurationException,
 }
 
 # Each other canonical reject ``reason`` maps to a stable substring of the message
@@ -139,6 +140,14 @@ _KNOWN_GAPS = {
     "IDT-015-only a trusted foreign audience": (
         "#1166: validate_id_token_claims accepts an aud that lacks the client_id "
         "when every aud value is a trusted audience (OIDC Core 1.0 §3.1.3.7 step 3)"
+    ),
+    "IDT-020-only a trusted audience, no client_id": (
+        "#1070: validate_id_token_claims runs without a client_id and accepts "
+        "an aud whose every value is trusted (OIDC Core 1.0 §3.1.3.7 step 3)"
+    ),
+    "IDT-020-single-string trusted audience, no client_id": (
+        "#1070: validate_id_token_claims runs without a client_id and accepts "
+        "an aud whose every value is trusted (OIDC Core 1.0 §3.1.3.7 step 3)"
     ),
 }
 
