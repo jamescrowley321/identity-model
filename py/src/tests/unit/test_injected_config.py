@@ -51,7 +51,7 @@ from ..constants import DISCO_URL, ISSUER
 from ..token_validation_helpers import (
     DISCO_RESPONSE_WITH_JWKS,
     generate_rsa_keypair,
-    sign_jwt,
+    sign_access_token,
 )
 
 
@@ -66,7 +66,7 @@ KID_MISS_ATTEMPTS = 3
 
 def _token(pem: bytes, kid: str = "test-key-1") -> str:
     now = int(time.time())
-    return sign_jwt(
+    return sign_access_token(
         pem,
         {"iss": ISSUER, "aud": "api", "sub": "u", "iat": now, "exp": now + 300},
         headers={"kid": kid},
@@ -273,7 +273,7 @@ class TestCachesLiveOnTheValidationCache:
         respx.get(other_jwks).mock(
             return_value=httpx.Response(200, json={"keys": [key]})
         )
-        other_token = sign_jwt(
+        other_token = sign_access_token(
             pem,
             {
                 "iss": "https://other.example.com",

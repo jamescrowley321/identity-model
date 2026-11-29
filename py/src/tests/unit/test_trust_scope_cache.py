@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 import gc
+import time
 from typing import TYPE_CHECKING
 
 import certifi
@@ -73,7 +74,9 @@ OTHER_JWKS_URL = "https://other.example/jwks"
 THIRD_JWKS_URL = "https://third.example/jwks"
 KID = "test-kid"
 UNKNOWN_KID = "unknown-kid"
-CLAIMS = {"sub": "user1", "iss": ISSUER}
+# validate_token requires iat and exp (RFC 9068 §2.2).
+_NOW = int(time.time())
+CLAIMS = {"sub": "user1", "iss": ISSUER, "iat": _NOW, "exp": _NOW + 3600}
 TWO_ENTRIES = 2
 
 

@@ -40,7 +40,7 @@ from ..token_validation_helpers import (
     JWKS_FETCH_WITH_RETRY,
     generate_rsa_keypair,
     jwks_cache_key,
-    sign_jwt,
+    sign_access_token,
 )
 
 
@@ -164,7 +164,7 @@ class TestAsyncJwksCacheTTL:
     async def test_jwks_cache_returns_cached_within_ttl(self, rsa_keypair):
         """JWKS is fetched once and reused within TTL."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "test-key-1"},
@@ -204,7 +204,7 @@ class TestAsyncJwksCacheTTL:
     async def test_jwks_cache_refetches_after_ttl_expiry(self, rsa_keypair):
         """JWKS is re-fetched when TTL expires."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "test-key-1"},
@@ -257,7 +257,7 @@ class TestAsyncSignatureRetry:
         new_key_dict, new_pem = generate_rsa_keypair()
         new_key_dict["kid"] = "rotated-key"
 
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "rotated-key"},
@@ -304,7 +304,7 @@ class TestAsyncSignatureRetry:
         new_key_dict, new_pem = generate_rsa_keypair()
         new_key_dict["kid"] = "new-kid"
 
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "new-kid"},
@@ -361,7 +361,7 @@ class TestAsyncSignatureRetry:
             return_value=httpx.Response(200, json={"keys": [key_dict]})
         )
 
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "present-kid"},
@@ -400,7 +400,7 @@ class TestAsyncSignatureRetry:
         wrong_key2["kid"] = "wrong-key"
 
         _, signing_pem = generate_rsa_keypair()
-        token = sign_jwt(
+        token = sign_access_token(
             signing_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "wrong-key"},
@@ -437,7 +437,7 @@ class TestAsyncSignatureRetry:
         wrong_key["kid"] = "wrong-key"
 
         _, signing_pem = generate_rsa_keypair()
-        token = sign_jwt(
+        token = sign_access_token(
             signing_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "wrong-key"},
@@ -481,7 +481,7 @@ class TestAsyncLeeway:
     @pytest.mark.asyncio
     async def test_expired_token_rejected_without_leeway(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {
                 "sub": "user1",
@@ -502,7 +502,7 @@ class TestAsyncLeeway:
     @pytest.mark.asyncio
     async def test_expired_token_accepted_with_leeway(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {
                 "sub": "user1",
@@ -524,7 +524,7 @@ class TestAsyncLeeway:
     @pytest.mark.asyncio
     async def test_leeway_zero_does_not_allow_expired(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "exp": int(time.time()) - 5},
         )
@@ -547,7 +547,7 @@ class TestAsyncMultiIssuer:
     @pytest.mark.asyncio
     async def test_single_issuer_still_works(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user1", "iss": "https://idp1.com"})
+        token = sign_access_token(pem, {"sub": "user1", "iss": "https://idp1.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -562,7 +562,7 @@ class TestAsyncMultiIssuer:
     @pytest.mark.asyncio
     async def test_list_issuer_accepts_matching(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user1", "iss": "https://idp2.com"})
+        token = sign_access_token(pem, {"sub": "user1", "iss": "https://idp2.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -577,7 +577,7 @@ class TestAsyncMultiIssuer:
     @pytest.mark.asyncio
     async def test_list_issuer_rejects_non_matching(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user1", "iss": "https://evil.com"})
+        token = sign_access_token(pem, {"sub": "user1", "iss": "https://evil.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -597,7 +597,7 @@ class TestAsyncSubjectValidation:
     @pytest.mark.asyncio
     async def test_subject_matches(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user123", "iss": "https://test.com"})
+        token = sign_access_token(pem, {"sub": "user123", "iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -612,7 +612,7 @@ class TestAsyncSubjectValidation:
     @pytest.mark.asyncio
     async def test_subject_mismatch_raises(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user123", "iss": "https://test.com"})
+        token = sign_access_token(pem, {"sub": "user123", "iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -629,7 +629,7 @@ class TestAsyncSubjectValidation:
         """S1: Error message must NOT contain the actual sub claim value."""
         key_dict, pem = rsa_keypair
         secret_sub = "sensitive-user-id-12345"
-        token = sign_jwt(pem, {"sub": secret_sub, "iss": "https://test.com"})
+        token = sign_access_token(pem, {"sub": secret_sub, "iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -645,7 +645,7 @@ class TestAsyncSubjectValidation:
     @pytest.mark.asyncio
     async def test_missing_sub_claim_raises(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"iss": "https://test.com"})
+        token = sign_access_token(pem, {"iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -660,7 +660,7 @@ class TestAsyncSubjectValidation:
     @pytest.mark.asyncio
     async def test_subject_none_skips_validation(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "anyone", "iss": "https://test.com"})
+        token = sign_access_token(pem, {"sub": "anyone", "iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
