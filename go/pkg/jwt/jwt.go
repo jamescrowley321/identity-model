@@ -28,7 +28,11 @@ type joseHeader struct {
 // algorithm-confusion attacks), resolve the signing key from keySet by the
 // header kid — forcing one JWKS refresh on a miss (JWKS-004) — verify the
 // signature (JWT-001/009), then validate the registered and configured claims
-// (JWT-002/004/005/006/007/008/011/012/013).
+// (JWT-002/004/005/006/007/008/011/012/013). A validated token binds a key with
+// no alg to its algorithm for the life of the cached key set, and a later
+// token with another algorithm and the same key is a
+// [jwks.KeyAlgorithmMismatchError] (RFC 8725 §3.1, see
+// [jwks.JSONWebKeySet.BindAlgorithm]).
 //
 // Behaviour is configured with the With* options; see [Option].
 func Validate(ctx context.Context, rawToken string, keySet *jwks.JSONWebKeySet, opts ...Option) (*Claims, error) {
@@ -114,6 +118,12 @@ func Validate(ctx context.Context, rawToken string, keySet *jwks.JSONWebKeySet, 
 		if err := runClaimsValidator(ctx, cfg, claims); err != nil {
 			return nil, err
 		}
+	}
+	// RFC 8725 §3.1: a key with no alg is bound to the algorithm of the first
+	// token it validates; a token with another algorithm is a jwks
+	// key-alg-mismatch error. Only a validated token binds.
+	if err := keySet.BindAlgorithm(key, header.Alg); err != nil {
+		return nil, err
 	}
 	return claims, nil
 }

@@ -29,6 +29,10 @@
 //     [KeyNotFoundError] when none does. A key that declares an alg other than
 //     the header alg is a typed [KeyAlgorithmMismatchError] either way
 //     (JWKS-010).
+//   - [JSONWebKeySet.BindAlgorithm] binds a key with no alg to the algorithm
+//     of the first token it validates and refuses another with a
+//     [KeyAlgorithmMismatchError] (RFC 8725 §3.1); the binding is shared by
+//     every handle on the cached set and dropped when the set is refetched.
 //   - [JSONWebKeySet.ForceRefresh] invalidates and re-fetches the set after a
 //     signature failure.
 //   - Results are cached with a configurable TTL; a cache hit makes no network
