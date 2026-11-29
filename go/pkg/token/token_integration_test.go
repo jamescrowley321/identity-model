@@ -132,16 +132,28 @@ func TestIntegration_AuthorizationCode_PKCE_EndToEnd(t *testing.T) {
 		t.Fatalf("generate state: %v", err)
 	}
 
-	res, err := integrationtest.PerformAuthCodeFlow(ctx, cfg.AuthorizationEndpoint,
-		tc.PublicClientID, tc.RedirectURI, "openid", token.S256Challenge(verifier), state)
+	// The authorize request is the library's own (ACG-007), and the callback
+	// state is checked with the library's constant-time check (ACG-009).
+	authURL, err := token.AuthorizationURL(cfg.AuthorizationEndpoint, tc.PublicClientID, tc.RedirectURI,
+		token.WithState(state),
+		token.WithNonce("n-"+state),
+		token.WithCodeChallenge(token.S256Challenge(verifier), token.ChallengeMethodS256),
+		token.WithAuthorizationParam("prompt", "consent"))
+	if err != nil {
+		t.Fatalf("AuthorizationURL: %v", err)
+	}
+	res, err := integrationtest.PerformAuthCodeFlowURL(ctx, authURL, cfg.AuthorizationEndpoint, tc.RedirectURI)
 	if errors.Is(err, integrationtest.ErrNoDevInteractions) {
 		t.Skipf("headless flow unavailable on this profile: %v", err)
 	}
 	if err != nil {
-		t.Fatalf("PerformAuthCodeFlow: %v", err)
+		t.Fatalf("PerformAuthCodeFlowURL: %v", err)
 	}
-	if res.State != state {
-		t.Fatalf("callback state = %q, want %q", res.State, state)
+	if err := token.ValidateState(res.State, state); err != nil {
+		t.Fatalf("ValidateState(callback %q, sent %q): %v", res.State, state, err)
+	}
+	if err := token.ValidateState(res.State, state+"x"); !errors.Is(err, token.ErrStateMismatch) {
+		t.Errorf("ValidateState against another request's state = %v, want ErrStateMismatch", err)
 	}
 
 	opts := []token.Option{token.WithCodeVerifier(verifier)}

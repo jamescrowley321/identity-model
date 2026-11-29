@@ -10,12 +10,14 @@
 //! Successful responses decode into a typed [`TokenResponse`] (RFC 6749 §5.1);
 //! error responses become an [`IdentityError::TokenEndpoint`] (RFC 6749 §5.2).
 //!
-//! [`PkceChallenge`] and [`authorization_url`] implement the PKCE transform and
-//! authorization request (RFC 7636 §4.1–§4.3).
+//! [`PkceChallenge`] implements the PKCE transform (RFC 7636 §4.1–§4.2).
+//! [`authorization_url`] builds the authorization request URL (RFC 6749
+//! §4.1.1, OIDC Core 1.0 §3.1.2.1, RFC 7636 §4.3) and [`validate_state`]
+//! checks the callback `state` in constant time (RFC 6749 §10.12).
 //!
 //! Behavioural contract: `spec/vectors/client-credentials.json`
 //! (`CC-001`..`CC-006`), `spec/vectors/authorization-code.json`
-//! (`ACG-001`..`ACG-005`), and `spec/vectors/token-exchange.json`
+//! (`ACG-001`..`ACG-009`), and `spec/vectors/token-exchange.json`
 //! (`EXCH-001`..`EXCH-006`); see also `spec/capabilities.md`.
 //!
 //! ```no_run
@@ -33,6 +35,7 @@
 //! # }
 //! ```
 
+mod authorize;
 mod exchange;
 mod pkce;
 mod response;
@@ -46,12 +49,16 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use crate::client_auth::{OAuthErrorBody, basic_auth_header, body_snippet, read_capped_body};
 use crate::{IdentityError, Result};
 
+pub use authorize::{
+    AuthorizationUrlBuilder, ProtocolParameterReason, StateError, authorization_url, validate_state,
+};
 pub use exchange::{
     TOKEN_TYPE_ACCESS_TOKEN, TOKEN_TYPE_ID_TOKEN, TOKEN_TYPE_JWT, TOKEN_TYPE_REFRESH_TOKEN,
     TOKEN_TYPE_SAML1, TOKEN_TYPE_SAML2, TOKEN_TYPE_URIS, TokenExchangeRequest,
 };
 pub use pkce::{
-    CHALLENGE_METHOD_S256, PkceChallenge, authorization_url, s256_challenge, valid_code_verifier,
+    CHALLENGE_METHOD_PLAIN, CHALLENGE_METHOD_S256, PkceChallenge, s256_challenge,
+    valid_code_verifier,
 };
 pub use response::TokenResponse;
 
