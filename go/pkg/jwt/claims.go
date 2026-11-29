@@ -247,11 +247,6 @@ func (c *Claims) validate(cfg *config) error {
 		return &ClaimValidationError{Claim: "aud", Reason: fmt.Sprintf("does not contain expected audience %q", cfg.expectedAudience)}
 	}
 
-	// nonce match when expected (JWT-004, OIDC Core 1.0 §3.1.3.7).
-	if cfg.nonceSet && c.Nonce != cfg.expectedNonce {
-		return &ClaimValidationError{Claim: "nonce", Reason: "nonce does not match expected value"}
-	}
-
 	// custom required claims must be present (JWT-012, RFC 7519 §4.1).
 	for _, claim := range cfg.requiredClaims {
 		if !c.Has(claim) {

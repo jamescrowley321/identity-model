@@ -42,6 +42,10 @@ type liveIDTokenResult struct {
 	issuer      string
 	keySet      *jwks.JSONWebKeySet
 	allowHTTP   bool
+	// nonce is the nonce argument matching the minted token: the nonce sent,
+	// or NoNonce when the OP did not echo it (TestIntegration_ValidateIDToken_NonceBinding
+	// skips in that case).
+	nonce idtoken.Nonce
 }
 
 func obtainLiveIDToken(t *testing.T, ctx context.Context) liveIDTokenResult {
@@ -107,7 +111,13 @@ func obtainLiveIDToken(t *testing.T, ctx context.Context) liveIDTokenResult {
 		t.Fatalf("fetch live jwks: %v", err)
 	}
 
+	nonce := idtoken.NoNonce()
+	if _, echoed := decodeUnverifiedClaims(t, tokenResp.IDToken)["nonce"]; echoed {
+		nonce = idtoken.SentNonce(liveNonce)
+	}
+
 	return liveIDTokenResult{
+		nonce:       nonce,
 		idToken:     tokenResp.IDToken,
 		accessToken: tokenResp.AccessToken,
 		clientID:    tc.PublicClientID,
@@ -151,7 +161,7 @@ func TestIntegration_ValidateIDToken_BaseProfile(t *testing.T) {
 
 	live := obtainLiveIDToken(t, ctx)
 
-	claims, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	claims, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID(live.clientID),
 		idtoken.WithAZPValidation(),
@@ -188,12 +198,12 @@ func TestIntegration_ValidateIDToken_IssuerRequired(t *testing.T) {
 		"empty":   {idtoken.WithIssuer(""), idtoken.WithClientID(live.clientID)},
 		"blank":   {idtoken.WithIssuer("  "), idtoken.WithClientID(live.clientID)},
 	} {
-		if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, opts...); !errors.Is(err, idtoken.ErrIssuerRequired) {
+		if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce, opts...); !errors.Is(err, idtoken.ErrIssuerRequired) {
 			t.Errorf("%s issuer: err = %v, want ErrIssuerRequired", name, err)
 		}
 	}
 
-	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
 		idtoken.WithIssuer(live.issuer+"/other"),
 		idtoken.WithClientID(live.clientID),
 	)
@@ -211,7 +221,7 @@ func TestIntegration_ValidateIDToken_WrongAudience(t *testing.T) {
 
 	live := obtainLiveIDToken(t, ctx)
 
-	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID("some-other-audience"),
 	)
@@ -232,23 +242,57 @@ func TestIntegration_ValidateIDToken_NonceBinding(t *testing.T) {
 	}
 
 	// The nonce we sent passes.
-	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, idtoken.SentNonce(liveNonce),
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID(live.clientID),
-		idtoken.WithNonce(liveNonce),
 	); err != nil {
 		t.Fatalf("ValidateIDToken with the sent nonce: %v", err)
 	}
 
 	// A different nonce is rejected by the profile check.
-	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, idtoken.SentNonce("not-the-nonce-we-sent"),
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID(live.clientID),
-		idtoken.WithNonce("not-the-nonce-we-sent"),
 	)
 	var pe *idtoken.ProfileError
 	if !errors.As(err, &pe) || pe.Reason != idtoken.ReasonNonceMismatch {
 		t.Fatalf("err = %v, want *ProfileError{nonce_mismatch}", err)
+	}
+}
+
+// TestIntegration_ValidateIDToken_NonceCases runs the other two nonce cases and
+// the configuration error on the real token, which carries the nonce we sent:
+// stating that none was sent rejects it (§2), a refresh with the original
+// nonce accepts it and one with another nonce rejects it (§12.2), and an empty
+// nonce is refused before the token is parsed.
+func TestIntegration_ValidateIDToken_NonceCases(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+	if _, ok := decodeUnverifiedClaims(t, live.idToken)["nonce"]; !ok {
+		t.Skip("OP did not echo the requested nonce into the ID Token")
+	}
+	validate := func(nonce idtoken.Nonce) error {
+		_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, nonce,
+			idtoken.WithIssuer(live.issuer), idtoken.WithClientID(live.clientID))
+		return err
+	}
+
+	var pe *idtoken.ProfileError
+	if err := validate(idtoken.NoNonce()); !errors.As(err, &pe) || pe.Reason != idtoken.ReasonNonceMismatch {
+		t.Errorf("NoNonce on a token carrying a nonce: err = %v, want *ProfileError{nonce_mismatch}", err)
+	}
+	if err := validate(idtoken.RefreshNonce(liveNonce)); err != nil {
+		t.Errorf("RefreshNonce with the original nonce: %v", err)
+	}
+	if err := validate(idtoken.RefreshNonce("not-the-original")); !errors.As(err, &pe) || pe.Reason != idtoken.ReasonNonceMismatch {
+		t.Errorf("RefreshNonce with another nonce: err = %v, want *ProfileError{nonce_mismatch}", err)
+	}
+	for name, n := range map[string]idtoken.Nonce{"empty sent": idtoken.SentNonce(""), "empty refresh": idtoken.RefreshNonce("")} {
+		if err := validate(n); !errors.Is(err, idtoken.ErrNonceRequired) {
+			t.Errorf("%s nonce: err = %v, want ErrNonceRequired", name, err)
+		}
 	}
 }
 
@@ -265,7 +309,7 @@ func TestIntegration_ValidateIDToken_MaxAge(t *testing.T) {
 	}
 
 	// A just-minted token whose auth_time is ~now passes a generous max_age.
-	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID(live.clientID),
 		idtoken.WithMaxAge(liveMaxAge*time.Second),
@@ -293,7 +337,7 @@ func TestIntegration_ValidateIDToken_AtHashTokenEndpoint(t *testing.T) {
 			idtoken.WithClientID(live.clientID),
 			idtoken.WithAccessToken(accessToken),
 		}, extra...)
-		_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, opts...)
+		_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce, opts...)
 		return err
 	}
 

@@ -204,9 +204,6 @@ func optionsFor(t *testing.T, o Options, now time.Time) []jwt.Option {
 	if o.ExpectedAudience != "" {
 		opts = append(opts, jwt.WithExpectedAudience(o.ExpectedAudience))
 	}
-	if o.ExpectedNonce != "" {
-		opts = append(opts, jwt.WithExpectedNonce(o.ExpectedNonce))
-	}
 	if o.ClockSkew != "" {
 		d, err := time.ParseDuration(o.ClockSkew)
 		if err != nil {
