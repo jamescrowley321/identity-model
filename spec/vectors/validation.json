@@ -375,6 +375,79 @@
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
         }
       ]
+    },
+    {
+      "id": "JWT-019",
+      "title": "Reject a token that names an audience when none is expected",
+      "given": "A signed JWT and no expected audience configured",
+      "when": "The token is validated",
+      "then": "A token whose aud names an audience (a non-empty string or array, [\"\"] included) fails with an audience error, because the recipient identifies with no aud value; an absent, null, empty-string or empty-array aud names none and passes the aud check",
+      "references": ["RFC 7519 §4.1.3", "RFC 8725 §3.9"],
+      "vectors": [
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "aud"}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": ["test-client", "other-client"], "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "aud"}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": [""], "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "aud"}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "accept", "claims": {"sub": "user-123"}}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": null, "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "accept", "claims": {"sub": "user-123"}}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "accept", "claims": {"sub": "user-123"}}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": [], "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "accept", "claims": {"sub": "user-123"}}
+        }
+      ]
     }
   ]
 }

@@ -216,19 +216,11 @@
       ],
       "go": {
         "name": "WithExpectedAudience",
-        "status": "diverges",
-        "note": "Omitted: aud is not checked, so any aud is accepted.",
-        "issues": [
-          1162
-        ]
+        "status": "matches"
       },
       "rust": {
         "name": "ValidationOptionsBuilder::audience",
-        "status": "diverges",
-        "note": "Omitted: aud is not checked, so any aud is accepted.",
-        "issues": [
-          1162
-        ]
+        "status": "matches"
       }
     },
     {
