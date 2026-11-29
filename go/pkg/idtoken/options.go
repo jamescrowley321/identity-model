@@ -21,8 +21,6 @@ type config struct {
 	clientID         string
 	trustedAudiences []string
 	validateAZP      bool
-	nonce            string
-	nonceSet         bool
 	accessToken      string
 	accessTokenSet   bool
 	// accessTokenWithIDToken: the access token came in the same authorization
@@ -90,8 +88,8 @@ func (c *config) validateBase() error {
 	return nil
 }
 
-// jwtOptions maps the base config onto the options for [jwt.Validate]. The nonce
-// is intentionally NOT forwarded: the ID-Token profile owns the nonce check so a
+// jwtOptions maps the base config onto the options for [jwt.Validate]. The
+// nonce is not a base option: the ID-Token profile owns the nonce check, so a
 // mismatch surfaces as a ProfileError (nonce_mismatch), matching the reference.
 func (c *config) jwtOptions() []jwt.Option {
 	// validateBase has already refused a blank issuer, so iss is always checked.
@@ -146,17 +144,6 @@ func WithTrustedAudiences(audiences ...string) Option {
 // without it validation returns [ErrAZPRequiresClientID].
 func WithAZPValidation() Option {
 	return func(c *config) { c.validateAZP = true }
-}
-
-// WithNonce requires the token's nonce to be present and equal nonce, the value
-// the RP sent on the authorization request (§3.1.3.7 step 11). When unset, nonce
-// is not checked. An empty string is a valid expected value, so the option
-// records that a nonce was requested.
-func WithNonce(nonce string) Option {
-	return func(c *config) {
-		c.nonce = nonce
-		c.nonceSet = true
-	}
 }
 
 // WithAccessToken requires the token's at_hash to match the left-half hash of

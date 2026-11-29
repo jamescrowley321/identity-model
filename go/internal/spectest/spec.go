@@ -94,7 +94,6 @@ type Options struct {
 	Now               string   `json:"now,omitempty"` // RFC3339 fixed clock
 	ExpectedIssuer    string   `json:"expected_issuer,omitempty"`
 	ExpectedAudience  string   `json:"expected_audience,omitempty"`
-	ExpectedNonce     string   `json:"expected_nonce,omitempty"`
 	ClockSkew         string   `json:"clock_skew,omitempty"`
 	RequiredClaims    []string `json:"required_claims,omitempty"`
 	AllowedAlgorithms []string `json:"allowed_algorithms,omitempty"`

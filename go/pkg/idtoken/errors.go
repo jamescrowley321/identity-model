@@ -28,8 +28,9 @@ const (
 	// ReasonAZPMismatch: azp present but not this client, with
 	// [WithAZPValidation] (§3.1.3.7 step 5).
 	ReasonAZPMismatch = "azp_mismatch"
-	// ReasonNonceMismatch: token nonce absent or not equal to the expected nonce
-	// (§3.1.3.7 step 11).
+	// ReasonNonceMismatch: the token's nonce is not the one sent: absent or
+	// different for a [SentNonce], present for [NoNonce], present and different
+	// for a [RefreshNonce] (§2, §3.1.3.7 step 11, §12.2).
 	ReasonNonceMismatch = "nonce_mismatch"
 	// ReasonAuthTimeStale: now-auth_time exceeds max_age+leeway (§3.1.3.7 step 12).
 	ReasonAuthTimeStale = "auth_time_stale"
@@ -77,6 +78,14 @@ var ErrAZPRequiresClientID = errors.New("idtoken: azp validation requires a clie
 // [ErrIDTokenProfile], and it is returned before the token is parsed and before
 // any key, discovery or JWKS request.
 var ErrIssuerRequired = errors.New("idtoken: ID token validation requires the OP issuer (WithIssuer)")
+
+// ErrNonceRequired is returned when the nonce argument names no nonce: a
+// [SentNonce] or [RefreshNonce] with an empty value, or the zero [Nonce]. An
+// empty string is not a nonce that was sent (OIDC Core §3.1.3.7 step 11), so
+// the nonce check cannot run as asked. It is a caller configuration error, not
+// an ID-Token profile violation: it never matches [ErrIDTokenProfile], and it
+// is returned before the token is parsed and before any key is used.
+var ErrNonceRequired = errors.New("idtoken: nonce must be the non-empty nonce sent on the authorization request (SentNonce), the original nonce of a refreshed ID Token (RefreshNonce), or NoNonce() when none was sent")
 
 // ProfileError reports that an ID-Token profile rule (OIDC Core §3.1.3.7 /
 // §3.3.2.11) was violated. Reason is one of the stable Reason* labels above;

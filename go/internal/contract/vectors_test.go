@@ -119,8 +119,8 @@ func TestContractBaselines(t *testing.T) {
 	})
 	t.Run("id-token", func(t *testing.T) {
 		set, rec := keySetRecorder(t)
-		_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, idClaims(nil)), set,
-			idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
+		_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, idClaims(nil)), set, idtoken.SentNonce(idNonce),
+			idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID))
 		if err != nil {
 			t.Fatalf("valid ID Token rejected: %v", err)
 		}

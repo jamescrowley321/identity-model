@@ -3,8 +3,8 @@
 // checks the registered claims (iss, aud, exp, nbf, iat).
 //
 // The entry point is [Validate], configured with functional options
-// ([WithExpectedIssuer], [WithExpectedAudience], [WithExpectedNonce],
-// [WithClockSkew], [WithRequiredClaims], [WithAllowedAlgorithms]). It returns a
+// ([WithExpectedIssuer], [WithExpectedAudience], [WithClockSkew],
+// [WithRequiredClaims], [WithAllowedAlgorithms]). It returns a
 // typed [Claims] value exposing the registered claims plus generic accessors
 // for custom claims.
 //
