@@ -53,10 +53,7 @@
     "extra_entry_points": [
       {
         "name": "idtoken.ValidateClaims(claims, headerAlg, nonce, ...Option)",
-        "note": "Profile checks only; never requires client_id in aud (IDT-015).",
-        "issues": [
-          1210
-        ]
+        "note": "Profile checks only; requires the client_id and that aud lists it (IDT-015, IDT-020)."
       }
     ]
   },
@@ -75,10 +72,7 @@
     "extra_entry_points": [
       {
         "name": "validate_id_token_claims(&Claims, header_alg, &IdTokenValidationOptions, &IdTokenNonce)",
-        "note": "Profile checks only; accepts a trusted foreign aud without client_id (IDT-015).",
-        "issues": [
-          1210
-        ]
+        "note": "Profile checks only; requires the client_id and that aud lists it (IDT-015, IDT-020)."
       }
     ]
   },
@@ -149,11 +143,7 @@
       },
       "go": {
         "name": "WithClientID",
-        "status": "diverges",
-        "note": "Optional; unset or empty fails every token at the base aud check after the key set is used, not up front.",
-        "issues": [
-          961
-        ]
+        "status": "matches"
       },
       "rust": {
         "name": "IdTokenValidationOptionsBuilder::client_id",
@@ -187,12 +177,7 @@
       },
       "go": {
         "name": "WithClientID(\"\")",
-        "status": "diverges",
-        "note": "'' means unset.",
-        "issues": [
-          961,
-          992
-        ]
+        "status": "matches"
       },
       "rust": {
         "name": "client_id(\"\")",
@@ -430,19 +415,10 @@
         }
       ],
       "go": {
-        "status": "diverges",
-        "note": "ValidateIDToken enforces it (no WithClientID fails the base aud check); ValidateClaims with no client_id accepts a token whose aud is only a trusted audience.",
-        "issues": [
-          1210
-        ]
+        "status": "matches"
       },
       "rust": {
-        "status": "diverges",
-        "note": "validate_id_token enforces it (no client_id and no base audience is IdTokenClientIdRequired); validate_id_token_claims with no client_id accepts a token whose aud is only a trusted audience.",
-        "issues": [
-          1166,
-          1210
-        ]
+        "status": "matches"
       }
     },
     {
@@ -468,11 +444,11 @@
       "python": "ConfigurationException",
       "when": "Missing issuer, nonce='', or another invalid input; raised before any request.",
       "go": {
-        "name": "ErrIssuerRequired, ErrNonceRequired",
+        "name": "ErrIssuerRequired, ErrNonceRequired, ErrClientIDRequired",
         "status": "matches"
       },
       "rust": {
-        "name": "IdentityError::IdTokenIssuerRequired, IdentityError::IdTokenNonceRequired",
+        "name": "IdentityError::IdTokenIssuerRequired, IdentityError::IdTokenNonceRequired, IdentityError::IdTokenClientIdRequired",
         "status": "matches"
       }
     },
