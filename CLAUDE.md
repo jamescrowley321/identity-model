@@ -40,6 +40,7 @@ py-identity-model is a production-grade OIDC/OAuth2.0 helper library for Python 
    ```bash
    make test-integration-node-oidc   # Local Docker fixture, no credentials needed
    ```
+   Each checkout gets its own compose projects. When another worktree's stack already holds the default ports, add `IM_PORT_OFFSET=<multiple of 100>` (or `auto`); `make stack-info` shows the names and ports.
    For changes that affect provider-specific behavior, also run `make test-integration-ory` and/or `make test-integration-descope`. Do NOT push fixture/conftest changes solely on the strength of `make lint` passing — relying on CI to catch fixture regressions wastes a review cycle.
 
 5. **Use conventional commits** — commit messages must follow the Angular convention (see Git Workflow section below). Commits to `main` trigger semantic-release version bumps.

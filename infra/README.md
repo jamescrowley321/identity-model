@@ -41,12 +41,33 @@ half-booted provider; the Keycloak probe additionally waits for the realm
 import to finish, and `zitadel-setup` turns healthy only once Zitadel is
 provisioned).
 
-> All fixtures share one compose project, so every fixture-backed `make`
+> All fixtures share one compose project per checkout, so every fixture-backed `make`
 > target's teardown (`test-integration-node-oidc`, `-keycloak`, `-zitadel`, `-go`, `-rust`,
 > the `test-harness-*` targets that boot a provider) runs `docker compose down`
 > for the whole project —
 > including providers you started separately with `make infra-up`. Re-run
 > `make infra-up` afterwards if you need them back.
+
+### Several worktrees at once
+
+The `make` targets run the stack as a compose project named after the
+checkout (`im-<path hash>-infra`), so a teardown in one worktree never stops
+another's providers. Two worktrees can't publish the same host ports, so give
+the second one an offset:
+
+```bash
+make test-integration-node-oidc IM_PORT_OFFSET=100   # node-oidc on :9110, Keycloak :8180, ...
+make test-integration-node-oidc IM_PORT_OFFSET=auto  # offset derived from the checkout path
+make stack-info IM_PORT_OFFSET=100                   # print the project names and ports
+```
+
+`IM_PORT_OFFSET` defaults to 0 (the ports above). Each port can also be set on
+its own (`IM_NODE_OIDC_PORT`, `IM_IDENTITYSERVER_PORT`, `IM_KEYCLOAK_PORT`,
+`IM_ZITADEL_PORT`), and `IM_STACK` or `COMPOSE_PROJECT_NAME` replaces the
+project-name stem. The `.env.*` profiles and the spec-vector runners read the
+same variables, falling back to the default ports. A target exits with an error
+naming the owning compose project when one of its ports is published by another
+project's container; it never reuses that container.
 
 ## Test selection
 
