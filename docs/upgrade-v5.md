@@ -2423,3 +2423,19 @@ and `validate_id_token` uses the profile `client_id` as the base audience when
 the base options name none. In Go, `idtoken.ValidateIDToken` without
 `WithClientID` now fails every ID Token at the base `aud` check, whatever
 `WithTrustedAudiences` lists.
+
+Go and Rust access-token validation now checks the `typ` header
+([#1193](https://github.com/jamescrowley321/identity-model/issues/1193)), as
+Python does (RFC 9701 §8.1). Go `jwt.Validate` and Rust `validate_token` /
+`validate_token_with_jwks` reject a `typ` of `token-introspection+jwt`,
+`logout+jwt`, `secevent+jwt`, `dpop+jwt`, `oauth-authz-req+jwt` or
+`client-authentication+jwt` (case-insensitive, with or without the
+`application/` prefix) before resolving a key, with
+`*jwt.AccessTokenTypeError` (its `Kind` a `jwt.AccessTokenTypeKind`, matched by
+`errors.Is(err, jwt.ErrAccessTokenType)`) in Go and
+`IdentityError::AccessTokenType(AccessTokenTypeKind)` in Rust. `at+jwt`, `JWT`
+and no `typ` pass as before, and no option turns the check off. Go
+`idtoken.ValidateIDToken` and Rust `validate_id_token` do not apply it. A caller
+that ran a signed introspection response, a Logout Token or another non-access
+JWT through these functions must validate it with the API for that kind
+instead.
