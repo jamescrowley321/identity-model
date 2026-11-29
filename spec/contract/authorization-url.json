@@ -17,7 +17,7 @@
     }
   ],
   "notes": [
-    "Callback parsing, the state check and RFC 9207 iss validation are Python-only today and tracked with this capability (identity-model#1004)."
+    "The constant-time callback state check is Python validate_authorize_callback_state, Go token.ValidateState and Rust validate_state (spec/vectors/authorization-code.json ACG-009). Callback parsing and RFC 9207 iss validation are Python-only today and tracked with this capability (identity-model#1004)."
   ],
   "python": {
     "entry_points": [
@@ -34,11 +34,8 @@
     "package": "go/pkg/token",
     "entry_points": [
       {
-        "status": "missing",
-        "note": "No authorization URL builder.",
-        "issues": [
-          1004
-        ]
+        "name": "token.AuthorizationURL(authorizationEndpoint, clientID, redirectURI, ...AuthorizeOption)",
+        "status": "matches"
       }
     ]
   },
@@ -46,12 +43,8 @@
     "package": "rust/src/token",
     "entry_points": [
       {
-        "name": "authorization_url(&ProviderMetadata, client_id, redirect_uri, scope, state, nonce, &PkceChallenge)",
-        "status": "diverges",
-        "note": "Fixed parameter set: no extras, response_type always code.",
-        "issues": [
-          1004
-        ]
+        "name": "authorization_url(authorization_endpoint, client_id, redirect_uri) -> AuthorizationUrlBuilder",
+        "status": "matches"
       }
     ]
   },
@@ -76,19 +69,12 @@
         ]
       },
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "authorizationEndpoint",
+        "status": "matches"
       },
       "rust": {
-        "name": "&ProviderMetadata",
-        "status": "diverges",
-        "note": "Read from discovery metadata; empty is IdentityError::Configuration.",
-        "issues": [
-          1004
-        ]
+        "name": "authorization_endpoint",
+        "status": "matches"
       }
     },
     {
@@ -103,11 +89,8 @@
         }
       ],
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "clientID",
+        "status": "matches"
       },
       "rust": {
         "name": "client_id",
@@ -128,19 +111,12 @@
         }
       ],
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "redirectURI",
+        "status": "matches"
       },
       "rust": {
         "name": "redirect_uri",
-        "status": "diverges",
-        "note": "Not checked: a relative URI or a fragment is sent.",
-        "issues": [
-          1004
-        ]
+        "status": "matches"
       }
     },
     {
@@ -156,19 +132,12 @@
         }
       ],
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "WithAuthorizationScope",
+        "status": "matches"
       },
       "rust": {
-        "name": "scope",
-        "status": "diverges",
-        "note": "Required argument; no default.",
-        "issues": [
-          1004
-        ]
+        "name": ".scope(scope)",
+        "status": "matches"
       }
     },
     {
@@ -184,18 +153,12 @@
         }
       ],
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "WithResponseType",
+        "status": "matches"
       },
       "rust": {
-        "status": "diverges",
-        "note": "Always code.",
-        "issues": [
-          1004
-        ]
+        "name": ".response_type(response_type)",
+        "status": "matches"
       }
     },
     {
@@ -211,19 +174,12 @@
         }
       ],
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "WithState",
+        "status": "matches"
       },
       "rust": {
-        "name": "state",
-        "status": "diverges",
-        "note": "Required; '' is sent as state=.",
-        "issues": [
-          1004
-        ]
+        "name": ".state(state)",
+        "status": "matches"
       }
     },
     {
@@ -239,14 +195,11 @@
         }
       ],
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "WithNonce",
+        "status": "matches"
       },
       "rust": {
-        "name": "nonce: Option<&str>",
+        "name": ".nonce(nonce)",
         "status": "matches"
       }
     },
@@ -263,19 +216,12 @@
         }
       ],
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "WithCodeChallenge(challenge, method)",
+        "status": "matches"
       },
       "rust": {
-        "name": "&PkceChallenge",
-        "status": "diverges",
-        "note": "Required: PKCE is always sent.",
-        "issues": [
-          1004
-        ]
+        "name": ".code_challenge(challenge, method) / .pkce(&PkceChallenge)",
+        "status": "matches"
       }
     },
     {
@@ -295,18 +241,12 @@
         }
       ],
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "WithAuthorizationParam(name, value)",
+        "status": "matches"
       },
       "rust": {
-        "status": "missing",
-        "note": "No extra parameters.",
-        "issues": [
-          1004
-        ]
+        "name": ".extra_param(name, value)",
+        "status": "matches"
       }
     }
   ],
@@ -323,19 +263,12 @@
         ]
       },
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "token.ErrInvalidAuthorizationRequest",
+        "status": "matches"
       },
       "rust": {
         "name": "IdentityError::Configuration",
-        "status": "diverges",
-        "note": "Only an empty or unparseable endpoint is checked.",
-        "issues": [
-          1004
-        ]
+        "status": "matches"
       }
     },
     {
@@ -343,18 +276,12 @@
       "python": "ProtocolParameterError (NOT_ABSOLUTE_URI, URI_HAS_FRAGMENT)",
       "when": "redirect_uri or resource is not an absolute URI without a fragment.",
       "go": {
-        "status": "missing",
-        "note": "No builder.",
-        "issues": [
-          1004
-        ]
+        "name": "*token.ProtocolParameterError (NotAbsoluteURI, URIHasFragment)",
+        "status": "matches"
       },
       "rust": {
-        "status": "missing",
-        "note": "No URI checks.",
-        "issues": [
-          1004
-        ]
+        "name": "IdentityError::ProtocolParameter (NotAbsoluteUri, UriHasFragment)",
+        "status": "matches"
       }
     }
   ]
