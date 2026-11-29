@@ -81,13 +81,6 @@
           "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.2"
         }
       ],
-      "python_status": {
-        "status": "diverges",
-        "note": "'' is sent as code=.",
-        "issues": [
-          1229
-        ]
-      },
       "go": {
         "name": "code",
         "status": "diverges",
