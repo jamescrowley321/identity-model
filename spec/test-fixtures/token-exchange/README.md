@@ -18,6 +18,15 @@ Response fixtures (HTTP 200 bodies):
 - `exchange-optional-fields-success.json` — a success response carrying the
   optional `scope` and `refresh_token` alongside `expires_in` (EXCH-005, §2.2).
 
+Malformed success fixtures (HTTP 200 bodies the client must refuse, EXCH-007,
+§2.2.1). Each carries `access_token` and `token_type=Bearer`; the REQUIRED
+`issued_token_type` is:
+
+- `exchange-missing-issued-token-type.json` — absent.
+- `exchange-null-issued-token-type.json` — `null`.
+- `exchange-empty-issued-token-type.json` — `""`.
+- `exchange-non-string-issued-token-type.json` — the number `123`.
+
 The request each exchange must send is asserted by `expect_request.form` in the
 vectors themselves.
 

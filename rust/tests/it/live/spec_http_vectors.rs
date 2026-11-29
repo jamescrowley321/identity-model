@@ -258,6 +258,14 @@ fn token_expect(label: &str, expect: &Expect, result: Result<TokenResponse, Iden
                 assert_eq!(got.get(key.as_str()), Some(value), "{label}: {key}");
             }
         }
+        // A malformed success response is not an OAuth error. Rust reports it
+        // through a message-only variant (`Http`, or `Deserialization` for a
+        // member of the wrong JSON type), so `fields` is not checked here; the
+        // typed kind is #993.
+        "reject" if expect.error == "invalid_token_response" => match result {
+            Err(IdentityError::Http(_) | IdentityError::Deserialization(_)) => {}
+            other => panic!("{label}: expected an invalid token response, got {other:?}"),
+        },
         "reject" => match result {
             Err(IdentityError::TokenEndpoint {
                 error,
