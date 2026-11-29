@@ -2,7 +2,7 @@
   "capability": "validation",
   "spec": "RFC 7519 (JWT), RFC 7515 (JWS), OIDC Core 1.0 §3.1.3.7",
   "spec_url": "https://www.rfc-editor.org/rfc/rfc7519",
-  "notes": "Vectors are language-neutral: `error` values are canonical codes (malformed, alg_none, unsupported_alg, signature, key_conversion, weak_key, claim_validation, token_type) that each language executor maps to its own error type. Time claims (exp/nbf/iat) are duration strings relative to options.now so minted tokens stay fresh. `header_typ` sets the JWS typ header (default JWT). Expected outcomes follow the behaviour of the OIDF-certified py-identity-model reference. A vector with no `allowed_algorithms` runs under each library's default allowlist: RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Rust omits ES512).",
+  "notes": "Vectors are language-neutral: `error` values are canonical codes (malformed, alg_none, unsupported_alg, signature, key_conversion, weak_key, claim_validation, token_type) that each language executor maps to its own error type. Time claims (exp/nbf/iat) are duration strings relative to options.now so minted tokens stay fresh. `header_typ` sets the JWS typ header (default JWT). Expected outcomes follow the behaviour of the OIDF-certified py-identity-model reference. JWT-004 is retired and not reused: a nonce is an ID Token rule, not a base-validation option, so its cases live in id-token.json (IDT-005 and the other ID Token nonce cases). A vector with no `allowed_algorithms` runs under each library's default allowlist: RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Rust omits ES512).",
   "tests": [
     {
       "id": "JWT-001",
@@ -54,36 +54,6 @@
           "token": {"static": "validation/alg-none-token.txt"},
           "options": {"now": "2023-11-14T22:13:20Z"},
           "expect": {"outcome": "reject", "error": "alg_none"}
-        }
-      ]
-    },
-    {
-      "id": "JWT-004",
-      "title": "Validate nonce when expected",
-      "given": "A signed JWT carrying a nonce claim",
-      "when": "The token is validated with the expected nonce set",
-      "then": "A nonce mismatch is rejected and a matching nonce passes",
-      "references": ["OIDC Core 1.0 §3.1.3.7"],
-      "vectors": [
-        {
-          "name": "matching nonce passes",
-          "token": {
-            "signing_key": "fixture",
-            "alg": "RS256",
-            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nonce": "n-abc123", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
-          },
-          "options": {"now": "2023-11-14T22:13:20Z", "expected_nonce": "n-abc123"},
-          "expect": {"outcome": "accept", "claims": {"nonce": "n-abc123"}}
-        },
-        {
-          "name": "nonce mismatch is rejected",
-          "token": {
-            "signing_key": "fixture",
-            "alg": "RS256",
-            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nonce": "n-abc123", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
-          },
-          "options": {"now": "2023-11-14T22:13:20Z", "expected_nonce": "n-different"},
-          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nonce"}
         }
       ]
     },
