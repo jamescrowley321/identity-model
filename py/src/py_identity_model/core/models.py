@@ -970,7 +970,8 @@ class TokenErrorKind(Enum):
 
     INVALID_TOKEN_RESPONSE = "invalid_token_response"
     """A success response that is not a JSON object with non-empty string
-    ``access_token`` and ``token_type`` members (RFC 6749 §5.1). On the
+    ``access_token`` and ``token_type`` members (RFC 6749 §5.1), and, on a
+    token exchange response, ``issued_token_type`` (RFC 8693 §2.2.1). On the
     authorization code and refresh token responses a JSON object body is kept
     on ``rejected_token``."""
 
@@ -1533,6 +1534,12 @@ class TokenExchangeResponse(BaseResponse):
     Check ``is_successful`` before accessing ``token`` or
     ``issued_token_type``.  The ``token`` dict contains standard
     OAuth 2.0 token fields (``access_token``, ``token_type``, etc.).
+
+    A success response without non-empty string ``access_token``,
+    ``token_type`` and ``issued_token_type`` members (RFC 6749 §5.1,
+    RFC 8693 §2.2.1), or one that is not a JSON object, fails with
+    ``error_kind`` :attr:`TokenErrorKind.INVALID_TOKEN_RESPONSE`; an OAuth
+    error response leaves ``error_kind`` ``None``.
     """
 
     _guarded_fields: ClassVar[frozenset[str]] = frozenset(
@@ -1540,6 +1547,7 @@ class TokenExchangeResponse(BaseResponse):
     )
     _secret_fields: ClassVar[frozenset[str]] = frozenset({"token"})
 
+    error_kind: TokenErrorKind | None = None
     token: dict | None = None
     issued_token_type: str | None = None
 
