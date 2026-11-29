@@ -28,8 +28,8 @@ pub const DEFAULT_ALLOWED_ALGORITHMS: &[&str] = &[
 /// Construct one with [`ValidationOptions::builder`]. An empty
 /// [`ValidationOptions`] (via [`ValidationOptions::new`]) checks only the
 /// mandatory rules — signature, the algorithm allowlist, `exp` and `iat`
-/// presence, and `exp` expiry — leaving issuer and audience unchecked (an ID
-/// Token's `nonce` is checked by [`crate::validate_id_token`]). The `With*` surface mirrors the discovery and jwks builders so
+/// presence, `exp` expiry, and an `aud` that names no audience — leaving the
+/// issuer unchecked (an ID Token's `nonce` is checked by [`crate::validate_id_token`]). The `With*` surface mirrors the discovery and jwks builders so
 /// the modules compose consistently.
 ///
 /// `exp` and `iat` are REQUIRED in a JWT access token (RFC 9068 §2.2), so no
@@ -72,7 +72,8 @@ impl fmt::Debug for ValidationOptions {
 }
 
 impl ValidationOptions {
-    /// Returns options with the defaults: no issuer/audience check, zero
+    /// Returns options with the defaults: no issuer check, no expected
+    /// audience (so a token whose `aud` names one is rejected), zero
     /// clock skew, no custom required claims, and the default asymmetric
     /// algorithm allowlist ([`DEFAULT_ALLOWED_ALGORITHMS`]).
     pub fn new() -> Self {
@@ -146,7 +147,13 @@ impl ValidationOptionsBuilder {
     }
 
     /// Requires the token's `aud` claim to contain `audience` (JWT-008,
-    /// RFC 7519 §4.1.3). When unset, `aud` is not checked.
+    /// RFC 7519 §4.1.3). When unset, the recipient identifies with no
+    /// audience: a token whose `aud` names one (a non-empty string or array)
+    /// is rejected with [`IdentityError::AudienceMismatch`] (`expected: None`),
+    /// and only an absent, `null`, `""` or `[]` `aud` passes (JWT-019,
+    /// RFC 8725 §3.9). No option turns the `aud` check off.
+    ///
+    /// [`IdentityError::AudienceMismatch`]: crate::IdentityError::AudienceMismatch
     pub fn audience(mut self, audience: impl Into<String>) -> Self {
         self.expected_audience = Some(audience.into());
         self

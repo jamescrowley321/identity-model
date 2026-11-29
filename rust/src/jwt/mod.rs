@@ -651,7 +651,10 @@ mod tests {
     async fn validate_with_jwks_without_kid_uses_single_key() {
         let (server, uri) = serve_jwks(vec![fixture_jwk()]).await;
         let client = JwksClient::builder().allow_http(true).build();
-        let opts = ValidationOptions::builder().issuer(TEST_ISSUER).build();
+        let opts = ValidationOptions::builder()
+            .issuer(TEST_ISSUER)
+            .audience(TEST_AUDIENCE)
+            .build();
 
         let claims =
             validate_token_with_jwks(&mint_without_kid(kidless_claims()), &client, &uri, &opts)
@@ -675,7 +678,10 @@ mod tests {
             "y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"});
         let (_server, uri) = serve_jwks(vec![ec, fixture_jwk()]).await;
         let client = JwksClient::builder().allow_http(true).build();
-        let opts = ValidationOptions::builder().issuer(TEST_ISSUER).build();
+        let opts = ValidationOptions::builder()
+            .issuer(TEST_ISSUER)
+            .audience(TEST_AUDIENCE)
+            .build();
 
         validate_token_with_jwks(&mint_without_kid(kidless_claims()), &client, &uri, &opts)
             .await
