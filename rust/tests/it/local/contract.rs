@@ -700,31 +700,35 @@ fn all_of(checks: impl IntoIterator<Item = Check>) -> Check {
     }
 }
 
-fn any_error<E>(_: &E) -> bool {
-    true
+/// A refusal the library does not type yet: never satisfied. An error the
+/// caller can only tell apart by message (`Validation(String)`, a catch-all
+/// `Other`, or any error at all) is not the typed configuration error the
+/// contract requires (spec/contract/README.md), so an item probed with this
+/// stays a known gap until its story adds a dedicated variant and moves the
+/// probe to it.
+fn untyped<E>(_: &E) -> bool {
+    false
 }
 
 fn configuration(e: &IdentityError) -> bool {
     matches!(e, IdentityError::Configuration(_))
 }
 
-fn validation(e: &IdentityError) -> bool {
-    matches!(e, IdentityError::Validation(_))
+fn id_token_client_id_required(e: &IdentityError) -> bool {
+    matches!(e, IdentityError::IdTokenClientIdRequired)
 }
 
 fn malformed_token(e: &IdentityError) -> bool {
     matches!(e, IdentityError::MalformedToken(_))
 }
 
-fn discovery_other(e: &DiscoveryError) -> bool {
-    matches!(e, DiscoveryError::Other(_))
-}
-
 /// Refused with no network involved (builders, pure functions).
 fn refused<T, E: fmt::Debug>(what: &str, result: Result<T, E>, variant: fn(&E) -> bool) -> Check {
     match result {
         Ok(_) => Err(format!("{what}: accepted")),
-        Err(e) if !variant(&e) => Err(format!("{what}: refused with the wrong error {e:?}")),
+        Err(e) if !variant(&e) => Err(format!(
+            "{what}: refused with {e:?}, not the typed error the contract requires"
+        )),
         Err(_) => Ok(()),
     }
 }
@@ -743,8 +747,10 @@ async fn refused_before_request<T, E: fmt::Debug>(
         .len();
     match result {
         Ok(_) => Err(format!("{what}: accepted ({sent} request(s) sent)")),
-        Err(e) if !variant(&e) => Err(format!("{what}: refused with the wrong error {e:?}")),
         Err(e) if sent > 0 => Err(format!("{what}: {e:?}, but after {sent} request(s)")),
+        Err(e) if !variant(&e) => Err(format!(
+            "{what}: refused before any request, but with {e:?}, not the typed error the contract requires"
+        )),
         Err(_) => Ok(()),
     }
 }
@@ -797,12 +803,13 @@ async fn id_token_refused(
     what: &str,
     base: ValidationOptions,
     profile: IdTokenValidationOptions,
+    variant: fn(&IdentityError) -> bool,
 ) -> Check {
     let server = MockServer::start().await;
     let jwks = JwksClient::builder().allow_http(true).build();
     let jwks_uri = format!("{}/jwks", server.uri());
     let result = validate_id_token(&id_token(), &jwks, &jwks_uri, &base, &profile).await;
-    refused_before_request(&server, what, result, any_error).await
+    refused_before_request(&server, what, result, variant).await
 }
 
 fn userinfo_client(server: &MockServer) -> UserInfoClient {
@@ -1120,7 +1127,7 @@ fn in_token_endpoint() -> ProbeFuture {
         .client_id(CLIENT_ID)
         .client_secret(CLIENT_SECRET)
         .build();
-    boxed(async move { refused("token_endpoint omitted", result, any_error) })
+    boxed(async move { refused("token_endpoint omitted", result, configuration) })
 }
 
 /// redirect_uri is a required positional argument; '' means omitted
@@ -1160,13 +1167,9 @@ fn in_dpop_method_uri() -> ProbeFuture {
             refused(
                 "proof(method = \"\")",
                 key.proof("", RESOURCE_URI, &options),
-                any_error,
+                untyped,
             ),
-            refused(
-                "proof(uri = \"\")",
-                key.proof("GET", "", &options),
-                any_error,
-            ),
+            refused("proof(uri = \"\")", key.proof("GET", "", &options), untyped),
         ])
     })
 }
@@ -1189,7 +1192,7 @@ fn in_id_token_empty() -> ProbeFuture {
 fn in_jwks_address_empty() -> ProbeFuture {
     boxed(async {
         let jwks = JwksClient::builder().allow_http(true).build();
-        refused("fetch(\"\")", jwks.fetch("").await, validation)
+        refused("fetch(\"\")", jwks.fetch("").await, untyped)
     })
 }
 
@@ -1213,8 +1216,8 @@ fn in_token_client_id() -> ProbeFuture {
             .client_secret(CLIENT_SECRET)
             .build();
         all_of([
-            refused_before_request(&server, "client_id omitted", omitted, any_error).await,
-            refused_before_request(&server, "client_id = \"\"", empty, any_error).await,
+            refused_before_request(&server, "client_id omitted", omitted, configuration).await,
+            refused_before_request(&server, "client_id = \"\"", empty, configuration).await,
         ])
     })
 }
@@ -1390,7 +1393,7 @@ const INPUT_PROBES: &[InputProbe] = &[
 fn cfg_discovery_issuer_empty() -> ProbeFuture {
     boxed(async {
         let client = DiscoveryClient::builder().allow_http(true).build();
-        refused("discover(\"\")", client.discover("").await, discovery_other)
+        refused("discover(\"\")", client.discover("").await, untyped)
     })
 }
 
@@ -1406,7 +1409,7 @@ fn cfg_code_empty() -> ProbeFuture {
         let result = confidential_client(&server)
             .exchange_code("", REDIRECT_URI, Some(CODE_VERIFIER))
             .await;
-        refused_before_request(&server, "code = \"\"", result, any_error).await
+        refused_before_request(&server, "code = \"\"", result, untyped).await
     })
 }
 
@@ -1429,7 +1432,7 @@ fn cfg_code_verifier_empty() -> ProbeFuture {
         let result = public_client(&server)
             .exchange_code("code", REDIRECT_URI, Some(""))
             .await;
-        refused_before_request(&server, "code_verifier = \"\"", result, any_error).await
+        refused_before_request(&server, "code_verifier = \"\"", result, untyped).await
     })
 }
 
@@ -1440,7 +1443,7 @@ fn cfg_code_verifier_omitted() -> ProbeFuture {
         let result = public_client(&server)
             .exchange_code("code", REDIRECT_URI, None)
             .await;
-        refused_before_request(&server, "code_verifier omitted", result, any_error).await
+        refused_before_request(&server, "code_verifier omitted", result, untyped).await
     })
 }
 
@@ -1449,7 +1452,7 @@ fn cfg_redirect_uri_empty() -> ProbeFuture {
     boxed(async {
         let pkce = PkceChallenge::generate().map_err(|e| format!("{e:?}"))?;
         let result = authorization_url(&metadata(), CLIENT_ID, "", "openid", "state", None, &pkce);
-        refused("redirect_uri = \"\"", result, any_error)
+        refused("redirect_uri = \"\"", result, untyped)
     })
 }
 
@@ -1496,7 +1499,7 @@ fn cfg_client_secret_empty() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
         let result = client_credentials_with(&server, Some("")).await;
-        refused_before_request(&server, "client_secret = \"\"", result, any_error).await
+        refused_before_request(&server, "client_secret = \"\"", result, untyped).await
     })
 }
 
@@ -1505,7 +1508,7 @@ fn cfg_client_secret_omitted() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
         let result = client_credentials_with(&server, None).await;
-        refused_before_request(&server, "client_secret omitted", result, any_error).await
+        refused_before_request(&server, "client_secret omitted", result, untyped).await
     })
 }
 
@@ -1521,6 +1524,7 @@ fn cfg_id_token_issuer_empty() -> ProbeFuture {
         "issuer = \"\"",
         ValidationOptions::builder().issuer("").build(),
         id_token_profile().build(),
+        untyped,
     ))
 }
 
@@ -1530,6 +1534,7 @@ fn cfg_id_token_issuer_omitted() -> ProbeFuture {
         "issuer omitted",
         ValidationOptions::builder().build(),
         id_token_profile().build(),
+        untyped,
     ))
 }
 
@@ -1539,6 +1544,7 @@ fn cfg_id_token_client_id_omitted() -> ProbeFuture {
         "client_id omitted",
         ValidationOptions::builder().issuer(ISSUER).build(),
         IdTokenValidationOptions::builder().nonce(NONCE).build(),
+        id_token_client_id_required,
     ))
 }
 
@@ -1551,6 +1557,7 @@ fn cfg_id_token_client_id_empty() -> ProbeFuture {
             .client_id("")
             .nonce(NONCE)
             .build(),
+        id_token_client_id_required,
     ))
 }
 
@@ -1563,6 +1570,7 @@ fn cfg_id_token_nonce_empty() -> ProbeFuture {
             .client_id(CLIENT_ID)
             .nonce("")
             .build(),
+        untyped,
     ))
 }
 
@@ -1574,6 +1582,7 @@ fn cfg_id_token_nonce_omitted() -> ProbeFuture {
         IdTokenValidationOptions::builder()
             .client_id(CLIENT_ID)
             .build(),
+        untyped,
     ))
 }
 
@@ -1589,7 +1598,7 @@ fn cfg_introspection_token_empty() -> ProbeFuture {
             .build()
             .map_err(|e| format!("introspection client: {e:?}"))?;
         let result = client.introspect("", None).await;
-        refused_before_request(&server, "token = \"\"", result, any_error).await
+        refused_before_request(&server, "token = \"\"", result, untyped).await
     })
 }
 
@@ -1634,7 +1643,7 @@ fn cfg_subject_token_empty() -> ProbeFuture {
     boxed(exchange_refused(
         "subject_token = \"\"",
         TokenExchangeRequest::new("", TOKEN_TYPE_ACCESS_TOKEN),
-        validation,
+        untyped,
     ))
 }
 
@@ -1650,7 +1659,7 @@ fn cfg_subject_token_type_empty() -> ProbeFuture {
     boxed(exchange_refused(
         "subject_token_type = \"\"",
         TokenExchangeRequest::new("subject", ""),
-        any_error,
+        untyped,
     ))
 }
 
@@ -1659,7 +1668,7 @@ fn cfg_actor_token_type_empty() -> ProbeFuture {
     boxed(exchange_refused(
         "actor_token_type = \"\"",
         TokenExchangeRequest::new("subject", TOKEN_TYPE_ACCESS_TOKEN).actor_token("actor", ""),
-        any_error,
+        untyped,
     ))
 }
 
@@ -1670,7 +1679,7 @@ fn cfg_expected_sub_empty() -> ProbeFuture {
         let result = userinfo_client(&server)
             .fetch_with_subject("access-token", "")
             .await;
-        refused_before_request(&server, "expected_sub = \"\"", result, any_error).await
+        refused_before_request(&server, "expected_sub = \"\"", result, untyped).await
     })
 }
 
@@ -1679,7 +1688,7 @@ fn cfg_expected_sub_omitted() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
         let result = userinfo_client(&server).fetch("access-token").await;
-        refused_before_request(&server, "expected_sub omitted (fetch)", result, any_error).await
+        refused_before_request(&server, "expected_sub omitted (fetch)", result, untyped).await
     })
 }
 
@@ -2086,4 +2095,43 @@ async fn contract_vectors() {
         failures.len(),
         failures.join("\n  ")
     );
+}
+
+/// Pins the rule that keeps a matches verdict honest: only a refusal with the
+/// dedicated variant passes. `untyped` never passes, whatever the error, so an
+/// item probed with it cannot read matches.
+#[test]
+fn untyped_refusal_never_passes() {
+    let message_only = || Err::<(), _>(IdentityError::Validation("empty".into()));
+    let dedicated = || Err::<(), _>(IdentityError::Configuration("empty".into()));
+    let passed: BTreeMap<&str, bool> = BTreeMap::from([
+        (
+            "untyped, message-only",
+            refused("", message_only(), untyped).is_ok(),
+        ),
+        (
+            "untyped, dedicated",
+            refused("", dedicated(), untyped).is_ok(),
+        ),
+        (
+            "configuration, message-only",
+            refused("", message_only(), configuration).is_ok(),
+        ),
+        (
+            "configuration, dedicated",
+            refused("", dedicated(), configuration).is_ok(),
+        ),
+        (
+            "configuration, accepted",
+            refused("", Ok::<(), IdentityError>(()), configuration).is_ok(),
+        ),
+    ]);
+    let expected = BTreeMap::from([
+        ("untyped, message-only", false),
+        ("untyped, dedicated", false),
+        ("configuration, message-only", false),
+        ("configuration, dedicated", true),
+        ("configuration, accepted", false),
+    ]);
+    assert_eq!(passed, expected);
 }
