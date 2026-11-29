@@ -1,0 +1,147 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "pkce",
+  "title": "PKCE verifier and challenge",
+  "spec": [
+    {
+      "ref": "RFC 7636 §4.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+    },
+    {
+      "ref": "RFC 7636 §4.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+    },
+    {
+      "ref": "RFC 7636 Appendix B",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#appendix-B"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/authorization-code.json"
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.generate_code_verifier",
+        "aio": "py_identity_model.aio.generate_code_verifier",
+        "signature": "generate_code_verifier(length: int = 128) -> str",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.generate_code_challenge",
+        "aio": "py_identity_model.aio.generate_code_challenge",
+        "signature": "generate_code_challenge(verifier: str, method: str = 'S256') -> str",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.generate_pkce_pair",
+        "aio": "py_identity_model.aio.generate_pkce_pair",
+        "signature": "generate_pkce_pair(method: str = 'S256', verifier_length: int = 128) -> tuple[str, str]",
+        "failure": "raises"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/token",
+    "entry_points": [
+      {
+        "name": "token.GenerateCodeVerifier()",
+        "status": "diverges",
+        "note": "Fixed 43 characters; no length."
+      },
+      {
+        "name": "token.S256Challenge(verifier)",
+        "status": "diverges",
+        "note": "S256 only; no plain."
+      },
+      {
+        "status": "missing",
+        "note": "No pair helper."
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/token",
+    "entry_points": [
+      {
+        "name": "PkceChallenge::generate()",
+        "status": "diverges",
+        "note": "Fixed 43 characters, S256; no length."
+      },
+      {
+        "name": "token::s256_challenge(verifier)",
+        "status": "diverges",
+        "note": "S256 only; not re-exported at the crate root."
+      },
+      {
+        "name": "PkceChallenge::generate()",
+        "status": "matches",
+        "note": "Returns verifier and challenge together."
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "length",
+      "python": "generate_code_verifier(length=)",
+      "required": "optional",
+      "default": 128,
+      "missing": "128 characters.",
+      "empty": "Outside 43-128 is an error.",
+      "spec": [
+        {
+          "ref": "RFC 7636 §4.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "Always 43 characters."
+      },
+      "rust": {
+        "status": "missing",
+        "note": "Always 43 characters."
+      }
+    },
+    {
+      "name": "method",
+      "python": "generate_code_challenge(method=)",
+      "required": "optional",
+      "default": "S256",
+      "missing": "S256.",
+      "spec": [
+        {
+          "ref": "RFC 7636 §4.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+        }
+      ],
+      "go": {
+        "status": "diverges",
+        "note": "S256 only."
+      },
+      "rust": {
+        "status": "diverges",
+        "note": "S256 only."
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "appendix_b",
+      "rule": "The S256 challenge of the RFC 7636 Appendix B verifier equals the published value.",
+      "spec": [
+        {
+          "ref": "RFC 7636 Appendix B",
+          "url": "https://www.rfc-editor.org/rfc/rfc7636#appendix-B"
+        }
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    }
+  ],
+  "errors": []
+}

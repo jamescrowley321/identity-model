@@ -1,0 +1,326 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "authorization-code",
+  "title": "Authorization code grant with PKCE",
+  "spec": [
+    {
+      "ref": "RFC 6749 §4.1.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3"
+    },
+    {
+      "ref": "RFC 7636 §4.5",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.5"
+    },
+    {
+      "ref": "RFC 9700 §2.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/authorization-code.json"
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.request_authorization_code_token",
+        "aio": "py_identity_model.aio.request_authorization_code_token",
+        "signature": "request_authorization_code_token(request: AuthorizationCodeTokenRequest, http_client: HTTPClient | None = None) -> AuthorizationCodeTokenResponse",
+        "returns": "AuthorizationCodeTokenResponse",
+        "failure": "response"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/token",
+    "entry_points": [
+      {
+        "name": "token.AuthorizationCode(ctx, tokenEndpoint, clientID, code, redirectURI, ...Option)",
+        "status": "matches"
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/token",
+    "entry_points": [
+      {
+        "name": "TokenClient::exchange_code(code, redirect_uri, code_verifier)",
+        "status": "matches"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "address",
+      "python": "AuthorizationCodeTokenRequest.address",
+      "required": "always",
+      "missing": "TypeError.",
+      "spec": [],
+      "go": {
+        "name": "tokenEndpoint",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "TokenClientBuilder::token_endpoint",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "code",
+      "python": "AuthorizationCodeTokenRequest.code",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "Contract: a typed configuration error before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 6749 §4.1.3",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3"
+        },
+        {
+          "ref": "RFC 6749 §3.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.2"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "'' is sent as code=."
+      },
+      "go": {
+        "name": "code",
+        "status": "diverges",
+        "note": "'' is sent as code=.",
+        "issues": [
+          1164
+        ]
+      },
+      "rust": {
+        "name": "code",
+        "status": "diverges",
+        "note": "'' is sent as code=."
+      }
+    },
+    {
+      "name": "redirect_uri",
+      "python": "AuthorizationCodeTokenRequest.redirect_uri",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "Sent as redirect_uri= (equivalent to omitted, RFC 6749 §3.2).",
+      "spec": [
+        {
+          "ref": "RFC 6749 §4.1.3",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3"
+        }
+      ],
+      "go": {
+        "name": "redirectURI",
+        "status": "matches",
+        "note": "'' is left out of the request."
+      },
+      "rust": {
+        "name": "redirect_uri",
+        "status": "matches",
+        "note": "'' is left out of the request."
+      }
+    },
+    {
+      "name": "code_verifier",
+      "python": "AuthorizationCodeTokenRequest.code_verifier",
+      "required": "conditional",
+      "condition": "The client is public (resolves to ClientAuthMethod.NONE).",
+      "missing": "ProtocolParameterError (PKCE_REQUIRED) before any request.",
+      "empty": "'' counts as missing: PKCE_REQUIRED for a public client.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 9700 §2.1.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1"
+        },
+        {
+          "ref": "RFC 7636 §4.5",
+          "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.5"
+        }
+      ],
+      "go": {
+        "name": "WithCodeVerifier",
+        "status": "diverges",
+        "note": "Optional for public clients too.",
+        "issues": [
+          1152
+        ]
+      },
+      "rust": {
+        "name": "code_verifier: Option<&str>",
+        "status": "diverges",
+        "note": "Optional for public clients too.",
+        "issues": [
+          1152
+        ]
+      }
+    },
+    {
+      "name": "scope",
+      "python": "AuthorizationCodeTokenRequest.scope",
+      "required": "optional",
+      "default": null,
+      "missing": "No scope parameter.",
+      "spec": [],
+      "go": {
+        "name": "WithScopes",
+        "status": "matches"
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No scope on the code exchange."
+      }
+    },
+    {
+      "name": "dpop_key",
+      "python": "AuthorizationCodeTokenRequest.dpop_key",
+      "required": "optional",
+      "default": null,
+      "missing": "No DPoP proof.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §5",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+        }
+      ],
+      "go": {
+        "name": "dpop.NewTransport via WithHTTPClient",
+        "status": "matches"
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No DPoP on the token request.",
+        "issues": [
+          1003
+        ]
+      }
+    },
+    {
+      "name": "require_dpop_token_type",
+      "python": "AuthorizationCodeTokenRequest.require_dpop_token_type",
+      "required": "optional",
+      "default": false,
+      "missing": "A non-DPoP token_type is accepted. True needs dpop_key (InvalidArgumentError at construction).",
+      "spec": [
+        {
+          "ref": "RFC 9449 §5",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No token_type downgrade check.",
+        "issues": [
+          1003
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No token_type downgrade check.",
+        "issues": [
+          1003
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "pkce_required",
+      "python": "ProtocolParameterError (ProtocolParameterErrorReason.PKCE_REQUIRED)",
+      "when": "A public client sends no code_verifier; raised before any request.",
+      "go": {
+        "status": "missing",
+        "note": "No PKCE requirement.",
+        "issues": [
+          1152
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No PKCE requirement.",
+        "issues": [
+          1152
+        ]
+      }
+    },
+    {
+      "kind": "invalid_code_verifier",
+      "python": "No up-front check",
+      "when": "The verifier is not 43-128 unreserved characters.",
+      "go": {
+        "name": "ErrInvalidCodeVerifier",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "oauth_error",
+      "python": "error, error_description and error_uri on the failed response",
+      "when": "The token endpoint returned an OAuth error.",
+      "python_status": {
+        "status": "diverges",
+        "note": "The OAuth error body is not parsed into a typed error.",
+        "issues": [
+          791
+        ]
+      },
+      "go": {
+        "name": "*TokenError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::TokenEndpoint",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "invalid_token_response",
+      "python": "TokenErrorKind.INVALID_TOKEN_RESPONSE (body kept on rejected_token)",
+      "when": "A success body without non-empty access_token and token_type.",
+      "go": {
+        "name": "*RequestError",
+        "status": "diverges",
+        "note": "Only access_token is required.",
+        "issues": [
+          1152
+        ]
+      },
+      "rust": {
+        "name": "IdentityError::Http",
+        "status": "diverges",
+        "note": "Only access_token is required.",
+        "issues": [
+          1152
+        ]
+      }
+    },
+    {
+      "kind": "dpop_token_type_mismatch",
+      "python": "TokenErrorKind.DPOP_TOKEN_TYPE_MISMATCH",
+      "when": "require_dpop_token_type and token_type is not DPoP.",
+      "go": {
+        "status": "missing",
+        "note": "No DPoP downgrade check.",
+        "issues": [
+          1003
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No DPoP downgrade check.",
+        "issues": [
+          1003
+        ]
+      }
+    }
+  ]
+}

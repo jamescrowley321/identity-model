@@ -1,0 +1,141 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "claims-validators",
+  "title": "Injectable claims validators",
+  "spec": [
+    {
+      "ref": "identity-model#603",
+      "url": "https://github.com/jamescrowley321/identity-model/issues/603"
+    }
+  ],
+  "notes": [
+    "A validator runs only after every standard check passes. Any error it raises rejects the token; a non-ClaimsValidationError is reported as a generic failure."
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.combine_claims_validators",
+        "aio": "py_identity_model.aio.combine_claims_validators",
+        "signature": "combine_claims_validators(validators: Iterable[ClaimsValidator], *, require: Literal['all', 'any'] = 'all') -> ClaimsValidator",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.require_claims",
+        "aio": "py_identity_model.aio.require_claims",
+        "signature": "require_claims(*names: str) -> ClaimsValidator",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.require_claim_value",
+        "aio": "py_identity_model.aio.require_claim_value",
+        "signature": "require_claim_value(name: str, value: Any) -> ClaimsValidator",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.require_scopes",
+        "aio": "py_identity_model.aio.require_scopes",
+        "signature": "require_scopes(*scopes: str) -> ClaimsValidator",
+        "failure": "raises"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/jwt",
+    "entry_points": [
+      {
+        "name": "jwt.CombineClaimsValidators([]ClaimsValidator, CombineMode)",
+        "status": "matches"
+      },
+      {
+        "name": "jwt.RequireClaims",
+        "status": "matches"
+      },
+      {
+        "name": "jwt.RequireClaimValue",
+        "status": "matches"
+      },
+      {
+        "name": "jwt.RequireScopes",
+        "status": "matches"
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/jwt",
+    "entry_points": [
+      {
+        "name": "combine_claims_validators(iter, CombineMode)",
+        "status": "matches"
+      },
+      {
+        "name": "require_claims",
+        "status": "matches"
+      },
+      {
+        "name": "require_claim_value",
+        "status": "matches"
+      },
+      {
+        "name": "require_scopes",
+        "status": "matches"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "require",
+      "python": "combine_claims_validators(require=)",
+      "required": "optional",
+      "default": "all",
+      "missing": "'all': every validator must pass.",
+      "spec": [],
+      "go": {
+        "name": "CombineMode (CombineAll / CombineAny)",
+        "status": "matches",
+        "note": "Passed explicitly; no default."
+      },
+      "rust": {
+        "name": "CombineMode::{All, Any}",
+        "status": "matches",
+        "note": "Passed explicitly; no default."
+      }
+    },
+    {
+      "name": "names / scopes",
+      "python": "require_claims(*names), require_scopes(*scopes)",
+      "required": "always",
+      "missing": "ValueError: at least one name is needed.",
+      "spec": [],
+      "python_status": {
+        "status": "diverges",
+        "note": "ValueError, not a typed configuration error.",
+        "issues": [
+          1123
+        ]
+      },
+      "go": {
+        "status": "matches",
+        "note": "Empty list returns an error."
+      },
+      "rust": {
+        "status": "matches",
+        "note": "Empty list returns IdentityError::Configuration."
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "claims_validation",
+      "python": "ClaimsValidationError(reason, claim=)",
+      "when": "A validator rejects the claims.",
+      "go": {
+        "name": "*ClaimsValidationError{Reason, Claim}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::ClaimsValidation{reason, claim}",
+        "status": "matches"
+      }
+    }
+  ]
+}
