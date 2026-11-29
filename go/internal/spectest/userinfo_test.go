@@ -7,21 +7,24 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/jamescrowley321/identity-model/go/pkg/userinfo"
 )
 
+// standardClaimsSub is the "sub" of spec/test-fixtures/userinfo/standard-claims.json.
+const standardClaimsSub = "248289761001"
+
 // runUserInfoVector is the userinfo.json adapter: userinfo.Fetch.
 func runUserInfoVector(t *testing.T, label, base string, v HTTPVector) {
 	t.Helper()
 
-	opts := []userinfo.Option{userinfo.WithInsecureAllowHTTP()}
-	if sub, ok := v.Input["expected_sub"].(string); ok {
-		opts = append(opts, userinfo.WithSubjectValidation(sub))
+	expectedSub, ok := v.Input["expected_sub"].(string)
+	if !ok {
+		t.Fatalf("%s: vector has no string expected_sub", label)
 	}
-	ui, err := userinfo.Fetch(context.Background(), base+"/userinfo", inputString(v, "token"), opts...)
+	ui, err := userinfo.Fetch(context.Background(), base+"/userinfo", inputString(v, "token"), expectedSub,
+		userinfo.WithInsecureAllowHTTP())
 
 	switch v.Expect.Outcome {
 	case OutcomeAccept:
@@ -46,22 +49,13 @@ func runUserInfoVector(t *testing.T, label, base string, v HTTPVector) {
 		switch v.Expect.Error {
 		case "":
 		case "subject_mismatch":
-			var sm *userinfo.SubjectMismatchError
-			if !errors.As(err, &sm) {
-				t.Fatalf("%s: expected SubjectMismatchError, got %v", label, err)
-			}
+			subjectErrorKind(t, label, err, userinfo.SubjectMismatch)
 			return
 		case "missing_sub":
-			var re *userinfo.RequestError
-			if !errors.As(err, &re) || !strings.Contains(err.Error(), "missing sub") {
-				t.Fatalf("%s: expected missing-sub RequestError, got %v", label, err)
-			}
+			subjectErrorKind(t, label, err, userinfo.SubjectMissing)
 			return
 		case "unverifiable_sub":
-			var re *userinfo.RequestError
-			if !errors.As(err, &re) || !strings.Contains(err.Error(), "application/jwt") {
-				t.Fatalf("%s: expected application/jwt RequestError, got %v", label, err)
-			}
+			subjectErrorKind(t, label, err, userinfo.SubjectUnverifiable)
 			return
 		default:
 			t.Fatalf("%s: unknown expected error %q", label, v.Expect.Error)
@@ -79,6 +73,20 @@ func runUserInfoVector(t *testing.T, label, base string, v HTTPVector) {
 	default:
 		t.Fatalf("%s: unknown expected outcome %q", label, v.Expect.Outcome)
 	}
+}
+
+// subjectErrorKind requires err to be a *userinfo.SubjectError of kind want,
+// and returns it.
+func subjectErrorKind(t *testing.T, label string, err error, want userinfo.SubjectErrorKind) *userinfo.SubjectError {
+	t.Helper()
+	var se *userinfo.SubjectError
+	if !errors.As(err, &se) {
+		t.Fatalf("%s: expected *userinfo.SubjectError, got %T (%v)", label, err, err)
+	}
+	if se.Kind != want {
+		t.Fatalf("%s: SubjectError kind = %s, want %s", label, se.Kind, want)
+	}
+	return se
 }
 
 // typedUserInfoClaims maps the typed §5.1 fields back to claim names, as JSON

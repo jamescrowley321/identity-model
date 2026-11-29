@@ -37,7 +37,8 @@ func runDPoPVector(t *testing.T, label, base string, v HTTPVector) {
 		at := inputString(v, "access_token")
 		client := &http.Client{Transport: dpop.NewTransport(key, dpop.WithAccessToken(at))}
 		send = func() error {
-			_, err := userinfo.Fetch(ctx, base+path, at,
+			// The endpoint serves userinfo/standard-claims.json.
+			_, err := userinfo.Fetch(ctx, base+path, at, standardClaimsSub,
 				userinfo.WithHTTPClient(client), userinfo.WithInsecureAllowHTTP())
 			return err
 		}

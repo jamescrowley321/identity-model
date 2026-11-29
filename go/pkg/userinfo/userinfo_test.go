@@ -3,10 +3,14 @@ package userinfo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -44,7 +48,7 @@ func claimsServer(t *testing.T) (*httptest.Server, *string) {
 func TestFetch_StandardClaims(t *testing.T) {
 	srv, gotAuth := claimsServer(t)
 
-	resp, err := Fetch(context.Background(), srv.URL, "tok-abc", WithInsecureAllowHTTP())
+	resp, err := Fetch(context.Background(), srv.URL, "tok-abc", fixtureSub, WithInsecureAllowHTTP())
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -84,7 +88,7 @@ func TestFetch_UpdatedAt_FractionalAndExponent(t *testing.T) {
 			_, _ = w.Write([]byte(body))
 		}))
 		defer srv.Close()
-		return Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP())
+		return Fetch(context.Background(), srv.URL, "tok", "abc", WithInsecureAllowHTTP())
 	}
 
 	for _, tc := range []struct {
@@ -123,12 +127,11 @@ func TestFetch_UpdatedAt_FractionalAndExponent(t *testing.T) {
 	}
 }
 
-// UI-002: subject validation passes when the expected sub matches.
-func TestFetch_SubjectValidation_Match(t *testing.T) {
+// UI-002: the call passes when the response sub equals expectedSub.
+func TestFetch_SubjectMatch(t *testing.T) {
 	srv, _ := claimsServer(t)
 
-	resp, err := Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP(),
-		WithSubjectValidation(fixtureSub))
+	resp, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
 	if err != nil {
 		t.Fatalf("Fetch with matching sub: %v", err)
 	}
@@ -137,24 +140,47 @@ func TestFetch_SubjectValidation_Match(t *testing.T) {
 	}
 }
 
-// UI-003: subject validation fails with a SubjectMismatchError on mismatch.
-func TestFetch_SubjectValidation_Mismatch(t *testing.T) {
+// UI-003: a different response sub is a SubjectError of kind SubjectMismatch.
+func TestFetch_SubjectMismatch(t *testing.T) {
 	srv, _ := claimsServer(t)
 
-	_, err := Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP(),
-		WithSubjectValidation("someone-else"))
-	if err == nil {
-		t.Fatal("expected SubjectMismatchError, got nil")
+	_, err := Fetch(context.Background(), srv.URL, "tok", "someone-else", WithInsecureAllowHTTP())
+	var se *SubjectError
+	if !errors.As(err, &se) {
+		t.Fatalf("error = %T (%v), want *SubjectError", err, err)
 	}
-	var sme *SubjectMismatchError
-	if !errors.As(err, &sme) {
-		t.Fatalf("error = %T (%v), want *SubjectMismatchError", err, err)
+	want := SubjectError{Kind: SubjectMismatch, Expected: "someone-else", Actual: fixtureSub}
+	if !reflect.DeepEqual(*se, want) {
+		t.Errorf("SubjectError = %+v, want %+v", *se, want)
 	}
-	if sme.Expected != "someone-else" || sme.Actual != fixtureSub {
-		t.Errorf("mismatch fields wrong: %+v", sme)
+	assertSubjectSentinels(t, err, ErrSubjectMismatch)
+}
+
+// assertSubjectSentinels checks err matches ErrSubject and exactly the one
+// per-kind sentinel want, and none of the generic request/response sentinels.
+func assertSubjectSentinels(t *testing.T, err, want error) {
+	t.Helper()
+	got := map[string]bool{}
+	for name, sentinel := range map[string]error{
+		"ErrSubject":             ErrSubject,
+		"ErrSubjectMissing":      ErrSubjectMissing,
+		"ErrSubjectMismatch":     ErrSubjectMismatch,
+		"ErrSubjectUnverifiable": ErrSubjectUnverifiable,
+		"ErrRequest":             ErrRequest,
+		"ErrUserInfoResponse":    ErrUserInfoResponse,
+	} {
+		got[name] = errors.Is(err, sentinel)
 	}
-	if !errors.Is(err, ErrSubjectMismatch) {
-		t.Errorf("errors.Is(err, ErrSubjectMismatch) = false")
+	expect := map[string]bool{
+		"ErrSubject":             true,
+		"ErrSubjectMissing":      want == ErrSubjectMissing,
+		"ErrSubjectMismatch":     want == ErrSubjectMismatch,
+		"ErrSubjectUnverifiable": want == ErrSubjectUnverifiable,
+		"ErrRequest":             false,
+		"ErrUserInfoResponse":    false,
+	}
+	if !reflect.DeepEqual(got, expect) {
+		t.Errorf("errors.Is matches = %v, want %v", got, expect)
 	}
 }
 
@@ -168,7 +194,7 @@ func TestFetch_Unauthorized_CapturesChallenge(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := Fetch(context.Background(), srv.URL, "expired", WithInsecureAllowHTTP())
+	_, err := Fetch(context.Background(), srv.URL, "expired", fixtureSub, WithInsecureAllowHTTP())
 	var ue *UserInfoError
 	if !errors.As(err, &ue) {
 		t.Fatalf("error = %T (%v), want *UserInfoError", err, err)
@@ -191,7 +217,7 @@ func TestFetch_Forbidden(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP())
+	_, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
 	var ue *UserInfoError
 	if !errors.As(err, &ue) {
 		t.Fatalf("error = %T (%v), want *UserInfoError", err, err)
@@ -209,7 +235,7 @@ func TestFetch_ServerError_NonJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP())
+	_, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
 	var ue *UserInfoError
 	if !errors.As(err, &ue) {
 		t.Fatalf("error = %T (%v), want *UserInfoError", err, err)
@@ -227,7 +253,7 @@ func TestFetch_DecodeError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP())
+	_, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
 	var re *RequestError
 	if !errors.As(err, &re) {
 		t.Fatalf("error = %T (%v), want *RequestError", err, err)
@@ -245,7 +271,7 @@ func TestFetch_DecodeError(t *testing.T) {
 func TestFetch_CustomClaimsPreserved(t *testing.T) {
 	srv, _ := claimsServer(t)
 
-	resp, err := Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP())
+	resp, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -269,7 +295,7 @@ func TestFetch_FunctionalOptions(t *testing.T) {
 
 	marker := &markerTransport{base: http.DefaultTransport}
 	client := &http.Client{Transport: marker}
-	if _, err := Fetch(context.Background(), srv.URL, "tok",
+	if _, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub,
 		WithInsecureAllowHTTP(), WithHTTPClient(client)); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -285,7 +311,7 @@ func TestFetch_FunctionalOptions(t *testing.T) {
 	defer slow.Close()
 
 	start := time.Now()
-	_, err := Fetch(context.Background(), slow.URL, "tok",
+	_, err := Fetch(context.Background(), slow.URL, "tok", fixtureSub,
 		WithInsecureAllowHTTP(), WithTimeout(20*time.Millisecond))
 	if err == nil {
 		t.Fatal("expected timeout error, got nil")
@@ -298,7 +324,7 @@ func TestFetch_FunctionalOptions(t *testing.T) {
 // https-gate: an http endpoint without WithInsecureAllowHTTP is rejected before
 // any request is made.
 func TestFetch_RequiresHTTPS(t *testing.T) {
-	_, err := Fetch(context.Background(), "http://userinfo.example.com", "tok")
+	_, err := Fetch(context.Background(), "http://userinfo.example.com", "tok", fixtureSub)
 	var re *RequestError
 	if !errors.As(err, &re) {
 		t.Fatalf("error = %T (%v), want *RequestError", err, err)
@@ -310,40 +336,106 @@ func TestFetch_RequiresHTTPS(t *testing.T) {
 
 // An empty access token is rejected before any request is made.
 func TestFetch_RequiresAccessToken(t *testing.T) {
-	_, err := Fetch(context.Background(), "https://userinfo.example.com", "")
+	_, err := Fetch(context.Background(), "https://userinfo.example.com", "", fixtureSub)
 	if !errors.Is(err, ErrRequest) {
 		t.Fatalf("error = %v, want ErrRequest", err)
 	}
 }
 
-// A 2xx response missing the required sub claim is a RequestError, so a subject
-// substitution cannot slip through as an empty-but-valid response.
-func TestFetch_MissingSub(t *testing.T) {
+// CFG-016: an empty expectedSub is refused with ErrExpectedSubRequired before
+// any request; OIDC Core 1.0 §5.3.2 requires the sub comparison.
+func TestFetch_RequiresExpectedSub(t *testing.T) {
+	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"name":"No Sub"}`))
+		_, _ = w.Write(fixture(t, "standard-claims.json"))
 	}))
 	defer srv.Close()
 
-	_, err := Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP())
-	if !errors.Is(err, ErrRequest) {
-		t.Fatalf("error = %v, want ErrRequest", err)
+	_, err := Fetch(context.Background(), srv.URL, "tok", "", WithInsecureAllowHTTP())
+	if !errors.Is(err, ErrExpectedSubRequired) {
+		t.Fatalf("error = %v, want ErrExpectedSubRequired", err)
+	}
+	if errors.Is(err, ErrRequest) || errors.Is(err, ErrSubject) {
+		t.Errorf("error %v also matches a response-time sentinel", err)
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("server saw %d request(s), want 0", n)
 	}
 }
 
-// A signed (application/jwt) UserInfo response is out of scope and reported as a
-// descriptive RequestError rather than a JSON decode failure (§5.3.2).
-func TestFetch_SignedResponseRejected(t *testing.T) {
+// A 2xx response without a non-empty string sub is a SubjectError of kind
+// SubjectMissing, so a subject substitution cannot slip through as an
+// empty-but-valid response.
+func TestFetch_MissingSub(t *testing.T) {
+	for name, body := range map[string]string{
+		"absent": `{"name":"No Sub"}`,
+		"empty":  `{"sub":"","name":"No Sub"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+
+			_, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
+			var se *SubjectError
+			if !errors.As(err, &se) {
+				t.Fatalf("error = %T (%v), want *SubjectError", err, err)
+			}
+			want := SubjectError{Kind: SubjectMissing, Expected: fixtureSub}
+			if !reflect.DeepEqual(*se, want) {
+				t.Errorf("SubjectError = %+v, want %+v", *se, want)
+			}
+			assertSubjectSentinels(t, err, ErrSubjectMissing)
+		})
+	}
+}
+
+// UI-009: a signed (application/jwt) UserInfo response is a SubjectError of
+// kind SubjectUnverifiable carrying the JWT as received; neither Error() nor
+// any fmt verb prints it (§5.3.2: its sub cannot be compared until verified).
+func TestFetch_SignedResponseUnverifiable(t *testing.T) {
+	const jwtBody = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIyNDgyODk3NjEwMDEifQ.c2ln"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/jwt")
-		_, _ = w.Write([]byte("eyJhbGciOiJSUzI1NiJ9.e30.sig"))
+		w.Header().Set("Content-Type", "application/jwt; charset=utf-8")
+		_, _ = w.Write([]byte(jwtBody))
 	}))
 	defer srv.Close()
 
-	_, err := Fetch(context.Background(), srv.URL, "tok", WithInsecureAllowHTTP())
-	var re *RequestError
-	if !errors.As(err, &re) {
-		t.Fatalf("error = %T (%v), want *RequestError", err, err)
+	_, err := Fetch(context.Background(), srv.URL, "tok", fixtureSub, WithInsecureAllowHTTP())
+	var se *SubjectError
+	if !errors.As(err, &se) {
+		t.Fatalf("error = %T (%v), want *SubjectError", err, err)
+	}
+	want := SubjectError{Kind: SubjectUnverifiable, Expected: fixtureSub, UnverifiedJWT: jwtBody}
+	if !reflect.DeepEqual(*se, want) {
+		t.Errorf("SubjectError = %+v, want %+v", *se, want)
+	}
+	assertSubjectSentinels(t, err, ErrSubjectUnverifiable)
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+		if out := fmt.Sprintf(verb, err); strings.Contains(out, jwtBody) {
+			t.Errorf("fmt %s printed the JWT: %s", verb, out)
+		}
+	}
+}
+
+// The kind names are stable, so logs and callers can rely on them.
+func TestSubjectErrorKind_String(t *testing.T) {
+	got := map[SubjectErrorKind]string{}
+	for _, k := range []SubjectErrorKind{SubjectMissing, SubjectMismatch, SubjectUnverifiable, SubjectErrorKind(0)} {
+		got[k] = k.String()
+	}
+	want := map[SubjectErrorKind]string{
+		SubjectMissing:      "missing",
+		SubjectMismatch:     "mismatch",
+		SubjectUnverifiable: "unverifiable",
+		SubjectErrorKind(0): "unknown",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("kind names = %v, want %v", got, want)
 	}
 }
 

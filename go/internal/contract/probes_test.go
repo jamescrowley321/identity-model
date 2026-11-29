@@ -214,7 +214,7 @@ var entryPointProbes = map[string]probe{
 	"userinfo/entry_points/0": {
 		name: "userinfo.Fetch(ctx, userInfoEndpoint, accessToken, ...Option)",
 		check: func(*testing.T) []string {
-			return pinned[func(context.Context, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
+			return pinned[func(context.Context, string, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
 		},
 	},
 }
@@ -424,11 +424,11 @@ var inputProbes = map[string]probe{
 	// Required positional; the manifest gives empty no meaning, so only
 	// omission is checked.
 	"userinfo/inputs/address": {check: func(*testing.T) []string {
-		return pinned[func(context.Context, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
+		return pinned[func(context.Context, string, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
 	}},
 	"userinfo/inputs/token": {check: func(t *testing.T) []string {
 		rec := newRecorder(t)
-		_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "",
+		_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "", idSubject,
 			userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
 		return collect(map[string]string{"empty accessToken": shared[*userinfo.RequestError](rec, err)})
 	}},
@@ -479,11 +479,11 @@ func validateIDTokenRefusedIs(t *testing.T, sentinel error, opts ...idtoken.Opti
 	return refusedIs(rec, err, sentinel)
 }
 
-func fetchUserInfo(t *testing.T, opts ...userinfo.Option) string {
+func fetchUserInfo(t *testing.T, expectedSub string) string {
 	rec := newRecorder(t)
 	rec.body = []byte(`{"sub":"` + idSubject + `"}`)
-	opts = append(opts, userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
-	_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "access-token", opts...)
+	_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "access-token", expectedSub,
+		userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
 	return untyped(rec, err)
 }
 
@@ -618,8 +618,9 @@ var contractCases = map[string]contractCase{
 		},
 	}},
 	"userinfo/inputs/expected_sub": {vectors: map[string]vectorFunc{
-		ModeOmitted: func(t *testing.T) string { return fetchUserInfo(t) },
-		ModeEmpty:   func(t *testing.T) string { return fetchUserInfo(t, userinfo.WithSubjectValidation("")) },
+		// Flipped with the manifest in the test(spec) commit.
+		ModeOmitted: func(t *testing.T) string { return fetchUserInfo(t, "") },
+		ModeEmpty:   func(t *testing.T) string { return fetchUserInfo(t, "") },
 	}},
 }
 

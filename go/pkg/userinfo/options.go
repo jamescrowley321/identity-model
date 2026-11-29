@@ -11,11 +11,9 @@ const defaultRequestTimeout = 30 * time.Second
 
 // config holds the resolved settings for a UserInfo request.
 type config struct {
-	expectedSub string
-	validateSub bool
-	httpClient  *http.Client
-	timeout     time.Duration
-	allowHTTP   bool
+	httpClient *http.Client
+	timeout    time.Duration
+	allowHTTP  bool
 }
 
 // Option customises a UserInfo request via the functional-options pattern. The
@@ -35,17 +33,6 @@ func newConfig(opts ...Option) *config {
 		cfg.httpClient = http.DefaultClient
 	}
 	return cfg
-}
-
-// WithSubjectValidation requires that the UserInfo "sub" claim equals
-// expectedSub — the "sub" of the ID token the access token was issued
-// alongside. A mismatch is reported as a [SubjectMismatchError]
-// (OIDC Core 1.0 §5.3.2). When unset, no subject check is performed.
-func WithSubjectValidation(expectedSub string) Option {
-	return func(c *config) {
-		c.expectedSub = expectedSub
-		c.validateSub = true
-	}
 }
 
 // WithHTTPClient uses client for the UserInfo request instead of
