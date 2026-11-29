@@ -2,6 +2,7 @@ package idtoken
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jamescrowley321/identity-model/go/pkg/jwt"
@@ -79,14 +80,22 @@ func (c *config) trustsAudience(aud string) bool {
 	return slices.Contains(c.trustedAudiences, aud)
 }
 
+// validateBase rejects a [ValidateIDToken] call that names no OP issuer
+// (§3.1.3.7 step 2), before the token is parsed or any key is used. A blank
+// issuer is no issuer, as in the reference implementation.
+func (c *config) validateBase() error {
+	if strings.TrimSpace(c.issuer) == "" {
+		return ErrIssuerRequired
+	}
+	return nil
+}
+
 // jwtOptions maps the base config onto the options for [jwt.Validate]. The nonce
 // is intentionally NOT forwarded: the ID-Token profile owns the nonce check so a
 // mismatch surfaces as a ProfileError (nonce_mismatch), matching the reference.
 func (c *config) jwtOptions() []jwt.Option {
-	var opts []jwt.Option
-	if c.issuer != "" {
-		opts = append(opts, jwt.WithExpectedIssuer(c.issuer))
-	}
+	// validateBase has already refused a blank issuer, so iss is always checked.
+	opts := []jwt.Option{jwt.WithExpectedIssuer(c.issuer)}
 	// The RP's client_id MUST be an aud member of an ID Token, so it doubles as
 	// the expected audience for the base validation (§3.1.3.7 step 3).
 	if c.clientID != "" {
@@ -104,8 +113,10 @@ func (c *config) jwtOptions() []jwt.Option {
 	return opts
 }
 
-// WithIssuer sets the expected issuer for the base JWT validation (§3.1.3.7
-// step 2). Used only by [ValidateIDToken].
+// WithIssuer sets the OP issuer that the token's iss claim must exactly match
+// (§3.1.3.7 step 2). Required by [ValidateIDToken]: omitted, empty or blank, the
+// call returns [ErrIssuerRequired] before the token is parsed. [ValidateClaims]
+// ignores it (it assumes iss was already verified).
 func WithIssuer(issuer string) Option {
 	return func(c *config) { c.issuer = issuer }
 }

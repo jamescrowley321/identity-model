@@ -69,6 +69,15 @@ var ErrIDTokenProfile = errors.New("idtoken: id-token profile validation failed"
 // matches [ErrIDTokenProfile], and it is returned before any claim is read.
 var ErrAZPRequiresClientID = errors.New("idtoken: azp validation requires a client_id")
 
+// ErrIssuerRequired is returned by [ValidateIDToken] when no OP issuer is
+// configured: [WithIssuer] is omitted, empty or blank. OIDC Core §3.1.3.7 step
+// 2 requires the iss claim to exactly match the OP's Issuer Identifier, so the
+// check cannot run without one and no option turns it off. It is a caller
+// configuration error, not an ID-Token profile violation: it never matches
+// [ErrIDTokenProfile], and it is returned before the token is parsed and before
+// any key, discovery or JWKS request.
+var ErrIssuerRequired = errors.New("idtoken: ID token validation requires the OP issuer (WithIssuer)")
+
 // ProfileError reports that an ID-Token profile rule (OIDC Core §3.1.3.7 /
 // §3.3.2.11) was violated. Reason is one of the stable Reason* labels above;
 // Message is a human-readable explanation.
