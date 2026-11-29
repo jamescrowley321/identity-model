@@ -123,6 +123,7 @@ Normative keywords (MUST / SHOULD / MAY) follow [RFC 2119](https://www.rfc-edito
 - Client Credentials MUST send `grant_type=client_credentials` and support `client_secret_basic` (default) and `client_secret_post` auth ([RFC 6749 §4.4](https://www.rfc-editor.org/rfc/rfc6749#section-4.4), [§2.3](https://www.rfc-editor.org/rfc/rfc6749#section-2.3)).
 - PKCE verifiers MUST be 43–128 unreserved characters; the S256 challenge MUST equal `BASE64URL(SHA256(verifier))` ([RFC 7636 §4.1–4.2](https://www.rfc-editor.org/rfc/rfc7636#section-4.1)). Implementations MUST pass the RFC 7636 Appendix B test vectors.
 - Token endpoint errors MUST be parsed into a typed error with `error`, `error_description`, `error_uri` ([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2)).
+- An empty `code` or `client_id` MUST be a typed configuration error before any request, never sent as an empty parameter (`CFG-002`, `CFG-005`): a parameter sent without a value counts as omitted ([RFC 6749 §3.2](https://www.rfc-editor.org/rfc/rfc6749#section-3.2)), `code` is REQUIRED ([§4.1.3](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3)) and so is the client identifier ([§2.3.1](https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1)). Python raises `InvalidArgumentError` (`InvalidArgumentKind.MISSING`) for both, for `client_id` on every client-authenticating request; Go returns `token.ErrCodeRequired` / `token.ErrClientIDRequired` (and `ErrClientIDRequired` in the introspection and revocation packages); Rust returns `IdentityError::Configuration` from `exchange_code` and from the client builders.
 - A PKCE round-trip against a live provider MUST succeed: a code obtained for the S256 challenge of a generated verifier is exchanged with that verifier ([RFC 7636 §4.6](https://www.rfc-editor.org/rfc/rfc7636#section-4.6)). This needs a real authorization server that checks the verifier against the stored challenge, so it has no vector (formerly `ACG-006`); it is covered by the integration tests Go `TestIntegration_AuthorizationCode_PKCE_EndToEnd` (`go/pkg/token/token_integration_test.go`), Rust `integration_authorization_code_pkce_end_to_end` (`rust/tests/token_client.rs`), and Python `TestLiveAuthCodePKCE::test_auth_code_pkce_public_client` / `test_auth_code_pkce_confidential_client` (`py/src/tests/integration/test_auth_code_pkce.py`).
 
 ### UserInfo
@@ -145,6 +146,9 @@ Normative keywords (MUST / SHOULD / MAY) follow [RFC 2119](https://www.rfc-edito
   ([RFC 7662 §2.1](https://www.rfc-editor.org/rfc/rfc7662#section-2.1)). The
   server MAY use the hint to optimize lookup but MUST NOT fail if it is
   incorrect, so the request MUST still be sent (and accepted) with a wrong hint.
+  An empty `token` MUST be a typed configuration error before any request,
+  never sent as `token=` (`CFG-011`): Python `InvalidArgumentError`, Go
+  `introspection.ErrTokenRequired`, Rust `IdentityError::Configuration`.
 - The introspection endpoint is protected; implementations MUST authenticate the
   introspecting client and MUST support both `client_secret_basic`
   (HTTP Basic with URL-encoded `client_id:client_secret`) and
@@ -221,7 +225,9 @@ Content-Type: application/json
   MAY include an optional `token_type_hint` (`access_token` or `refresh_token`)
   ([RFC 7009 §2.1](https://www.rfc-editor.org/rfc/rfc7009#section-2.1)). The
   server MAY use the hint to optimize lookup but MUST accept the request even if
-  the hint is incorrect.
+  the hint is incorrect. An empty `token` MUST be a typed configuration error
+  before any request (`CFG-012`): Python `InvalidArgumentError`, Go
+  `revocation.ErrTokenRequired`, Rust `IdentityError::Configuration`.
 - The revocation endpoint is protected; implementations MUST authenticate the
   revoking client and MUST support both `client_secret_basic`
   (HTTP Basic with URL-encoded `client_id:client_secret`) and

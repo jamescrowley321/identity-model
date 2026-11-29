@@ -81,11 +81,8 @@
       ],
       "go": {
         "name": "clientID",
-        "status": "diverges",
-        "note": "'' is sent: Basic with an empty user name, or client_id= in the body.",
-        "issues": [
-          1164
-        ]
+        "status": "matches",
+        "note": "'' is ErrClientIDRequired before any request (token, introspection and revocation packages)."
       },
       "rust": {
         "name": "TokenClientBuilder::client_id",

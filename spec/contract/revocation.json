@@ -60,11 +60,8 @@
       ],
       "go": {
         "name": "token",
-        "status": "diverges",
-        "note": "'' is refused before any request, but with *RequestError, the type also used for transport and response failures; no typed configuration error.",
-        "issues": [
-          1240
-        ]
+        "status": "matches",
+        "note": "'' is ErrTokenRequired before any request."
       },
       "rust": {
         "name": "token",
