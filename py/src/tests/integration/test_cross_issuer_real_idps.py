@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotenv import dotenv_values
 import httpx
 import jwt
 import pytest
@@ -68,15 +69,16 @@ PROVIDERS = (
 
 
 def _read_env(env_file: str) -> dict[str, str]:
-    """Parse a committed ``.env.<provider>`` fixture file into a dict."""
-    values: dict[str, str] = {}
-    for raw in (_REPO_ROOT / env_file).read_text().splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, val = line.partition("=")
-        values[key.strip()] = val.strip()
-    return values
+    """Parse a committed ``.env.<provider>`` fixture file into a dict.
+
+    ``${IM_*_PORT:-default}`` references resolve from the environment, so the
+    fixture's host port follows the Makefile's per-worktree offset.
+    """
+    return {
+        key: value
+        for key, value in dotenv_values(_REPO_ROOT / env_file).items()
+        if value is not None
+    }
 
 
 def _mint_real_token(cfg: ProviderConfig) -> str:

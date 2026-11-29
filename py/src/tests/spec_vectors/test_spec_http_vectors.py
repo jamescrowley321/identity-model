@@ -15,6 +15,7 @@ import base64
 from collections.abc import Callable
 import inspect
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NamedTuple
@@ -74,7 +75,9 @@ from py_identity_model.sync.validation_cache import ValidationCache
 from ..dpop_proof_helpers import assert_dpop_proof, dpop_fixture_key, proof_jti
 
 
-VECTOR_OP = "http://localhost:9010"
+#: The node-oidc fixture; IM_NODE_OIDC_PORT is its host port (exported by the
+#: Makefile, default 9010).
+VECTOR_OP = f"http://localhost:{os.environ.get('IM_NODE_OIDC_PORT', '9010')}"
 #: Placeholder host in fixtures and expected results; the fixture serves it
 #: rewritten to the vector's base URL.
 _FIXTURE_HOST = "https://server.example.com"
