@@ -178,11 +178,18 @@
       "go": {
         "name": "method, uri",
         "status": "diverges",
-        "note": "'' is not checked."
+        "note": "'' is not checked.",
+        "issues": [
+          1234
+        ]
       },
       "rust": {
         "name": "method, uri",
-        "status": "matches"
+        "status": "diverges",
+        "note": "'' method is signed as htm=''; only an empty uri is refused.",
+        "issues": [
+          1234
+        ]
       }
     },
     {

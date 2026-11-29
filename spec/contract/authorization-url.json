@@ -46,9 +46,9 @@
     "package": "rust/src/token",
     "entry_points": [
       {
-        "name": "authorization_url(&ProviderMetadata, client_id, redirect_uri, scope, state, &PkceChallenge)",
+        "name": "authorization_url(&ProviderMetadata, client_id, redirect_uri, scope, state, nonce, &PkceChallenge)",
         "status": "diverges",
-        "note": "Fixed parameter set: no nonce, no extras, response_type always code.",
+        "note": "Fixed parameter set: no extras, response_type always code.",
         "issues": [
           1004
         ]

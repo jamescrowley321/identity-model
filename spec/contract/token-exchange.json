@@ -175,7 +175,12 @@
       },
       "go": {
         "name": "clientID",
-        "status": "matches"
+        "status": "diverges",
+        "note": "'' is sent: Basic with an empty user name, or client_id= in the body.",
+        "issues": [
+          1229,
+          1164
+        ]
       },
       "rust": {
         "name": "TokenClientBuilder::client_id",

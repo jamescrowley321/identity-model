@@ -130,12 +130,19 @@ The manifest is data. These consumers read it:
   required at its entry point (a call without it does not compile, or fails with a typed
   configuration error), and each error kind maps to a typed error. An item marked `matches`
   that the code contradicts fails the test, and so does an item marked `diverges` or `missing`
-  that the code now satisfies, so the manifest cannot go stale in either direction.
+  that the code now satisfies, so the manifest cannot go stale in either direction. A
+  signature-level gap a compiled language cannot observe at run time (a missing entry point or
+  parameter) is held as a static known gap with a reason; it fails as soon as the manifest says
+  `matches`, and the story that closes it replaces it with a real probe. The drift tests are
+  `py/src/tests/unit/test_contract_drift.py`, `go/internal/contract/drift_test.go` and
+  `rust/tests/it/local/contract.rs` (`contract_drift`); they check entry points and inputs, and
+  error kinds are not checked yet.
 - **Contract vectors.** A new vector category in [`../vectors`](../vectors) for configuration
   errors, one case per `must` input: call the entry point with the input left out or empty and
   expect a typed configuration error with no request sent. Every language runs these against
   its public entry point; a language whose column says `diverges` or `missing` carries the case
-  as an expected failure linked to the item's issue.
+  as an expected failure linked to the item's issue. The category is
+  [`../vectors/configuration-errors.json`](../vectors/configuration-errors.json) (CFG-001..016).
 - **Capability matrix.** [`../capabilities.md`](../capabilities.md) is to be generated from the
   manifest and the runners' expected-failure lists, so the per-language gap list comes from the
   same data the tests enforce.

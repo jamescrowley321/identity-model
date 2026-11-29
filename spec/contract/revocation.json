@@ -60,7 +60,10 @@
       ],
       "python_status": {
         "status": "diverges",
-        "note": "'' is sent as token=."
+        "note": "'' is sent as token=.",
+        "issues": [
+          1229
+        ]
       },
       "go": {
         "name": "token",

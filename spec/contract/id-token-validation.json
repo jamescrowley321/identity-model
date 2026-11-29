@@ -167,12 +167,7 @@
       },
       "rust": {
         "name": "IdTokenValidationOptionsBuilder::client_id",
-        "status": "diverges",
-        "note": "Optional; client_id in aud is enforced only via the base audience, so a trusted foreign aud passes.",
-        "issues": [
-          1166,
-          1210
-        ]
+        "status": "matches"
       }
     },
     {
@@ -211,12 +206,7 @@
       },
       "rust": {
         "name": "client_id(\"\")",
-        "status": "diverges",
-        "note": "'' is configured: aud '' is trusted.",
-        "issues": [
-          961,
-          992
-        ]
+        "status": "matches"
       }
     },
     {

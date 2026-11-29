@@ -94,7 +94,10 @@
       ],
       "python_status": {
         "status": "diverges",
-        "note": "An empty token is sent instead of refused."
+        "note": "An empty token is sent instead of refused.",
+        "issues": [
+          1230
+        ]
       },
       "go": {
         "name": "accessToken",
@@ -123,7 +126,10 @@
       ],
       "python_status": {
         "status": "diverges",
-        "note": "'' is accepted; the request is sent and every response then fails with SUB_MISMATCH."
+        "note": "'' is accepted; the request is sent and every response then fails with SUB_MISMATCH.",
+        "issues": [
+          1230
+        ]
       },
       "go": {
         "name": "WithSubjectValidation",

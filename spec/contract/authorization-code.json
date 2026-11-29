@@ -83,7 +83,10 @@
       ],
       "python_status": {
         "status": "diverges",
-        "note": "'' is sent as code=."
+        "note": "'' is sent as code=.",
+        "issues": [
+          1229
+        ]
       },
       "go": {
         "name": "code",
@@ -96,7 +99,10 @@
       "rust": {
         "name": "code",
         "status": "diverges",
-        "note": "'' is sent as code=."
+        "note": "'' is sent as code=.",
+        "issues": [
+          1229
+        ]
       }
     },
     {
