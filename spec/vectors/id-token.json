@@ -1522,30 +1522,12 @@
       "title": "An ID Token without an audience is rejected",
       "given": "A decoded ID Token whose aud is absent, null, an empty string, an empty array, or an array of empty strings",
       "when": "The ID-Token profile rules are applied",
-      "then": "aud is REQUIRED (\u00a72), so a token that names no audience is rejected whether or not a client_id is configured. The check runs after sub and before the untrusted-audience rule",
+      "then": "aud is REQUIRED (\u00a72), so a token that names no audience is rejected. The check runs after sub and before the untrusted-audience rule; with no client_id configured the call is a configuration error before any claim is read (IDT-020)",
       "references": [
         "OIDC Core 1.0 \u00a72",
         "OIDC Core 1.0 \u00a73.1.3.7"
       ],
       "vectors": [
-        {
-          "name": "aud absent, no client_id",
-          "input": {
-            "claims": {
-              "iss": "https://op.example.com",
-              "sub": "248289761001",
-              "iat": 1699999900,
-              "exp": 1700003600
-            },
-            "header_alg": "RS256",
-            "now": 1700000000
-          },
-          "expect": {
-            "outcome": "reject",
-            "error": "id_token_profile",
-            "reason": "missing_aud"
-          }
-        },
         {
           "name": "aud absent, client_id set",
           "input": {
