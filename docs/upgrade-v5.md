@@ -1972,8 +1972,11 @@ token signed with another algorithm and the same key raises
 algorithm as `key_alg`, and the token's `jwt_alg`. In 4.x the key verified a
 token under any algorithm in `algorithms`.
 
-- Only a token that validates binds a key, so a token that fails cannot.
-- A key is identified by its material, not its `kid`.
+- Only a token that passes every check binds a key (signature, claims, your
+  `claims_validator`, the sender constraint, the ID Token or Logout Token
+  profile), so a token any check refuses cannot.
+- A key is identified by its material (`kty`, `crv`, `n`, `e`, `x`, `y`,
+  `k`), not its `kid` or certificate metadata.
 - The binding lives on the cached JWK Set (`ValidationCache`). It resets when
   the set is refetched (key rotation, TTL expiry, a refresh after a
   signature failure) or when you call `clear_jwks_cache()`.
@@ -2323,7 +2326,8 @@ with `Bound` set (`errors.Is(err, jwks.ErrKeyAlgorithmMismatch)`) for a token
 with another algorithm; the binding is shared by every `JSONWebKeySet` handle
 on one cached set and resets on `ForceRefresh`, TTL expiry or `ClearCache`.
 `JSONWebKeySet.BindAlgorithm` applies the rule when you verify by other
-means. In Rust, `validate_token_with_jwks` and `validate_id_token` return
+means, and `jwt.WithDeferredAlgorithmBinding` leaves the binding for you to
+commit after checks of your own (as `idtoken` does after its profile checks). In Rust, `validate_token_with_jwks` and `validate_id_token` return
 `IdentityError::KeyAlgorithmMismatch { bound: true, .. }`; the binding lives
 on the `JwksClient` cache entry and resets on `force_refresh` or TTL expiry.
 `IdentityError::KeyAlgorithmMismatch` gains the `bound` field, so a pattern
