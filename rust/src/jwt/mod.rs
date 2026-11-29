@@ -164,8 +164,11 @@ pub fn validate_token(
 /// even after a refresh, or the token has no `kid` and the set holds no signing
 /// key; [`IdentityError::AmbiguousKey`] when the token has no `kid`
 /// and more than one key could verify it; [`IdentityError::KeyAlgorithmMismatch`]
-/// when the resolved key declares an `alg` other than the token's (JWKS-010);
-/// otherwise the errors of
+/// when the resolved key declares an `alg` other than the token's (JWKS-010),
+/// or, with `bound` set, when it declares none and an earlier token it
+/// validated used another `alg` (RFC 8725 §3.1, JWKS-012: a key with no `alg`
+/// is bound to the first algorithm it validates, for the life of the cached
+/// set, so [`JwksClient::force_refresh`] resets it); otherwise the errors of
 /// [`validate_token`] and [`JwksClient::resolve_signing_key`].
 pub async fn validate_token_with_jwks(
     token: &str,
@@ -187,7 +190,11 @@ pub async fn validate_token_with_jwks(
     let key = jwks
         .resolve_signing_key(jwks_uri, &header.kid, &header.alg)
         .await?;
-    validate_token(token, &key, options)
+    let claims = validate_token(token, &key, options)?;
+    // RFC 8725 §3.1: a key with no alg is bound to the algorithm of the first
+    // token it validates; only a validated token binds.
+    jwks.bind_algorithm(jwks_uri, &key, &header.alg).await?;
+    Ok(claims)
 }
 
 /// Decodes the protected header of a compact JWS without verifying it, so the
@@ -689,6 +696,122 @@ mod tests {
                 "expected KeyAlgorithmMismatch, got {err:?}"
             );
         }
+    }
+
+    /// Mints a `kid=test-key-1` token signed with `alg` by the fixture key.
+    fn mint_with(alg: Algorithm, claims: Value) -> String {
+        let mut header = Header::new(alg);
+        header.kid = Some(TEST_KID.to_string());
+        jsonwebtoken::encode(&header, &claims, &signing_key()).expect("sign token")
+    }
+
+    /// The fixture JWK with no `alg` (RFC 7517 §4.4 makes it optional).
+    fn alg_less_jwk() -> Value {
+        let mut jwk = fixture_jwk();
+        jwk.as_object_mut().expect("jwk object").remove("alg");
+        jwk
+    }
+
+    fn rs256_and_ps256() -> ValidationOptions {
+        ValidationOptions::builder()
+            .issuer(TEST_ISSUER)
+            .allowed_algorithms(["RS256", "PS256"])
+            .build()
+    }
+
+    // RFC 8725 §3.1 (#1159): a key with no alg is bound to the algorithm of
+    // the first token it validates; a token with another alg is refused.
+    #[tokio::test]
+    async fn alg_less_key_is_bound_to_first_algorithm() {
+        let (_server, uri) = serve_jwks(vec![alg_less_jwk()]).await;
+        let client = JwksClient::builder().allow_http(true).build();
+        let opts = rs256_and_ps256();
+
+        for _ in 0..2 {
+            validate_token_with_jwks(
+                &mint_with(Algorithm::RS256, kidless_claims()),
+                &client,
+                &uri,
+                &opts,
+            )
+            .await
+            .expect("RS256 verifies");
+        }
+        let err = validate_token_with_jwks(
+            &mint_with(Algorithm::PS256, kidless_claims()),
+            &client,
+            &uri,
+            &opts,
+        )
+        .await
+        .expect_err("key bound to RS256");
+
+        assert_eq!(
+            err.to_string(),
+            IdentityError::KeyAlgorithmMismatch {
+                kid: TEST_KID.into(),
+                key_alg: "RS256".into(),
+                alg: "PS256".into(),
+                bound: true,
+            }
+            .to_string()
+        );
+        assert!(
+            matches!(
+                &err,
+                IdentityError::KeyAlgorithmMismatch { bound: true, .. }
+            ),
+            "expected a bound KeyAlgorithmMismatch, got {err:?}"
+        );
+    }
+
+    // The binding belongs to the cached set: a forced refresh starts unbound.
+    #[tokio::test]
+    async fn force_refresh_resets_algorithm_binding() {
+        let (_server, uri) = serve_jwks(vec![alg_less_jwk()]).await;
+        let client = JwksClient::builder().allow_http(true).build();
+        let opts = rs256_and_ps256();
+
+        validate_token_with_jwks(
+            &mint_with(Algorithm::RS256, kidless_claims()),
+            &client,
+            &uri,
+            &opts,
+        )
+        .await
+        .expect("RS256 verifies");
+        client.force_refresh(&uri).await.expect("refresh");
+
+        validate_token_with_jwks(
+            &mint_with(Algorithm::PS256, kidless_claims()),
+            &client,
+            &uri,
+            &opts,
+        )
+        .await
+        .expect("PS256 verifies after refresh");
+    }
+
+    // A token that fails validation binds nothing.
+    #[tokio::test]
+    async fn rejected_token_does_not_bind_algorithm() {
+        let (_server, uri) = serve_jwks(vec![alg_less_jwk()]).await;
+        let client = JwksClient::builder().allow_http(true).build();
+        let opts = rs256_and_ps256();
+        let mut expired = kidless_claims();
+        expired["exp"] = json!(now() - 3600);
+
+        validate_token_with_jwks(&mint_with(Algorithm::PS256, expired), &client, &uri, &opts)
+            .await
+            .expect_err("expired");
+        validate_token_with_jwks(
+            &mint_with(Algorithm::RS256, kidless_claims()),
+            &client,
+            &uri,
+            &opts,
+        )
+        .await
+        .expect("RS256 verifies after a rejected PS256 token");
     }
 
     /// The fixture JWK with `kid`, from the shared validation JWKS.

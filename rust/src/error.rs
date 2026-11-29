@@ -110,18 +110,26 @@ pub enum IdentityError {
         count: usize,
     },
 
-    /// The key resolved for a token declares an `alg` (RFC 7517 §4.4) other
-    /// than the token header `alg`, so it is not used (JWKS-010). Applies
-    /// whether the key was found by `kid` or selected without one; distinct
+    /// The key resolved for a token is for an `alg` other than the token
+    /// header `alg`, so it is not used. Either the key declares `key_alg`
+    /// (RFC 7517 §4.4, JWKS-010), whether it was found by `kid` or selected
+    /// without one, or, with `bound` set, the key declares no `alg` and an
+    /// earlier token bound it to `key_alg` (RFC 8725 §3.1, JWKS-012). Distinct
     /// from [`IdentityError::KeyNotFound`] and [`IdentityError::AmbiguousKey`].
-    #[error("key algorithm mismatch: key {kid:?} declares alg {key_alg:?}, token alg is {alg:?}")]
+    #[error(
+        "key algorithm mismatch: key {kid:?} {how} alg {key_alg:?}, token alg is {alg:?}",
+        how = if *.bound { "is bound to" } else { "declares" }
+    )]
     KeyAlgorithmMismatch {
         /// The resolved key's `kid` (empty when it has none).
         kid: String,
-        /// The `alg` the key declares.
+        /// The `alg` the key declares, or is bound to when `bound` is set.
         key_alg: String,
         /// The token header `alg`.
         alg: String,
+        /// Whether the key declares no `alg` and an earlier token bound it
+        /// to `key_alg`.
+        bound: bool,
     },
 
     /// The key resolved to verify a token is below the strength floor: an RSA
@@ -199,9 +207,20 @@ mod tests {
                 kid: "k1".into(),
                 key_alg: "RS384".into(),
                 alg: "RS256".into(),
+                bound: false,
             }
             .to_string(),
             r#"key algorithm mismatch: key "k1" declares alg "RS384", token alg is "RS256""#
+        );
+        assert_eq!(
+            IdentityError::KeyAlgorithmMismatch {
+                kid: "k1".into(),
+                key_alg: "RS256".into(),
+                alg: "PS256".into(),
+                bound: true,
+            }
+            .to_string(),
+            r#"key algorithm mismatch: key "k1" is bound to alg "RS256", token alg is "PS256""#
         );
         assert_eq!(
             IdentityError::Configuration("missing token_endpoint".into()).to_string(),
