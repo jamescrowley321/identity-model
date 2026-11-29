@@ -101,8 +101,9 @@
       },
       "go": {
         "name": "accessToken",
-        "status": "matches",
-        "note": "Empty returns *RequestError before any request."
+        "status": "diverges",
+        "note": "Empty is refused before any request, but with *RequestError, the type also used for transport and malformed-response failures (Op is a free-form string); no typed configuration error.",
+        "issues": [1240]
       },
       "rust": {
         "name": "access_token",

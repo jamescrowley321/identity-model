@@ -68,8 +68,9 @@
       ],
       "go": {
         "name": "issuerURL",
-        "status": "matches",
-        "note": "Empty or whitespace returns *ParseError before any request."
+        "status": "diverges",
+        "note": "Empty or whitespace is refused before any request, but with *ParseError, the type also used for a non-JSON or oversized response; no typed configuration error.",
+        "issues": [1233]
       },
       "rust": {
         "name": "issuer_url",

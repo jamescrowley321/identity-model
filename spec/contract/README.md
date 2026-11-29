@@ -119,7 +119,10 @@ structs matched with `errors.Is`/`errors.As`, Rust `IdentityError` variants. An 
 `matches` when a caller can identify that failure from a typed value without reading message
 text: an exception class or enum member, an error struct or variant, or a struct field compared
 against an exported constant (Go `ClaimValidationError.Claim`, `ProfileError.Reason`). A Rust
-`IdentityError` variant that carries only a message string does not match.
+`IdentityError` variant that carries only a message string does not match, and neither does a
+catch-all type the same entry point also returns for response or transport failures (Go
+`*discovery.ParseError`, `*userinfo.RequestError`): a caller can tell those failures apart only by
+message text.
 
 ## How the manifest is consumed
 
@@ -132,9 +135,11 @@ The manifest is data. These consumers read it:
   that the code contradicts fails the test, and so does an item marked `diverges` or `missing`
   that the code now satisfies, so the manifest cannot go stale in either direction. A
   refusal counts only when it is typed (Python `ConfigurationException` or the entry point's
-  typed exception, Go an exported error struct or sentinel checked with `errors.As`/`errors.Is`,
-  Rust a dedicated variant); a refusal with a message-only or untyped error keeps the item a
-  known gap, so it can never read `matches`. A
+  typed exception, Go an exported error struct or sentinel checked with `errors.As`/`errors.Is`
+  that is specific to the refusal or carries a kind field compared against an exported
+  constant, Rust a dedicated variant); a refusal with a message-only or untyped error, or with a
+  catch-all type shared with response or transport failures, keeps the item a known gap, so it
+  can never read `matches`. A
   signature-level gap a compiled language cannot observe at run time (a missing entry point or
   parameter) is held as a static known gap with a reason; it fails as soon as the manifest says
   `matches`, and the story that closes it replaces it with a real probe. The drift tests are

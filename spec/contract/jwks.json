@@ -96,8 +96,9 @@
       ],
       "go": {
         "name": "jwksURI",
-        "status": "matches",
-        "note": "Empty returns *ParseError before any request."
+        "status": "diverges",
+        "note": "Empty is refused before any request, but with *ParseError, the type also used for malformed or oversized responses; no typed configuration error.",
+        "issues": [1240]
       },
       "rust": {
         "name": "uri",
