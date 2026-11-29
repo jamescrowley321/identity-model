@@ -1579,7 +1579,13 @@ class UserInfoRequest(BaseRequest):
             :attr:`UserInfoErrorKind.SUB_MISMATCH`.  A signed or encrypted
             (``application/jwt``) response cannot be checked here and fails
             with :attr:`UserInfoErrorKind.UNVERIFIABLE_SUB`, keeping the JWT
-            on ``unverified_jwt`` for you to verify and compare yourself.
+            on ``unverified_jwt``.  To use it, verify it with
+            ``validate_token`` (``py_identity_model`` or
+            ``py_identity_model.aio``) against the issuer's JWKS, with
+            ``audience`` set to your client_id and the OP issuer as the
+            expected ``iss`` (``perform_disco=True`` with the discovery URL
+            does both), then compare the validated ``sub`` with the ID
+            token's before using any claim.
         dpop_key: When set, the UserInfo request is DPoP-bound (RFC 9449): the
             access token is presented with ``Authorization: DPoP <token>`` and
             a resource-request DPoP proof (carrying the ``ath`` access-token
@@ -1610,7 +1616,12 @@ class UserInfoErrorKind(Enum):
     UNVERIFIABLE_SUB = "unverifiable_sub"
     """The response is a signed or encrypted JWT (``application/jwt``), whose
     ``sub`` this client cannot verify against ``expected_sub``. The JWT is on
-    the response's ``unverified_jwt``."""
+    the response's ``unverified_jwt``: verify a signed one with
+    ``validate_token`` against the issuer's JWKS (``audience`` = your
+    client_id, ``iss`` = the OP issuer; ``perform_disco=True`` with the
+    discovery URL), then compare its ``sub`` with the ID token's before using
+    any claim (OIDC Core 1.0 §5.3.2). An encrypted one must be decrypted
+    first."""
 
 
 @dataclass(frozen=True, kw_only=True, repr=False, eq=False)
