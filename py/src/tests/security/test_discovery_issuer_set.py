@@ -145,20 +145,22 @@ async def _retry_without_the_flag(
 ) -> dict:
     request = DiscoveryDocumentRequest(issuer=DISCOVERY_ISSUER)
     if api == SYNC:
-        return sync_tv._retry_with_refreshed_jwks(
+        claims, _pending = sync_tv._retry_with_refreshed_jwks(
             token,
             config,
             get_discovery_document(request),
             get_default_http_client(),
             ValidationCache(),
         )
-    return await aio_tv._retry_with_refreshed_jwks(
+        return claims
+    claims, _pending = await aio_tv._retry_with_refreshed_jwks(
         token,
         config,
         await aio_get_discovery_document(request),
         get_default_async_http_client(),
         AsyncValidationCache(),
     )
+    return claims
 
 
 @BOTH_APIS

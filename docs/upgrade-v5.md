@@ -1961,6 +1961,34 @@ A key that declares `alg` is used only with that algorithm (RFC 7517 §4.4,
 RFC 8725 §3.1). In 4.x an explicit `algorithms` list overrode it; now a token
 signed with another listed algorithm raises `KeyAlgorithmMismatchException`.
 
+### A key with no `alg` is used with one algorithm ([#1159](https://github.com/jamescrowley321/identity-model/issues/1159))
+
+RFC 8725 §3.1: "each key MUST be used with exactly one algorithm". In
+discovery mode (`validate_token`, `validate_id_token`,
+`validate_logout_token`, sync and async), a JWK Set key that declares no
+`alg` is now bound to the algorithm of the first token it validates. A later
+token signed with another algorithm and the same key raises
+`KeyAlgorithmMismatchException`; its `details` carry the `kid`, the bound
+algorithm as `key_alg`, and the token's `jwt_alg`. In 4.x the key verified a
+token under any algorithm in `algorithms`.
+
+- Only a token that passes every check binds a key (signature, claims, your
+  `claims_validator`, the sender constraint, the ID Token or Logout Token
+  profile), so a token any check refuses cannot.
+- A key is identified by its material (`kty`, `crv`, `n`, `e`, `x`, `y`,
+  `k`), not its `kid` or certificate metadata.
+- The binding lives on the cached JWK Set (`ValidationCache`). It resets when
+  the set is refetched (key rotation, TTL expiry, a refresh after a
+  signature failure) or when you call `clear_jwks_cache()`.
+- A key that declares `alg` is unchanged: it is used only with that `alg`.
+- Manual mode (`perform_disco=False`) holds no key set and binds nothing.
+  Declare `alg` on the key, or pass one algorithm, to pin it.
+
+A provider that signs with one alg-less key under two algorithms (RS256 and
+PS256, say) now has its second algorithm refused until the set is refetched.
+If you see `KeyAlgorithmMismatchException` with an alg-less key, ask the
+provider to publish `alg` on each key, or to use one key per algorithm.
+
 ### Short HMAC keys are rejected ([#1132](https://github.com/jamescrowley321/identity-model/pull/1132))
 
 RFC 7518 §3.2 requires an HMAC key at least as long as the hash output. When
@@ -2289,3 +2317,19 @@ Their default algorithm allowlists now include `EdDSA`, and Ed25519 (`OKP`)
 keys verify: in Go with `jwt.Validate` and `idtoken`, in Rust with
 `validate_token` and `validate_token_with_jwks`. A caller that passes its own
 allowlist is unaffected.
+
+A key with no `alg` is bound to the algorithm of the first token it
+validates, as in Python
+([#1159](https://github.com/jamescrowley321/identity-model/issues/1159)). In
+Go, `jwt.Validate` and `idtoken` return `*jwks.KeyAlgorithmMismatchError`
+with `Bound` set (`errors.Is(err, jwks.ErrKeyAlgorithmMismatch)`) for a token
+with another algorithm; the binding is shared by every `JSONWebKeySet` handle
+on one cached set and resets on `ForceRefresh`, TTL expiry or `ClearCache`.
+`JSONWebKeySet.BindAlgorithm` applies the rule when you verify by other
+means, and `jwt.WithDeferredAlgorithmBinding` leaves the binding for you to
+commit after checks of your own (as `idtoken` does after its profile checks). In Rust, `validate_token_with_jwks` and `validate_id_token` return
+`IdentityError::KeyAlgorithmMismatch { bound: true, .. }`; the binding lives
+on the `JwksClient` cache entry and resets on `force_refresh` or TTL expiry.
+`IdentityError::KeyAlgorithmMismatch` gains the `bound` field, so a pattern
+that names every field needs `bound` or `..`. `validate_token` with a key
+you pass directly binds nothing.

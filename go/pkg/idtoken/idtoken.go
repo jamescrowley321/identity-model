@@ -34,7 +34,11 @@ func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebK
 		return nil, err
 	}
 
-	claims, err := jwt.Validate(ctx, rawToken, keySet, cfg.jwtOptions()...)
+	// RFC 8725 §3.1: the key/alg binding is committed only after the profile
+	// checks, so a token the profile refuses binds nothing.
+	var binding jwt.DeferredAlgorithmBinding
+	claims, err := jwt.Validate(ctx, rawToken, keySet,
+		append(cfg.jwtOptions(), jwt.WithDeferredAlgorithmBinding(&binding))...)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +54,9 @@ func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebK
 	}
 
 	if err := validateProfile(claimsMap, headerAlg, cfg); err != nil {
+		return nil, err
+	}
+	if err := binding.Commit(); err != nil {
 		return nil, err
 	}
 	return claims, nil

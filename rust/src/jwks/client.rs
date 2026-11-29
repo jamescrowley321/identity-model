@@ -256,6 +256,23 @@ impl JwksClient {
         key_set.resolve_signing_key("", alg).cloned()
     }
 
+    /// Binds `key`, which declares no `alg`, to `alg` for the life of the set
+    /// cached for `jwks_uri`, or refuses `alg` when an earlier token bound it
+    /// to another (RFC 8725 §3.1). A key that declares `alg` is not bound.
+    /// Called once a token has validated, so a failed token binds nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`IdentityError::KeyAlgorithmMismatch`] with `bound` set.
+    pub(crate) async fn bind_algorithm(
+        &self,
+        jwks_uri: &str,
+        key: &JsonWebKey,
+        alg: &str,
+    ) -> Result<()> {
+        self.cache.bind_algorithm(jwks_uri.trim(), key, alg).await
+    }
+
     /// Performs the HTTP request and parses the body. Contains no caching logic.
     async fn fetch_and_parse(&self, uri: &str) -> Result<JsonWebKeySet> {
         let mut response = self
@@ -573,7 +590,7 @@ mod tests {
                 .await
                 .expect_err("key declares RS384");
             assert!(
-                matches!(&err, IdentityError::KeyAlgorithmMismatch { kid, key_alg, alg }
+                matches!(&err, IdentityError::KeyAlgorithmMismatch { kid, key_alg, alg, bound: false }
                     if kid == "rs384" && key_alg == "RS384" && alg == "RS256"),
                 "kid {kid:?}: expected KeyAlgorithmMismatch, got {err:?}"
             );

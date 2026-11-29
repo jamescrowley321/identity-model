@@ -79,7 +79,7 @@ async def validate_logout_token(
     """
     require_logout_client_id(token_validation_config)
     require_issuer_without_discovery(token_validation_config)
-    claims = await _validate_jwt_without_binding(
+    claims, pending = await _validate_jwt_without_binding(
         logout_token,
         token_validation_config,
         issuer=issuer,
@@ -91,6 +91,8 @@ async def validate_logout_token(
         client_id=token_validation_config.audience,
         trusted_audiences=trusted_audiences,
     )
+    # RFC 8725 §3.1: bind the key only once every check has passed.
+    pending.commit()
     return claims
 
 
