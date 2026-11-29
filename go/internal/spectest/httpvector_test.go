@@ -68,6 +68,9 @@ type HTTPExpect struct {
 	// ErrorDescription and ErrorURI are a reject's optional OAuth error members.
 	ErrorDescription string `json:"error_description,omitempty"`
 	ErrorURI         string `json:"error_uri,omitempty"`
+	// UnverifiedJWTFixture names the spec/test-fixtures file the JWT exposed
+	// on an unverifiable_sub error must equal.
+	UnverifiedJWTFixture string `json:"unverified_jwt_fixture,omitempty"`
 }
 
 // httpAdapter calls the library for one vector against base (the vector's

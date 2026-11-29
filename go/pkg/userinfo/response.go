@@ -97,9 +97,10 @@ func (r *UserInfoResponse) UnmarshalJSON(data []byte) error {
 
 	// Decode the typed standard claims from the same bytes. Using an alias type
 	// avoids recursing into this UnmarshalJSON, while a parallel struct keeps
-	// the public field set free of json tags.
+	// the public field set free of json tags. Sub is not in it: encoding/json
+	// matches field names case-insensitively, so a "Sub" or "SUB" key would
+	// override the "sub" claim. Sub is read from the exact key instead.
 	var std struct {
-		Sub                 string          `json:"sub"`
 		Name                string          `json:"name"`
 		GivenName           string          `json:"given_name"`
 		FamilyName          string          `json:"family_name"`
@@ -129,7 +130,7 @@ func (r *UserInfoResponse) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("decode updated_at: %w", err)
 	}
 
-	r.Sub = std.Sub
+	r.Sub, _ = r.raw["sub"].(string)
 	r.Name = std.Name
 	r.GivenName = std.GivenName
 	r.FamilyName = std.FamilyName
