@@ -5,6 +5,7 @@ import pytest
 import respx
 
 from py_identity_model import (
+    TokenErrorKind,
     TokenExchangeRequest,
 )
 from py_identity_model.aio.token_exchange import exchange_token
@@ -419,14 +420,32 @@ class TestAsyncExchangeToken:
         assert "scope=" not in body
         assert "requested_token_type=" not in body
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param(
+                {
+                    k: v
+                    for k, v in TOKEN_EXCHANGE_RESPONSE.items()
+                    if k != "issued_token_type"
+                },
+                id="missing",
+            ),
+            pytest.param(
+                {**TOKEN_EXCHANGE_RESPONSE, "issued_token_type": ""}, id="empty"
+            ),
+            pytest.param(
+                {**TOKEN_EXCHANGE_RESPONSE, "issued_token_type": None}, id="null"
+            ),
+            pytest.param(
+                {**TOKEN_EXCHANGE_RESPONSE, "issued_token_type": 123}, id="non-string"
+            ),
+        ],
+    )
     @respx.mock
-    async def test_non_string_issued_token_type_ignored(self):
-        """S8: Non-string issued_token_type is set to None."""
-        resp_data = {
-            **TOKEN_EXCHANGE_RESPONSE,
-            "issued_token_type": 123,
-        }
-        respx.post(TOKEN_URL).mock(return_value=httpx.Response(200, json=resp_data))
+    async def test_invalid_issued_token_type_is_rejected(self, body: dict):
+        """RFC 8693 §2.2.1: issued_token_type is REQUIRED in a success response."""
+        respx.post(TOKEN_URL).mock(return_value=httpx.Response(200, json=body))
         response = await exchange_token(
             TokenExchangeRequest(
                 address=TOKEN_URL,
@@ -436,5 +455,9 @@ class TestAsyncExchangeToken:
                 client_secret="secret",
             )
         )
-        assert response.is_successful is True
-        assert response.issued_token_type is None
+        assert response.is_successful is False
+        assert response.error_kind is TokenErrorKind.INVALID_TOKEN_RESPONSE
+        assert response.error == (
+            "Token exchange response missing required fields per "
+            "RFC 6749 Section 5.1 and RFC 8693 Section 2.2.1: issued_token_type"
+        )

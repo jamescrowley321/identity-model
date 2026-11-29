@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/jamescrowley321/identity-model/go/pkg/token"
@@ -45,6 +46,10 @@ func runTokenExchangeVector(t *testing.T, label, base string, v HTTPVector) {
 		}
 		assertTokenResult(t, label, resp, v.Expect.Result)
 	case OutcomeReject:
+		if v.Expect.Error == errInvalidTokenResponse {
+			assertInvalidTokenResponse(t, label, resp, err, v.Expect.Fields)
+			return
+		}
 		var te *token.TokenError
 		if !errors.As(err, &te) {
 			t.Fatalf("%s: expected TokenError %q, got %v", label, v.Expect.Error, err)
@@ -60,6 +65,32 @@ func runTokenExchangeVector(t *testing.T, label, base string, v HTTPVector) {
 		}
 	default:
 		t.Fatalf("%s: unknown expected outcome %q", label, v.Expect.Outcome)
+	}
+}
+
+// errInvalidTokenResponse is the vector error for a success (2xx) response the
+// client must refuse: it is not an OAuth error.
+const errInvalidTokenResponse = "invalid_token_response"
+
+// assertInvalidTokenResponse checks that a malformed success response was
+// refused with a *token.RequestError (never a *token.TokenError, which is an
+// OAuth error response) that names each missing member.
+func assertInvalidTokenResponse(t *testing.T, label string, resp *token.TokenResponse, err error, fields []string) {
+	t.Helper()
+	if resp != nil {
+		t.Errorf("%s: a refused response must return no token, got %+v", label, resp)
+	}
+	var re *token.RequestError
+	if !errors.As(err, &re) {
+		t.Fatalf("%s: expected RequestError, got %v", label, err)
+	}
+	if errors.Is(err, token.ErrTokenResponse) {
+		t.Errorf("%s: a malformed success response is not an OAuth error: %v", label, err)
+	}
+	for _, f := range fields {
+		if !strings.Contains(re.Error(), f) {
+			t.Errorf("%s: error %q does not name %s", label, re.Error(), f)
+		}
 	}
 }
 
