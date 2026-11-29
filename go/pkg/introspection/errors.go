@@ -52,6 +52,13 @@ var (
 	ErrIntrospectionResponse = errors.New("introspection: endpoint error response")
 	// ErrRequest matches any [RequestError] (transport or decode failure).
 	ErrRequest = errors.New("introspection: request failed")
+	// ErrTokenRequired is returned, before any request, when [Introspect] is
+	// called with an empty token: token is REQUIRED (RFC 7662 §2.1) and a
+	// parameter sent without a value counts as omitted (RFC 6749 §3.2).
+	ErrTokenRequired = errors.New("introspection: configuration error: the token is required")
+	// ErrClientIDRequired is returned, before any request, when [Introspect] is
+	// called with an empty clientID: it identifies no client (RFC 6749 §2.3.1).
+	ErrClientIDRequired = errors.New("introspection: configuration error: the client_id is required")
 )
 
 func (e *IntrospectionError) Is(target error) bool { return target == ErrIntrospectionResponse }

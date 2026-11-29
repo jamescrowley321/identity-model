@@ -77,6 +77,20 @@ class _GuardedResponseMixin:
 # ============================================================================
 
 
+def _require_value(request: object, name: str, value: str) -> None:
+    """Refuse an empty required request field with a typed configuration error.
+
+    RFC 6749 §3.2: a parameter sent without a value is treated as omitted, so
+    an empty REQUIRED field is a missing one, raised before any request.
+    """
+    if not value:
+        raise InvalidArgumentError(
+            name,
+            InvalidArgumentKind.MISSING,
+            f"{type(request).__name__}.{name} must not be empty",
+        )
+
+
 @dataclass(frozen=True, kw_only=True)
 class BaseRequest:
     """Base class for all API requests.
@@ -890,7 +904,9 @@ class AuthorizationCodeTokenRequest(BaseRequest):
     Attributes:
         address: The token endpoint URL.
         client_id: The client identifier.
-        code: The authorization code received from the callback.
+        code: The authorization code received from the callback. Empty
+            raises :class:`~py_identity_model.exceptions.InvalidArgumentError`
+            (``MISSING``) when the request is built (RFC 6749 §4.1.3, §3.2).
         redirect_uri: The same redirect URI used in the authorization request.
         code_verifier: PKCE code verifier (required when PKCE was used).
         client_secret: Client secret (optional for public clients per RFC 7636).
@@ -932,6 +948,10 @@ class AuthorizationCodeTokenRequest(BaseRequest):
     require_dpop_token_type: bool = False
 
     def __post_init__(self) -> None:
+        # RFC 6749 §4.1.3: code is REQUIRED, and §3.2: a parameter sent
+        # without a value counts as omitted. Refused when the request is built,
+        # so neither the sync nor the aio call can send code=.
+        _require_value(self, "code", self.code)
         if self.require_dpop_token_type and self.dpop_key is None:
             raise InvalidArgumentError(
                 "dpop_key",
@@ -1148,7 +1168,9 @@ class TokenIntrospectionRequest(BaseRequest):
 
     Attributes:
         address: The introspection endpoint URL.
-        token: The token to introspect.
+        token: The token to introspect. Empty raises
+            :class:`~py_identity_model.exceptions.InvalidArgumentError`
+            (``MISSING``) when the request is built (RFC 7662 §2.1).
         client_id: The client identifier for authentication.
         token_type_hint: Optional hint — ``"access_token"`` or ``"refresh_token"``.
         client_secret: Client secret for authentication (optional for public clients).
@@ -1170,6 +1192,11 @@ class TokenIntrospectionRequest(BaseRequest):
     mtls: MtlsClientAuth | None = None
     client_auth_method: ClientAuthMethod | None = None
     signed_response: SignedIntrospectionOptions | None = None
+
+    def __post_init__(self) -> None:
+        # RFC 7662 §2.1: token is REQUIRED; RFC 6749 §3.2: an empty value
+        # counts as omitted. Refused when built, so token= is never sent.
+        _require_value(self, "token", self.token)
 
 
 class IntrospectionErrorKind(Enum):
@@ -1528,7 +1555,9 @@ class TokenRevocationRequest(BaseRequest):
 
     Attributes:
         address: The revocation endpoint URL.
-        token: The token to revoke.
+        token: The token to revoke. Empty raises
+            :class:`~py_identity_model.exceptions.InvalidArgumentError`
+            (``MISSING``) when the request is built (RFC 7009 §2.1).
         client_id: The client identifier for authentication.
         token_type_hint: Optional hint — ``"access_token"`` or ``"refresh_token"``.
         client_secret: Client secret for authentication (optional for public clients).
@@ -1548,6 +1577,11 @@ class TokenRevocationRequest(BaseRequest):
     private_key_jwt: PrivateKeyJwt | None = None
     mtls: MtlsClientAuth | None = None
     client_auth_method: ClientAuthMethod | None = None
+
+    def __post_init__(self) -> None:
+        # RFC 7009 §2.1: token is REQUIRED; an empty one would revoke nothing
+        # while a server's HTTP 200 (§2.2) reads as success. Refused when built.
+        _require_value(self, "token", self.token)
 
 
 @dataclass(frozen=True, kw_only=True, repr=False, eq=False)

@@ -122,7 +122,8 @@ func firstReservedExtra(extras map[string]string, grantReserved map[string]bool)
 // By default the client authenticates with client_secret_basic; use
 // [WithClientAuth] to switch to client_secret_post. Request the granted scope
 // with [WithScopes] (CC-005). A non-2xx OAuth error response is returned as a
-// typed [TokenError] (CC-004).
+// typed [TokenError] (CC-004). An empty clientID returns [ErrClientIDRequired]
+// before any request.
 func ClientCredentials(ctx context.Context, tokenEndpoint, clientID, clientSecret string, opts ...Option) (*TokenResponse, error) {
 	cfg := newConfig(opts...)
 
@@ -145,10 +146,16 @@ func ClientCredentials(ctx context.Context, tokenEndpoint, clientID, clientSecre
 // supply the secret with [WithClientSecret]; it is presented via the configured
 // [ClientAuthMethod] (client_secret_basic by default, or client_secret_post via
 // [WithClientAuth]). A non-2xx OAuth error response is returned as a typed
-// [TokenError].
+// [TokenError]. An empty code returns [ErrCodeRequired] and an empty clientID
+// [ErrClientIDRequired], both before any request.
 func AuthorizationCode(ctx context.Context, tokenEndpoint, clientID, code, redirectURI string, opts ...Option) (*TokenResponse, error) {
 	cfg := newConfig(opts...)
 
+	// code is REQUIRED (RFC 6749 §4.1.3), and an empty value counts as omitted
+	// (§3.2): refuse it rather than send code=.
+	if code == "" {
+		return nil, ErrCodeRequired
+	}
 	if cfg.codeVerifier != "" && !validCodeVerifier(cfg.codeVerifier) {
 		return nil, fmt.Errorf("%w: must be 43-128 unreserved characters", ErrInvalidCodeVerifier)
 	}
@@ -182,7 +189,8 @@ func AuthorizationCode(ctx context.Context, tokenEndpoint, clientID, code, redir
 //
 // By default the client authenticates with client_secret_basic; use
 // [WithClientAuth] to switch to client_secret_post. A non-2xx OAuth error
-// response is returned as a typed [TokenError] (RFC 6749 §5.2).
+// response is returned as a typed [TokenError] (RFC 6749 §5.2). An empty
+// clientID returns [ErrClientIDRequired] before any request.
 func TokenExchange(ctx context.Context, tokenEndpoint, clientID, clientSecret, subjectToken, subjectTokenType string, opts ...Option) (*TokenResponse, error) {
 	cfg := newConfig(opts...)
 
@@ -267,6 +275,12 @@ func TokenExchange(ctx context.Context, tokenEndpoint, clientID, clientSecret, s
 // package-wide [reservedParams]; it may be nil for a grant that reserves nothing
 // extra.
 func doTokenRequest(ctx context.Context, cfg *config, endpoint, clientID, clientSecret string, form url.Values, grantReserved map[string]bool) (*TokenResponse, error) {
+	// The client identifier is REQUIRED whether or not the client
+	// authenticates (RFC 6749 §2.3.1, §3.2.1); an empty one identifies no
+	// client, so it is refused before anything is sent.
+	if clientID == "" {
+		return nil, ErrClientIDRequired
+	}
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, &RequestError{Op: "parse token endpoint", Err: err}
@@ -281,9 +295,7 @@ func doTokenRequest(ctx context.Context, cfg *config, endpoint, clientID, client
 	switch {
 	case clientSecret == "":
 		// Public client: identify via client_id in the body.
-		if clientID != "" {
-			form.Set("client_id", clientID)
-		}
+		form.Set("client_id", clientID)
 	case cfg.authMethod == ClientSecretPost:
 		form.Set("client_id", clientID)
 		form.Set("client_secret", clientSecret)

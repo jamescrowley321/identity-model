@@ -24,7 +24,9 @@
 // [RevocationError] with the error code (e.g. invalid_client on HTTP 401 or
 // unsupported_token_type on HTTP 400) and the HTTP status (§2.2.1); transport
 // and configuration failures become a [RequestError]. Both match the package
-// sentinels via errors.Is.
+// sentinels via errors.Is. An empty token ([ErrTokenRequired]) or clientID
+// ([ErrClientIDRequired]) is a configuration error of its own, returned before
+// any request.
 //
 // Example — revoking a refresh token during logout:
 //
