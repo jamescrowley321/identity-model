@@ -216,6 +216,9 @@ impl TokenClient {
     ///
     /// # Errors
     ///
+    /// - [`IdentityError::Configuration`] — an empty `code`, before any
+    ///   request: `code` is REQUIRED (RFC 6749 §4.1.3) and an empty value
+    ///   counts as omitted (§3.2).
     /// - [`IdentityError::Validation`] — a `code_verifier` outside the 43–128
     ///   unreserved-character range.
     /// - [`IdentityError::TokenEndpoint`] — a non-2xx OAuth error response
@@ -228,6 +231,12 @@ impl TokenClient {
         redirect_uri: &str,
         code_verifier: Option<&str>,
     ) -> Result<TokenResponse> {
+        if code.is_empty() {
+            return Err(IdentityError::Configuration(
+                "code is required (RFC 6749 §4.1.3): refusing to send an empty authorization code"
+                    .to_string(),
+            ));
+        }
         if let Some(verifier) = code_verifier
             && !valid_code_verifier(verifier)
         {
@@ -1025,6 +1034,32 @@ mod tests {
             .await
             .expect_err("short verifier must error");
         assert!(matches!(err, IdentityError::Validation(_)), "{err:?}");
+    }
+
+    // RFC 6749 §4.1.3 / §3.2: an empty code is an omitted REQUIRED parameter,
+    // refused with a typed configuration error before any request (CFG-002),
+    // never sent as `code=`.
+    #[tokio::test]
+    async fn exchange_code_rejects_empty_code_before_the_network() {
+        let server = MockServer::start().await;
+        mount_token(
+            &server,
+            ResponseTemplate::new(200).set_body_string(SUCCESS_BODY),
+        )
+        .await;
+
+        let err = client(&format!("{}/token", server.uri()))
+            .build()
+            .unwrap()
+            .exchange_code("", "https://app/cb", Some(&"v".repeat(43)))
+            .await
+            .expect_err("an empty code must not be sent");
+
+        assert!(matches!(err, IdentityError::Configuration(_)), "{err:?}");
+        assert!(
+            server.received_requests().await.unwrap().is_empty(),
+            "an empty code must be refused before the network, but the server was called"
+        );
     }
 
     // AC-6: the builder rejects missing required fields.
