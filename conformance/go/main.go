@@ -14,7 +14,7 @@
 //	RP_LOG_DIR           per-test log directory ("" disables)
 //	RP_EXTRA_CA_FILE     extra trusted certificate (default /certs/nginx-selfsigned.crt)
 //	RP_ALLOWED_ISSUER_ORIGINS comma-separated issuer origins (scheme://host[:port])
-//	                     the harness may contact; unset allows any issuer
+//	                     the harness may contact; required ("*" allows any issuer)
 package main
 
 import (
@@ -63,11 +63,11 @@ func main() {
 		os.Exit(1)
 	}
 	h := newServer(serverConfig{
-		rpBaseURL:            rpBaseURL,
-		opFacingBaseURL:      strings.TrimRight(getenv("RP_INTERNAL_BASE_URL", rpBaseURL), "/"),
-		logDir:               os.Getenv("RP_LOG_DIR"),
-		httpClient:           newOPClient(roots),
-		allowedIssuerOrigins: allowed,
+		rpBaseURL:       rpBaseURL,
+		opFacingBaseURL: strings.TrimRight(getenv("RP_INTERNAL_BASE_URL", rpBaseURL), "/"),
+		logDir:          os.Getenv("RP_LOG_DIR"),
+		httpClient:      newOPClient(roots),
+		allowedIssuers:  allowed,
 	})
 	addr, err := listenAddr(os.Getenv("RP_LISTEN_ADDR"), port)
 	if err != nil {

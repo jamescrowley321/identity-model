@@ -20,7 +20,8 @@ services:
       # system roots; absent on a hosted (--no-deps) run, which is tolerated.
       - RP_EXTRA_CA_FILE=/certs/nginx-selfsigned.crt
       # The only issuers the harness contacts: the local suite and the hosted
-      # suite (run_tests.py SUITE_BASE_URL, conformance-hosted.yml).
+      # suite (run_tests.py SUITE_BASE_URL, conformance-hosted.yml). Required:
+      # the harness refuses to start without it ("*" would allow any issuer).
       - RP_ALLOWED_ISSUER_ORIGINS=https://localhost.emobix.co.uk:8443,https://www.certification.openid.net
     volumes:
       - certs:/certs:ro
