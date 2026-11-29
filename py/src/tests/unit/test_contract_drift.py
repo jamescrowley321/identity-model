@@ -1,0 +1,271 @@
+"""Drift test: the Python public API against the contract manifest.
+
+Loads every ``spec/contract/*.json`` (checked against the schema first) and
+checks the Python column:
+
+* every ``python.entry_points`` ``sync`` and ``aio`` name resolves to a
+  callable (Python 5.0 is the reference shape, so these always must pass);
+* every ``always`` or ``must`` input is required: leaving it out cannot be
+  done or is refused before any request, and so is passing it empty where the
+  manifest defines the empty value as an error.
+
+An input whose ``python_status`` is ``diverges`` or ``missing`` is a strict
+expected failure: the test fails once Python meets the contract, so the
+manifest has to be flipped to ``matches`` in the same change. Every checked
+input needs a probe here (a ``must`` input's probe is its configuration-error
+vector case) and every probe needs a manifest input.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+import py_identity_model as pim
+
+from .contract_manifest import (
+    MATCHES,
+    SCHEMA_PATH,
+    KnownGap,
+    build_vector_runners,
+    call_with,
+    cannot_build,
+    gap_reason,
+    load_manifests,
+    python_entry_points,
+    python_inputs,
+    refused_before_request,
+    schema_errors,
+    vector_modes,
+)
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+_OP = "https://op.example.com"
+_MANIFESTS = load_manifests()
+_ITEMS = {item.key: item for item in python_inputs(_MANIFESTS)}
+
+
+def _omitted(build: Callable[..., object], base: dict, name: str) -> bool:
+    return cannot_build(lambda: build(**{k: v for k, v in base.items() if k != name}))
+
+
+def _omitted_and_empty(
+    build: Callable[..., object],
+    entry: Callable[[Any], object],
+    base: dict,
+    name: str,
+) -> bool:
+    return _omitted(build, base, name) and refused_before_request(
+        lambda: entry(build(**(base | {name: ""})))
+    )
+
+
+_TOKEN_REQ: dict[str, Any] = {
+    "address": f"{_OP}/token",
+    "client_id": "c",
+    "client_secret": "s",
+}
+_AUTH_CODE: dict[str, Any] = _TOKEN_REQ | {
+    "code": "x",
+    "redirect_uri": "https://rp.example.com/cb",
+}
+_REFRESH: dict[str, Any] = _TOKEN_REQ | {"refresh_token": "rt"}
+_EXCHANGE: dict[str, Any] = _TOKEN_REQ | {
+    "subject_token": "st",
+    "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+}
+_USERINFO: dict[str, Any] = {
+    "address": f"{_OP}/userinfo",
+    "token": "at",
+    "expected_sub": "user-1",
+}
+_AUTHORIZE = (f"{_OP}/authorize", "c", "https://rp.example.com/cb")
+
+
+def _dpop_method_uri() -> bool:
+    key = pim.generate_dpop_key()
+    omitted = cannot_build(call_with(pim.create_dpop_proof, key, "GET"))
+    empty_method = refused_before_request(
+        lambda: pim.create_dpop_proof(key, "", f"{_OP}/r")
+    )
+    empty_uri = refused_before_request(lambda: pim.create_dpop_proof(key, "GET", ""))
+    return omitted and empty_method and empty_uri
+
+
+def _jwks_address() -> bool:
+    return _omitted_and_empty(
+        pim.JwksRequest, pim.get_jwks, {"address": f"{_OP}/jwks"}, "address"
+    )
+
+
+def _validation_config_perform_disco() -> bool:
+    return cannot_build(call_with(pim.TokenValidationConfig, audience="c"))
+
+
+def _token_positional(
+    validate: Callable[..., object], **kwargs: object
+) -> Callable[[], bool]:
+    """The token is a required positional argument: a call without it is a TypeError."""
+    config = pim.TokenValidationConfig(perform_disco=False, audience="c", issuer=_OP)
+    return lambda: cannot_build(
+        call_with(validate, token_validation_config=config, **kwargs)
+    )
+
+
+def _claims_names() -> bool:
+    return refused_before_request(pim.require_claims) and refused_before_request(
+        pim.require_scopes
+    )
+
+
+def _authorization_url_argument(index: int) -> Callable[[], bool]:
+    def probe() -> bool:
+        without = _AUTHORIZE[:index] + _AUTHORIZE[index + 1 :]
+        return cannot_build(call_with(pim.build_authorization_url, *without))
+
+    return probe
+
+
+def _authorization_endpoint() -> bool:
+    empty = ("", *_AUTHORIZE[1:])
+    return _authorization_url_argument(0)() and refused_before_request(
+        call_with(pim.build_authorization_url, *empty)
+    )
+
+
+def _dpop_replay_cache() -> bool:
+    return cannot_build(call_with(pim.DPoPVerificationOptions))
+
+
+# Probes for the checked inputs that are not ``must`` (a ``must`` input's probe
+# is its configuration-error vector case, added below).
+_INPUT_PROBES: dict[str, Callable[[], bool]] = {
+    "authorization-code/inputs/address": lambda: _omitted(
+        pim.AuthorizationCodeTokenRequest, _AUTH_CODE, "address"
+    ),
+    # '' is equivalent to an omitted redirect_uri (RFC 6749 §3.2): only leaving it out is checked.
+    "authorization-code/inputs/redirect_uri": lambda: _omitted(
+        pim.AuthorizationCodeTokenRequest, _AUTH_CODE, "redirect_uri"
+    ),
+    "authorization-url/inputs/authorization_endpoint": _authorization_endpoint,
+    "authorization-url/inputs/client_id": _authorization_url_argument(1),
+    "claims-validators/inputs/names / scopes": _claims_names,
+    "client-credentials/inputs/address": lambda: _omitted(
+        pim.ClientCredentialsTokenRequest, _TOKEN_REQ, "address"
+    ),
+    "dpop/inputs/method / uri": _dpop_method_uri,
+    "dpop/inputs/replay_cache": _dpop_replay_cache,
+    "id-token-validation/inputs/id_token": _token_positional(
+        pim.validate_id_token, nonce=None
+    ),
+    "jwks/inputs/address": _jwks_address,
+    "jwt-validation/inputs/jwt": _token_positional(pim.validate_token),
+    "jwt-validation/inputs/perform_disco": _validation_config_perform_disco,
+    "refresh-token/inputs/address": lambda: _omitted(
+        pim.RefreshTokenRequest, _REFRESH, "address"
+    ),
+    "refresh-token/inputs/refresh_token": lambda: _omitted(
+        pim.RefreshTokenRequest, _REFRESH, "refresh_token"
+    ),
+    "token-exchange/inputs/client_id": lambda: _omitted_and_empty(
+        pim.TokenExchangeRequest, pim.exchange_token, _EXCHANGE, "client_id"
+    ),
+    "userinfo/inputs/address": lambda: _omitted(
+        pim.UserInfoRequest, _USERINFO, "address"
+    ),
+    "userinfo/inputs/token": lambda: _omitted_and_empty(
+        pim.UserInfoRequest, pim.get_userinfo, _USERINFO, "token"
+    ),
+}
+
+
+def _must_probe(runner: Callable[[str], bool], modes: list[str]) -> Callable[[], bool]:
+    return lambda: all(runner(mode) for mode in modes)
+
+
+_RUNNERS = build_vector_runners()
+for (_capability, _name), _modes in vector_modes().items():
+    _INPUT_PROBES[f"{_capability}/inputs/{_name}"] = _must_probe(
+        _RUNNERS[(_capability, _name)], _modes
+    )
+
+
+def _input_params() -> list:
+    params = []
+    for key, item in sorted(_ITEMS.items()):
+        marks = []
+        if item.status != MATCHES:
+            marks.append(
+                pytest.mark.xfail(reason=gap_reason(item), raises=KnownGap, strict=True)
+            )
+        params.append(pytest.param(key, id=key, marks=marks))
+    return params
+
+
+def test_every_checked_input_has_a_probe() -> None:
+    assert sorted(_INPUT_PROBES) == sorted(_ITEMS), (
+        "add or drop a probe so each checked manifest input has one"
+    )
+
+
+@pytest.mark.parametrize("key", _input_params())
+def test_input_is_required(key: str) -> None:
+    probe = _INPUT_PROBES.get(key)
+    assert probe is not None, f"{key}: no probe"
+    if not probe():
+        raise KnownGap(f"{key}: Python does not refuse the call without the input")
+
+
+@pytest.mark.parametrize("name", sorted(set(python_entry_points(_MANIFESTS))))
+def test_entry_point_exists(name: str) -> None:
+    module_name, _, attribute = name.rpartition(".")
+    target = getattr(importlib.import_module(module_name), attribute, None)
+    assert callable(target), f"{name} is not a public callable"
+
+
+class TestSchemaCheck:
+    """The in-test schema check catches what the manifest rules forbid."""
+
+    _schema = json.loads(SCHEMA_PATH.read_text())
+
+    def _input(self, **overrides: object) -> dict:
+        doc = json.loads(json.dumps(_MANIFESTS["userinfo"]))
+        doc["inputs"] = [doc["inputs"][0] | overrides]
+        return doc
+
+    def test_manifest_files_are_valid(self) -> None:
+        assert {
+            name: schema_errors(doc, self._schema, self._schema)
+            for name, doc in _MANIFESTS.items()
+        } == {name: [] for name in _MANIFESTS}
+
+    def test_divergence_without_note_is_rejected(self) -> None:
+        doc = self._input(go={"name": "x", "status": "diverges"})
+        assert schema_errors(doc, self._schema, self._schema) == [
+            "$.inputs[0].go: missing 'note'"
+        ]
+
+    def test_unknown_status_is_rejected(self) -> None:
+        doc = self._input(rust={"status": "partial"})
+        assert schema_errors(doc, self._schema, self._schema) == [
+            "$.inputs[0].rust.status: 'partial' not in ['matches', 'diverges', 'missing']"
+        ]
+
+    def test_unknown_member_is_rejected(self) -> None:
+        doc = self._input(extra=True)
+        assert schema_errors(doc, self._schema, self._schema) == [
+            "$.inputs[0]: unexpected 'extra'"
+        ]
+
+    def test_must_input_needs_a_citation(self) -> None:
+        doc = self._input(must=True, spec=[])
+        assert schema_errors(doc, self._schema, self._schema) == [
+            "$.inputs[0].spec: fewer than 1 items"
+        ]
