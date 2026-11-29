@@ -10,7 +10,8 @@
 // Subject consistency: the UserInfo "sub" MUST exactly match the "sub" of the
 // ID token the access token was issued with (§5.3.2), so [Fetch] requires that
 // ID token's "sub" as its expectedSub argument. An empty expectedSub returns
-// [ErrExpectedSubRequired] before any request. A response that fails the check
+// [ErrExpectedSubRequired], and an empty access token [ErrAccessTokenRequired],
+// before any request. A response that fails the check
 // is a [SubjectError] whose Kind is [SubjectMissing], [SubjectMismatch] or
 // [SubjectUnverifiable], defending against token substitution.
 //

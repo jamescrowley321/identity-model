@@ -390,11 +390,26 @@ func TestFetch_RequiresHTTPS(t *testing.T) {
 	}
 }
 
-// An empty access token is rejected before any request is made.
+// An empty access token is refused with ErrAccessTokenRequired before any
+// request: a Bearer token has at least one character (RFC 6750 §2.1).
 func TestFetch_RequiresAccessToken(t *testing.T) {
-	_, err := Fetch(context.Background(), "https://userinfo.example.com", "", fixtureSub)
-	if !errors.Is(err, ErrRequest) {
-		t.Fatalf("error = %v, want ErrRequest", err)
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture(t, "standard-claims.json"))
+	}))
+	defer srv.Close()
+
+	_, err := Fetch(context.Background(), srv.URL, "", fixtureSub, WithInsecureAllowHTTP())
+	if !errors.Is(err, ErrAccessTokenRequired) {
+		t.Fatalf("error = %v, want ErrAccessTokenRequired", err)
+	}
+	if errors.Is(err, ErrRequest) || errors.Is(err, ErrSubject) || errors.Is(err, ErrExpectedSubRequired) {
+		t.Errorf("error %v also matches another sentinel", err)
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("server saw %d request(s), want 0", n)
 	}
 }
 
