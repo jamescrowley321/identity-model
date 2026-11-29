@@ -1810,6 +1810,17 @@ so the error depends on that key: a `kty` mismatch raises
 `KeyAlgorithmMismatchException`, and a key on another curve fails signature
 verification.
 
+Go's `jwks.JSONWebKeySet.ResolveSigningKey` (used by `jwt` and `idtoken`) and
+Rust's `JsonWebKeySet::resolve_signing_key` / `JwksClient::resolve_signing_key`
+choose among same-`kid` signing keys by the same rule, which for the fully
+specified EdDSA algorithms also checks the curve (`Ed25519`, `Ed448`; plain
+`EdDSA` names none). The choice is made in the cached set and in the set a
+kid-miss refresh fetches. When no same-`kid` key fits, the first one is
+resolved, so a declared `alg` mismatch is `*jwks.KeyAlgorithmMismatchError` in
+Go and `IdentityError::KeyAlgorithmMismatch` in Rust (JWKS-012). Before this,
+Go used the first signing key with that `kid` whatever its `kty`, `alg` or
+`crv`.
+
 ### An empty `kid` or `use` means absent; `key_ops` is accepted ([#1065](https://github.com/jamescrowley321/identity-model/issues/1065))
 
 5.0 reads JWKs the way the Go and Rust libraries do:
