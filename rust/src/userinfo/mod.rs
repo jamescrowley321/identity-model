@@ -212,17 +212,24 @@ impl UserInfoClient {
             ));
         }
 
-        let userinfo: UserInfoResponse = serde_json::from_slice(&body).map_err(|e| {
+        let parse_error = |e: serde_json::Error| {
             IdentityError::Deserialization(format!(
                 "parse userinfo response from {}: {e}",
                 self.userinfo_endpoint
             ))
-        })?;
-        if userinfo.sub.is_empty() {
+        };
+        // The sub check runs on the raw claim, before the typed decode: an
+        // absent, null, non-string or empty sub is Missing (§5.3.2), never a
+        // Deserialization error, and a numeric sub is never coerced to a match.
+        let claims: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(&body).map_err(parse_error)?;
+        if !matches!(claims.get("sub"), Some(serde_json::Value::String(sub)) if !sub.is_empty()) {
             return Err(IdentityError::UserInfoSubject(
                 UserInfoSubjectError::Missing,
             ));
         }
+        let userinfo: UserInfoResponse =
+            serde_json::from_value(serde_json::Value::Object(claims)).map_err(parse_error)?;
 
         // Subject consistency (OIDC Core 1.0 §5.3.2): the UserInfo sub MUST
         // match the ID token sub to defend against token substitution.
@@ -539,10 +546,20 @@ mod tests {
         }
     }
 
-    // A 200 body with no sub, or an empty-string sub, is a typed Missing.
+    // A 200 body without a non-empty string sub (absent, empty, null or any
+    // non-string) is a typed Missing, never a Deserialization error. The number
+    // is the expected sub's digits: it must not be coerced into a match.
     #[tokio::test]
-    async fn missing_or_empty_sub_is_missing() {
-        for body in [r#"{"name":"No Sub"}"#, r#"{"sub":"","name":"Empty Sub"}"#] {
+    async fn missing_or_non_string_sub_is_missing() {
+        for body in [
+            r#"{"name":"No Sub"}"#,
+            r#"{"sub":"","name":"Empty Sub"}"#,
+            r#"{"sub":null,"name":"Null Sub"}"#,
+            r#"{"sub":248289761001,"name":"Number Sub"}"#,
+            r#"{"sub":true,"name":"Bool Sub"}"#,
+            r#"{"sub":["248289761001"],"name":"Array Sub"}"#,
+            r#"{"sub":{"id":"248289761001"},"name":"Object Sub"}"#,
+        ] {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path("/userinfo"))
