@@ -278,8 +278,13 @@ func (c *Capability) check() error {
 			}
 		}
 	}
+	seen := map[string]bool{}
 	for _, in := range c.Inputs {
 		where := "input " + in.Name
+		if seen[in.Name] {
+			return fmt.Errorf("duplicate input %q: a later status would hide the earlier one", in.Name)
+		}
+		seen[in.Name] = true
 		if err := requireNonEmpty(where, map[string]any{
 			"name": in.Name, "python": in.Python, "required": in.Required, "missing": in.Missing,
 		}); err != nil {

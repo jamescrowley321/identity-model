@@ -131,14 +131,21 @@ func TestDrift(t *testing.T) {
 }
 
 // TestManifestShape pins the loader's strictness: an unknown field, a status
-// outside the closed set, and a diverges item without a note are rejected.
+// outside the closed set, a diverges item without a note, and two inputs with
+// the same name (the later status would hide the earlier one) are rejected.
 func TestManifestShape(t *testing.T) {
-	base := func(goEP string) string {
+	withInputs := func(goEP string, inputs ...string) string {
 		return fmt.Sprintf(`{"capability":"x","title":"X","spec":[{"ref":"r"}],
 			"python":{"entry_points":[{"sync":"py_identity_model.f","failure":"raises"}]},
 			"go":{"entry_points":[%s]},"rust":{"entry_points":[{"status":"matches"}]},
-			"inputs":[],"errors":[]}`, goEP)
+			"inputs":[%s],"errors":[]}`, goEP, strings.Join(inputs, ","))
 	}
+	base := func(goEP string) string { return withInputs(goEP) }
+	input := func(goStatus string) string {
+		return `{"name":"a","python":"a","required":"always","missing":"m","spec":[],
+			"go":{"status":"` + goStatus + `","note":"n"},"rust":{"status":"matches"}}`
+	}
+	validEP := `{"name":"f","status":"matches"}`
 	cases := map[string]struct {
 		doc     string
 		wantErr string
@@ -148,6 +155,11 @@ func TestManifestShape(t *testing.T) {
 		"bad status":    {doc: base(`{"name":"f","status":"partial"}`), wantErr: "not one of matches"},
 		"no note":       {doc: base(`{"name":"f","status":"diverges"}`), wantErr: "needs a note"},
 		"no status":     {doc: base(`{"name":"f"}`), wantErr: "status is missing"},
+		"one input":     {doc: withInputs(validEP, input("diverges"))},
+		"duplicate input": {
+			doc:     withInputs(validEP, input("matches"), input("diverges")),
+			wantErr: `duplicate input "a"`,
+		},
 	}
 	for _, name := range sortedKeys(cases) {
 		tc := cases[name]
