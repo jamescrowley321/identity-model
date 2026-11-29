@@ -16,6 +16,8 @@ shift
 
 status=0
 for port in "$@"; do
+  # `publish=` matches the host side of a binding: a container bound
+  # 18080->8080 matches publish=18080, not publish=8080.
   while IFS='|' read -r owner name; do
     [ -n "$name" ] || continue
     if [ "$owner" != "$project" ]; then

@@ -81,6 +81,23 @@ from .test_utils import (
 )
 
 
+def _provider_slug(env_file: str | None) -> str:
+    if not env_file:
+        return "default"
+    # Strip any directory component without importing os
+    name = env_file.replace("\\", "/").rsplit("/", 1)[-1]
+    if name.startswith(".env."):
+        return name[len(".env.") :] or "default"
+    return "default"
+
+
+def _cache_slug(env_file: str | None) -> str:
+    values = dotenv_values(env_file) if env_file and Path(env_file).is_file() else {}
+    endpoint = values.get("TEST_DISCO_ADDRESS") or ""
+    digest = hashlib.sha256(endpoint.encode()).hexdigest()[:8]
+    return f"{_provider_slug(env_file)}-{digest}"
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
     """Clear stale cross-run integration cache before the run starts.
@@ -95,6 +112,10 @@ def pytest_configure(config: pytest.Config) -> None:
     and the cached JWKS no longer matches the new keys ("Invalid signature" /
     "refresh cooldown active"). That produced ~22 spurious failures on any
     re-run more than a token TTL after the previous one.
+
+    Only this run's namespace (provider plus endpoint, see ``cache_slug``) is
+    cleared: another checkout running concurrently on other host ports keeps
+    its files and locks.
 
     Clear it once, on the xdist controller only (before workers spawn and
     before any fixture reads it). The in-run FileLock + JSON cache still
@@ -116,10 +137,10 @@ def pytest_configure(config: pytest.Config) -> None:
         "client_credentials_token",
         "opaque_access_token",
     )
+    slug = _cache_slug(config.getoption("--env-file") or ".env")
     for stem in stale_cache_stems:
         for ext in ("json", "lock"):
-            for stale in cache_dir.glob(f"*_{stem}.{ext}"):
-                stale.unlink(missing_ok=True)
+            (cache_dir / f"{slug}_{stem}.{ext}").unlink(missing_ok=True)
 
 
 # HTTP status codes
@@ -176,17 +197,11 @@ def provider_slug(env_file) -> str:
     wrong signing keys. Deriving the slug from the env file
     (``.env.keycloak`` -> ``keycloak``) isolates each provider's caches.
     """
-    if not env_file:
-        return "default"
-    # Strip any directory component without importing os
-    name = env_file.replace("\\", "/").rsplit("/", 1)[-1]
-    if name.startswith(".env."):
-        return name[len(".env.") :] or "default"
-    return "default"
+    return _provider_slug(env_file)
 
 
 @pytest.fixture(scope="session")
-def cache_slug(env_file, provider_slug) -> str:
+def cache_slug(env_file) -> str:
     """Namespace for the cross-worker cache files: provider plus endpoint.
 
     The cache directory is shared by every checkout on the host, and two
@@ -194,9 +209,7 @@ def cache_slug(env_file, provider_slug) -> str:
     (``IM_PORT_OFFSET``). Keying by the resolved discovery address keeps one
     checkout from reading another's cached discovery document, JWKS or tokens.
     """
-    values = dotenv_values(env_file) if env_file and Path(env_file).is_file() else {}
-    endpoint = values.get("TEST_DISCO_ADDRESS") or ""
-    return f"{provider_slug}-{hashlib.sha256(endpoint.encode()).hexdigest()[:8]}"
+    return _cache_slug(env_file)
 
 
 @pytest.fixture(scope="session")
