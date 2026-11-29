@@ -37,7 +37,10 @@ from py_identity_model import (
 )
 from py_identity_model.core import jwks_cache
 from py_identity_model.core.discovery_policy import DiscoveryLocation, DiscoveryPolicy
-from py_identity_model.core.models import AuthorizationCodeTokenRequest
+from py_identity_model.core.models import (
+    AuthorizationCodeTokenRequest,
+    UserInfoErrorKind,
+)
 from py_identity_model.core.token_validation_logic import validate_jwks_response
 from py_identity_model.exceptions import (
     AmbiguousKeyException,
@@ -214,9 +217,17 @@ def _userinfo_call(base: str, inp: dict) -> Any:
         UserInfoRequest(
             address=base + "/userinfo",
             token=inp["token"],
-            expected_sub=str(inp.get("expected_sub", _USERINFO_FIXTURE_SUB)),
+            expected_sub=inp["expected_sub"],
         )
     )
+
+
+# The vector error names, mapped to the typed kind each must produce.
+_USERINFO_ERROR_KINDS = {
+    "subject_mismatch": UserInfoErrorKind.SUB_MISMATCH,
+    "missing_sub": UserInfoErrorKind.MISSING_SUB,
+    "unverifiable_sub": UserInfoErrorKind.UNVERIFIABLE_SUB,
+}
 
 
 def _userinfo_expect(case_id: str, expect: dict, response: Any) -> None:
@@ -232,14 +243,8 @@ def _userinfo_expect(case_id: str, expect: dict, response: Any) -> None:
         return
     error = expect.get("error")
     assert not response.is_successful, f"{case_id}: expected reject"
-    if error == "subject_mismatch":
-        assert "sub mismatch" in (response.error or "")
-        return
-    if error == "missing_sub":
-        assert "missing required 'sub' claim" in (response.error or "")
-        return
-    if error == "unverifiable_sub":
-        assert "cannot be verified" in (response.error or "")
+    if error in _USERINFO_ERROR_KINDS:
+        assert response.error_kind is _USERINFO_ERROR_KINDS[error], case_id
         return
     assert not error, f"{case_id}: unknown expected error {error!r}"
     assert f"status code: {expect['status']}" in (response.error or "")
