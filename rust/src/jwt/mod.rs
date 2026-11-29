@@ -176,6 +176,38 @@ pub async fn validate_token_with_jwks(
     jwks_uri: &str,
     options: &ValidationOptions,
 ) -> Result<Claims> {
+    let (claims, binding) =
+        validate_token_with_jwks_unbound(token, jwks, jwks_uri, options).await?;
+    binding.commit(jwks, jwks_uri).await?;
+    Ok(claims)
+}
+
+/// The RFC 8725 §3.1 key/algorithm binding a validated token would make,
+/// committed by the public entry point after its last check so a token any
+/// check refuses binds nothing.
+pub(super) struct PendingBinding {
+    key: JsonWebKey,
+    alg: String,
+}
+
+impl PendingBinding {
+    /// Binds the key to the algorithm in the set cached for `jwks_uri`.
+    ///
+    /// # Errors
+    ///
+    /// [`IdentityError::KeyAlgorithmMismatch`] with `bound` set.
+    pub(super) async fn commit(&self, jwks: &JwksClient, jwks_uri: &str) -> Result<()> {
+        jwks.bind_algorithm(jwks_uri, &self.key, &self.alg).await
+    }
+}
+
+/// [`validate_token_with_jwks`] without committing the key/algorithm binding.
+pub(super) async fn validate_token_with_jwks_unbound(
+    token: &str,
+    jwks: &JwksClient,
+    jwks_uri: &str,
+    options: &ValidationOptions,
+) -> Result<(Claims, PendingBinding)> {
     let token = token.trim();
     let header = parse_header(token)?;
     // JWT-003 and the allowlist are enforced before any network work so an
@@ -193,8 +225,13 @@ pub async fn validate_token_with_jwks(
     let claims = validate_token(token, &key, options)?;
     // RFC 8725 §3.1: a key with no alg is bound to the algorithm of the first
     // token it validates; only a validated token binds.
-    jwks.bind_algorithm(jwks_uri, &key, &header.alg).await?;
-    Ok(claims)
+    Ok((
+        claims,
+        PendingBinding {
+            key,
+            alg: header.alg,
+        },
+    ))
 }
 
 /// Decodes the protected header of a compact JWS without verifying it, so the
@@ -790,6 +827,47 @@ mod tests {
         )
         .await
         .expect("PS256 verifies after refresh");
+    }
+
+    // An ID Token the profile refuses binds nothing (RFC 8725 §3.1, #1159).
+    #[tokio::test]
+    async fn id_token_refused_by_profile_does_not_bind_algorithm() {
+        let (_server, uri) = serve_jwks(vec![alg_less_jwk()]).await;
+        let client = JwksClient::builder().allow_http(true).build();
+        let base = ValidationOptions::builder()
+            .issuer(TEST_ISSUER)
+            .audience(TEST_AUDIENCE)
+            .allowed_algorithms(["RS256", "PS256"])
+            .build();
+        let mut claims = kidless_claims();
+        claims["nonce"] = json!("the-real-nonce");
+        let wrong_nonce = IdTokenValidationOptions::builder()
+            .nonce("not-the-nonce")
+            .build();
+        let no_nonce = IdTokenValidationOptions::builder().build();
+
+        let err = validate_id_token(
+            &mint_with(Algorithm::PS256, claims.clone()),
+            &client,
+            &uri,
+            &base,
+            &wrong_nonce,
+        )
+        .await
+        .expect_err("nonce mismatch");
+        assert!(
+            matches!(&err, IdentityError::IdTokenValidation { .. }),
+            "expected IdTokenValidation, got {err:?}"
+        );
+        validate_id_token(
+            &mint_with(Algorithm::RS256, claims),
+            &client,
+            &uri,
+            &base,
+            &no_nonce,
+        )
+        .await
+        .expect("RS256 ID Token verifies after a refused PS256 one");
     }
 
     // A token that fails validation binds nothing.

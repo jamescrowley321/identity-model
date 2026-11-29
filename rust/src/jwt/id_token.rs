@@ -83,7 +83,7 @@ use crate::{IdentityError, Result};
 
 use super::claims::Claims;
 use super::options::ValidationOptions;
-use super::{now_unix, parse_header_alg, validate_token_with_jwks};
+use super::{now_unix, parse_header_alg, validate_token_with_jwks_unbound};
 
 /// The signing algorithms whose `at_hash`/`c_hash` digest is SHA-512 regardless
 /// of a numeric suffix (the EdDSA family). Every other supported `alg` is
@@ -589,12 +589,15 @@ pub async fn validate_id_token(
     }
     check_azp_config(&effective)?;
 
-    let claims = validate_token_with_jwks(id_token, jwks, jwks_uri, base).await?;
+    let (claims, binding) =
+        validate_token_with_jwks_unbound(id_token, jwks, jwks_uri, base).await?;
     // The signature was verified under exactly this header `alg`, so reading it
     // back is the *verified* algorithm, not an unauthenticated header read.
     let header_alg = parse_header_alg(id_token)?;
 
     validate_id_token_claims(&claims, header_alg.as_deref(), &effective)?;
+    // RFC 8725 §3.1: bind the key only once the profile checks have passed.
+    binding.commit(jwks, jwks_uri).await?;
     Ok(claims)
 }
 
