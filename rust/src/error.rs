@@ -210,6 +210,17 @@ pub enum IdentityError {
     )]
     IdTokenClientIdRequired,
 
+    /// [`validate_id_token`](crate::validate_id_token) was called with no OP
+    /// issuer: the base [`issuer`](crate::ValidationOptionsBuilder::issuer) is
+    /// unset, empty or blank. OIDC Core 1.0 §3.1.3.7 step 2 requires the
+    /// token's `iss` to exactly match the OP's Issuer Identifier, so the check
+    /// cannot run without one, and no option turns it off. A caller
+    /// misconfiguration, reported before any JWKS fetch or token parse.
+    #[error(
+        "configuration error: ID token validation requires the OP issuer to check 'iss' against"
+    )]
+    IdTokenIssuerRequired,
+
     /// A caller-supplied claims validator (issue #603) rejected the token's
     /// claims. Carries a structured reason and the offending claim name (when
     /// the validator identified one), so a rejection surfaces *why* without

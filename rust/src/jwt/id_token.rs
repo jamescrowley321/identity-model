@@ -578,8 +578,14 @@ fn validate_hash_binding(
 /// caller that already set the audience need not repeat the `client_id`. One
 /// of the two is required.
 ///
+/// The base [`issuer`](crate::ValidationOptionsBuilder::issuer) is required:
+/// the token's `iss` must exactly match the OP issuer (§3.1.3.7 step 2), and no
+/// option turns the check off.
+///
 /// # Errors
 ///
+/// - [`IdentityError::IdTokenIssuerRequired`] — the `base` issuer is unset,
+///   empty or blank (§3.1.3.7 step 2). Reported first, before the JWKS fetch.
 /// - [`IdentityError::IdTokenAzpRequiresClientId`] — `validate_azp` is set but
 ///   neither `profile` nor the `base` audience supplies a `client_id`. Reported
 ///   before the JWKS fetch.
@@ -609,6 +615,15 @@ pub async fn validate_id_token(
     base: &ValidationOptions,
     profile: &IdTokenValidationOptions,
 ) -> Result<Claims> {
+    // §3.1.3.7 step 2: `iss` MUST exactly match the OP issuer, so with none
+    // configured (unset, empty or blank) there is nothing to match it against.
+    if base
+        .expected_issuer
+        .as_deref()
+        .is_none_or(|iss| iss.trim().is_empty())
+    {
+        return Err(IdentityError::IdTokenIssuerRequired);
+    }
     let mut effective = profile.clone();
     // An empty client id (profile or base audience) is unset, as in Python and
     // Go: `aud: [""]` must never bind a token to this client.
@@ -977,6 +992,73 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err, IdentityError::IdTokenClientIdRequired);
+    }
+
+    // #1218: OIDC Core §3.1.3.7 step 2 requires `iss` to exactly match the OP
+    // issuer, so `validate_id_token` refuses a base with no issuer, an empty
+    // one or a blank one, before any JWKS fetch (`/jwks` expects no request)
+    // and ahead of the client_id checks. A genuine token that validates with
+    // its issuer is refused without one, and a different issuer is rejected.
+    #[tokio::test]
+    async fn validate_id_token_requires_issuer() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let (_server, uri) = serve_fixture_jwks().await;
+        let jwks = JwksClient::builder().allow_http(true).build();
+        let now = super::super::now_unix();
+        let token = mint_fixture(&json!({
+            "iss": E2E_ISSUER, "sub": "u", "aud": "s6BhdRkqt3",
+            "iat": now - 5, "exp": now + 3600,
+        }));
+        let profile = IdTokenValidationOptions::builder()
+            .client_id("s6BhdRkqt3")
+            .build();
+        let with_issuer = |iss: &str| ValidationOptions::builder().issuer(iss).build();
+
+        validate_id_token(&token, &jwks, &uri, &with_issuer(E2E_ISSUER), &profile)
+            .await
+            .expect("control: the token validates with its issuer");
+        let err = validate_id_token(
+            &token,
+            &jwks,
+            &uri,
+            &with_issuer("https://other-op.example.com"),
+            &profile,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(&err, IdentityError::IssuerMismatch { .. }),
+            "err = {err:?}, want IssuerMismatch"
+        );
+
+        let silent = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/jwks"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&silent)
+            .await;
+        let silent_uri = format!("{}/jwks", silent.uri());
+        for (what, base) in [
+            ("omitted", ValidationOptions::new()),
+            ("empty", with_issuer("")),
+            ("blank", with_issuer(" \t")),
+        ] {
+            for profile in [
+                profile.clone(),
+                IdTokenValidationOptions::builder()
+                    .validate_azp(true)
+                    .build(),
+            ] {
+                let err = validate_id_token(&token, &jwks, &silent_uri, &base, &profile)
+                    .await
+                    .unwrap_err();
+                assert_eq!(err, IdentityError::IdTokenIssuerRequired, "{what}");
+            }
+        }
+        silent.verify().await;
     }
 
     // #1166: an empty client id — from the profile or the base audience — is

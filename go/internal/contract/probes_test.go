@@ -471,6 +471,14 @@ func validateIDToken(t *testing.T, claims map[string]any, opts ...idtoken.Option
 	return untyped(rec, err)
 }
 
+// validateIDTokenRefusedIs validates a genuine ID Token (it would otherwise
+// pass) and requires a refusal matching sentinel before any request.
+func validateIDTokenRefusedIs(t *testing.T, sentinel error, opts ...idtoken.Option) string {
+	set, rec := keySetRecorder(t)
+	_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, idClaims(nil)), set, opts...)
+	return refusedIs(rec, err, sentinel)
+}
+
 func fetchUserInfo(t *testing.T, opts ...userinfo.Option) string {
 	rec := newRecorder(t)
 	rec.body = []byte(`{"sub":"` + idSubject + `"}`)
@@ -538,10 +546,12 @@ var contractCases = map[string]contractCase{
 	}},
 	"id-token-validation/inputs/issuer": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(nil), idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
+			return validateIDTokenRefusedIs(t, idtoken.ErrIssuerRequired,
+				idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
 		},
 		ModeEmpty: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(nil), idtoken.WithIssuer(""), idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
+			return validateIDTokenRefusedIs(t, idtoken.ErrIssuerRequired,
+				idtoken.WithIssuer(""), idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
 		},
 	}},
 	// Without a client_id, aud can only be satisfied through

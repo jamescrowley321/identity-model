@@ -293,6 +293,33 @@ async fn validate_id_token_end_to_end() {
         "validated ID Token aud does not contain the client_id"
     );
 
+    // --- §3.1.3.7 step 2: no OP issuer (unset, empty or blank) is a typed
+    // configuration error, never "accept any iss"; a different issuer is
+    // rejected by the iss check. ---
+    for (what, no_issuer) in [
+        ("omitted", ValidationOptions::builder()),
+        ("empty", ValidationOptions::builder().issuer("")),
+        ("blank", ValidationOptions::builder().issuer("  ")),
+    ] {
+        let base = no_issuer.audience(client_id.as_str()).build();
+        let err = validate_id_token(id_token, &jwks, &meta.jwks_uri, &base, &profile)
+            .await
+            .expect_err("ID Token validation without an OP issuer must be refused");
+        assert_eq!(err, IdentityError::IdTokenIssuerRequired, "{what} issuer");
+    }
+    let other_issuer = format!("{}/other", meta.issuer);
+    let wrong_iss_base = ValidationOptions::builder()
+        .issuer(other_issuer.as_str())
+        .audience(client_id.as_str())
+        .build();
+    let err = validate_id_token(id_token, &jwks, &meta.jwks_uri, &wrong_iss_base, &profile)
+        .await
+        .expect_err("ID Token must be rejected for a different issuer");
+    assert!(
+        matches!(&err, IdentityError::IssuerMismatch { expected, .. } if *expected == other_issuer),
+        "err = {err:?}, want IssuerMismatch"
+    );
+
     // --- The same real ID Token is rejected for a different client_id. ---
     let wrong_aud_base = ValidationOptions::builder()
         .issuer(meta.issuer.as_str())
