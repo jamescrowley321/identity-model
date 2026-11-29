@@ -541,7 +541,16 @@ def build_vector_runners() -> dict[tuple[str, str], Callable[[str], bool]]:
 
 
 def load_config_vectors() -> dict:
-    return json.loads(CONFIG_VECTORS_PATH.read_text())
+    """Load configuration-errors.json, refusing a case with no vectors.
+
+    A case with an empty ``vectors`` list would pass vacuously (``all([])``)
+    in both the vector runner and the drift probe built from it.
+    """
+    data = json.loads(CONFIG_VECTORS_PATH.read_text())
+    empty = [case["id"] for case in data["tests"] if not case["vectors"]]
+    if empty:
+        raise ValueError(f"configuration-errors.json: cases with no vectors: {empty}")
+    return data
 
 
 def vector_modes() -> dict[tuple[str, str], list[str]]:

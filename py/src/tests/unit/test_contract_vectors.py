@@ -13,8 +13,12 @@ flipped to ``matches``.
 
 from __future__ import annotations
 
+import json
+from typing import TYPE_CHECKING
+
 import pytest
 
+from . import contract_manifest
 from .contract_manifest import (
     MATCHES,
     KnownGap,
@@ -24,6 +28,10 @@ from .contract_manifest import (
     load_manifests,
     python_inputs,
 )
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 _MANIFESTS = load_manifests()
@@ -57,6 +65,16 @@ def test_every_must_input_has_exactly_one_case() -> None:
     assert sorted(cases) == sorted(_MUST), (
         "configuration-errors.json and the manifest's must inputs differ"
     )
+
+
+def test_a_case_with_no_vectors_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "configuration-errors.json"
+    path.write_text(json.dumps({"tests": [{"id": "CFG-X", "vectors": []}]}))
+    monkeypatch.setattr(contract_manifest, "CONFIG_VECTORS_PATH", path)
+    with pytest.raises(ValueError, match="CFG-X"):
+        load_config_vectors()
 
 
 def test_every_case_has_a_python_runner() -> None:
