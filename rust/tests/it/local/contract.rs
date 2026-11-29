@@ -529,7 +529,14 @@ enum ExpectedError {
 fn load_vectors() -> BTreeMap<String, VectorCase> {
     let text = std::fs::read_to_string(CONFIGURATION_VECTORS)
         .unwrap_or_else(|e| panic!("read {CONFIGURATION_VECTORS}: {e}"));
-    let file: VectorFile = serde_json::from_str(&text)
+    parse_vectors(&text)
+}
+
+/// Parses configuration-errors.json, refusing a vacuous or ambiguous case: a
+/// duplicate case id, input or vector name would let a later result overwrite
+/// an earlier failure.
+fn parse_vectors(text: &str) -> BTreeMap<String, VectorCase> {
+    let file: VectorFile = serde_json::from_str(text)
         .unwrap_or_else(|e| panic!("decode {CONFIGURATION_VECTORS}: {e}"));
     assert_eq!(file.capability, "configuration-errors");
     for (field, value) in [
@@ -540,9 +547,11 @@ fn load_vectors() -> BTreeMap<String, VectorCase> {
         assert!(!value.is_empty(), "configuration-errors: empty {field}");
     }
     let mut cases = BTreeMap::new();
+    let mut ids = BTreeSet::new();
     for case in file.tests {
         let id = case.id.clone();
         assert!(is_vector_id(&id), "{id}: not a vector id");
+        assert!(ids.insert(id.clone()), "duplicate case id {id}");
         for (field, value) in [
             ("title", &case.title),
             ("given", &case.given),
@@ -1548,17 +1557,35 @@ fn cfg_id_token_client_id_omitted() -> ProbeFuture {
     ))
 }
 
-/// CFG-009 empty: client_id(""), and no base audience.
+/// CFG-009 empty: client_id(""), with and without a base audience. The
+/// vector says '' is refused, never read as unset, so a base audience must not
+/// stand in for it.
 fn cfg_id_token_client_id_empty() -> ProbeFuture {
-    boxed(id_token_refused(
-        "client_id = \"\"",
-        ValidationOptions::builder().issuer(ISSUER).build(),
-        IdTokenValidationOptions::builder()
-            .client_id("")
-            .nonce(NONCE)
-            .build(),
-        id_token_client_id_required,
-    ))
+    boxed(async {
+        let profile = || {
+            IdTokenValidationOptions::builder()
+                .client_id("")
+                .nonce(NONCE)
+                .build()
+        };
+        id_token_refused(
+            "client_id = \"\", no base audience",
+            ValidationOptions::builder().issuer(ISSUER).build(),
+            profile(),
+            id_token_client_id_required,
+        )
+        .await?;
+        id_token_refused(
+            "client_id = \"\", base audience set",
+            ValidationOptions::builder()
+                .issuer(ISSUER)
+                .audience(CLIENT_ID)
+                .build(),
+            profile(),
+            id_token_client_id_required,
+        )
+        .await
+    })
 }
 
 /// CFG-010 empty.
@@ -2134,4 +2161,58 @@ fn untyped_refusal_never_passes() {
         ("configuration, accepted", false),
     ]);
     assert_eq!(passed, expected);
+}
+
+fn vector_file_with(cases: &[(&str, &str, &[&str])]) -> String {
+    let tests: Vec<serde_json::Value> = cases
+        .iter()
+        .map(|(id, input, names)| {
+            serde_json::json!({
+                "id": id,
+                "title": "t",
+                "given": "g",
+                "when": "w",
+                "then": "t",
+                "references": ["r"],
+                "contract": {"capability": "c", "input": input},
+                "vectors": names.iter().map(|name| serde_json::json!({
+                    "name": name,
+                    "mode": "empty",
+                    "expect": {"outcome": "reject", "error": "configuration", "request_sent": false},
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "capability": "configuration-errors",
+        "spec": "s",
+        "spec_url": "u",
+        "notes": "n",
+        "tests": tests,
+    })
+    .to_string()
+}
+
+#[test]
+#[should_panic(expected = "duplicate case id CFG-901")]
+fn duplicate_vector_case_id_is_refused() {
+    parse_vectors(&vector_file_with(&[
+        ("CFG-901", "a", &["empty"]),
+        ("CFG-901", "b", &["empty"]),
+    ]));
+}
+
+#[test]
+#[should_panic(expected = "c/inputs/a: two cases (CFG-901 and CFG-902)")]
+fn duplicate_vector_input_is_refused() {
+    parse_vectors(&vector_file_with(&[
+        ("CFG-901", "a", &["empty"]),
+        ("CFG-902", "a", &["empty"]),
+    ]));
+}
+
+#[test]
+#[should_panic(expected = "CFG-901: duplicate vector \"empty\"")]
+fn duplicate_vector_name_is_refused() {
+    parse_vectors(&vector_file_with(&[("CFG-901", "a", &["empty", "empty"])]));
 }
