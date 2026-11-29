@@ -158,7 +158,7 @@ var entryPointProbes = map[string]probe{
 		},
 	},
 	"id-token-validation/entry_points/0": {
-		name:  "idtoken.ValidateIDToken(ctx, rawToken, keySet, ...Option)",
+		name:  "idtoken.ValidateIDToken(ctx, rawToken, keySet, nonce, ...Option)",
 		check: probeIDTokenDiscoveryMode,
 	},
 	"introspection/entry_points/0": {
@@ -511,6 +511,7 @@ var (
 	pinRevoke            = pin[func(context.Context, string, string, string, string, ...revocation.Option) error](revocation.Revoke)
 	pinUserInfo          = pin[func(context.Context, string, string, string, ...userinfo.Option) (*userinfo.UserInfoResponse, error)](userinfo.Fetch)
 	pinDiscovery         = pin[func(context.Context, string, ...discovery.Option) (*discovery.ProviderConfiguration, error)](discovery.FetchConfiguration)
+	pinValidateIDToken   = pin[func(context.Context, string, *jwks.JSONWebKeySet, idtoken.Nonce, ...idtoken.Option) (*jwt.Claims, error)](idtoken.ValidateIDToken)
 	// WithActorToken takes the actor token and its type together: an actor
 	// token without a type cannot be expressed.
 	pinActorToken = pin[func(string, string) token.Option](token.WithActorToken)
@@ -592,16 +593,24 @@ var contractCases = map[string]contractCase{
 				idtoken.WithClientID(""), idtoken.WithTrustedAudiences(idClientID))
 		},
 	}},
+	// The nonce is a required positional idtoken.Nonce, so a call without one
+	// cannot be made; the zero Nonce, the one value that names no case, is
+	// refused like an empty one.
 	"id-token-validation/inputs/nonce": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(map[string]any{"nonce": nil}), idtoken.NoNonce(),
-				idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID))
+			return strings.Join(collect(map[string]string{
+				"call without a nonce": cannotOmit(pinValidateIDToken)(t),
+				"zero Nonce": validateIDTokenRefusedIs(t, idtoken.ErrNonceRequired, idtoken.Nonce{},
+					idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID)),
+			}), "; ")
 		},
-		// The token carries nonce "", so a nonce of '' taken at face value
-		// matches it.
 		ModeEmpty: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(map[string]any{"nonce": ""}), idtoken.SentNonce(""),
-				idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID))
+			return strings.Join(collect(map[string]string{
+				"SentNonce(\"\")": validateIDTokenRefusedIs(t, idtoken.ErrNonceRequired, idtoken.SentNonce(""),
+					idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID)),
+				"RefreshNonce(\"\")": validateIDTokenRefusedIs(t, idtoken.ErrNonceRequired, idtoken.RefreshNonce(""),
+					idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID)),
+			}), "; ")
 		},
 	}},
 	"introspection/inputs/token": {vectors: map[string]vectorFunc{

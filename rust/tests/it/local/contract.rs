@@ -674,6 +674,23 @@ mod signature {
         c.introspect("token", None).await
     }
 
+    pub async fn validate_id_token(
+        jwks: &JwksClient,
+        base: &ValidationOptions,
+        profile: &IdTokenValidationOptions,
+        nonce: &IdTokenNonce,
+    ) -> rs_identity_model::Result<rs_identity_model::Claims> {
+        rs_identity_model::validate_id_token(
+            "token",
+            jwks,
+            "https://op.example.com/jwks",
+            base,
+            profile,
+            nonce,
+        )
+        .await
+    }
+
     pub async fn revoke(c: &RevocationClient) -> rs_identity_model::Result<()> {
         c.revoke("token", None).await
     }
@@ -725,6 +742,10 @@ fn configuration(e: &IdentityError) -> bool {
 
 fn id_token_issuer_required(e: &IdentityError) -> bool {
     matches!(e, IdentityError::IdTokenIssuerRequired)
+}
+
+fn id_token_nonce_required(e: &IdentityError) -> bool {
+    matches!(e, IdentityError::IdTokenNonceRequired)
 }
 
 fn id_token_client_id_required(e: &IdentityError) -> bool {
@@ -1074,7 +1095,7 @@ const ENTRY_PROBES: &[EntryProbe] = &[
     EntryProbe {
         key: "id-token-validation/entry_points/0",
         name: Some(
-            "validate_id_token(id_token, &JwksClient, jwks_uri, &ValidationOptions, &IdTokenValidationOptions)",
+            "validate_id_token(id_token, &JwksClient, jwks_uri, &ValidationOptions, &IdTokenValidationOptions, &IdTokenNonce)",
         ),
         probe: Probe::Static(
             "taking a JWKS URI instead of a discovery mode is a signature property",
@@ -1626,26 +1647,32 @@ fn cfg_id_token_client_id_empty() -> ProbeFuture {
     })
 }
 
-/// CFG-010 empty.
+/// CFG-010 empty: an empty sent nonce and an empty refresh original.
 fn cfg_id_token_nonce_empty() -> ProbeFuture {
-    boxed(id_token_refused(
-        "nonce = \"\"",
-        ValidationOptions::builder().issuer(ISSUER).build(),
-        id_token_profile().build(),
-        IdTokenNonce::Sent(String::new()),
-        untyped,
-    ))
+    boxed(async {
+        id_token_refused(
+            "nonce = Sent(\"\")",
+            ValidationOptions::builder().issuer(ISSUER).build(),
+            id_token_profile().build(),
+            IdTokenNonce::Sent(String::new()),
+            id_token_nonce_required,
+        )
+        .await?;
+        id_token_refused(
+            "nonce = Refresh(\"\")",
+            ValidationOptions::builder().issuer(ISSUER).build(),
+            id_token_profile().build(),
+            IdTokenNonce::Refresh(String::new()),
+            id_token_nonce_required,
+        )
+        .await
+    })
 }
 
-/// CFG-010 omitted.
+/// CFG-010 omitted: the nonce is a required `&IdTokenNonce` argument, so a
+/// call without one cannot be made.
 fn cfg_id_token_nonce_omitted() -> ProbeFuture {
-    boxed(id_token_refused(
-        "nonce omitted",
-        ValidationOptions::builder().issuer(ISSUER).build(),
-        id_token_profile().build(),
-        IdTokenNonce::NotSent,
-        untyped,
-    ))
+    pinned(signature::validate_id_token)
 }
 
 /// CFG-011 empty.
