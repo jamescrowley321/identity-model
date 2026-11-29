@@ -355,11 +355,8 @@ func TestIntrospect_RejectsHTTPWithoutOptIn(t *testing.T) {
 // client credentials is rejected before hitting the network.
 func TestIntrospect_RequiresClientAuth(t *testing.T) {
 	_, err := Introspect(context.Background(), "https://as.example.com/introspect", "", "", "tok")
-	if err == nil {
-		t.Fatal("expected client-auth error, got nil")
-	}
-	if !strings.Contains(err.Error(), "client authentication") {
-		t.Errorf("error = %v, want client authentication required", err)
+	if !errors.Is(err, ErrClientIDRequired) {
+		t.Fatalf("error = %v, want ErrClientIDRequired", err)
 	}
 }
 
@@ -438,18 +435,23 @@ func parseBasic(t *testing.T, header string) (user, pass string, ok bool) {
 // Adversarial: a half-credential pair (only one of client_id/client_secret) is
 // rejected before the network, since both auth methods need the full pair.
 func TestIntrospect_RejectsHalfCredentials(t *testing.T) {
-	cases := []struct{ id, secret string }{
-		{"cid", ""}, // missing secret
-		{"", "sec"}, // missing id
+	// An empty client_id identifies no client (RFC 6749 §2.3.1): it has its
+	// own configuration error, never the transport/response ErrRequest.
+	_, err := Introspect(context.Background(), "https://as.example.com/introspect", "", "sec", "tok")
+	if !errors.Is(err, ErrClientIDRequired) {
+		t.Errorf("missing id: error = %v, want ErrClientIDRequired", err)
 	}
-	for _, c := range cases {
-		_, err := Introspect(context.Background(), "https://as.example.com/introspect", c.id, c.secret, "tok")
-		if err == nil {
-			t.Fatalf("id=%q secret=%q: expected client-auth error, got nil", c.id, c.secret)
-		}
-		if !strings.Contains(err.Error(), "client authentication") {
-			t.Errorf("id=%q secret=%q: error = %v, want client authentication required", c.id, c.secret, err)
-		}
+	if errors.Is(err, ErrRequest) {
+		t.Errorf("missing id: error = %v also matches ErrRequest", err)
+	}
+
+	// A client_id without a secret is still refused as before.
+	_, err = Introspect(context.Background(), "https://as.example.com/introspect", "cid", "", "tok")
+	if err == nil {
+		t.Fatal("missing secret: expected client-auth error, got nil")
+	}
+	if !strings.Contains(err.Error(), "client authentication") {
+		t.Errorf("missing secret: error = %v, want client authentication required", err)
 	}
 }
 
@@ -469,5 +471,23 @@ func TestIntrospect_RejectsBodyMissingActive(t *testing.T) {
 		if !errors.Is(err, ErrRequest) {
 			t.Errorf("body=%s: error = %v, want ErrRequest", body, err)
 		}
+	}
+}
+
+// An empty token is an omitted REQUIRED parameter (RFC 7662 §2.1, RFC 6749
+// §3.2): it is ErrTokenRequired before any request, never token= on the wire.
+func TestIntrospect_RejectsEmptyToken(t *testing.T) {
+	var got capturedRequest
+	srv := newServer(t, http.StatusOK, fixture(t, "active-minimal.json"), &got)
+
+	_, err := Introspect(context.Background(), srv.URL, "cid", "sec", "", WithInsecureAllowHTTP())
+	if !errors.Is(err, ErrTokenRequired) {
+		t.Fatalf("error = %v, want ErrTokenRequired", err)
+	}
+	if errors.Is(err, ErrRequest) {
+		t.Errorf("error = %v also matches ErrRequest, the transport/response sentinel", err)
+	}
+	if got.method != "" {
+		t.Error("an empty token must be refused before the network, but the server was called")
 	}
 }
