@@ -679,7 +679,7 @@ mod signature {
     }
 
     pub async fn userinfo(c: &UserInfoClient) -> rs_identity_model::Result<UserInfoResponse> {
-        c.fetch_with_subject("access-token", SUBJECT).await
+        c.fetch("access-token", SUBJECT).await
     }
 
     pub fn authorization_url_call(
@@ -1263,9 +1263,7 @@ fn in_userinfo_address() -> ProbeFuture {
 fn in_userinfo_token() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
-        let result = userinfo_client(&server)
-            .fetch_with_subject("", SUBJECT)
-            .await;
+        let result = userinfo_client(&server).fetch("", SUBJECT).await;
         refused_before_request(&server, "access_token = \"\"", result, configuration).await
     })
 }
@@ -1714,18 +1712,18 @@ fn cfg_actor_token_type_empty() -> ProbeFuture {
 fn cfg_expected_sub_empty() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
-        let result = userinfo_client(&server)
-            .fetch_with_subject("access-token", "")
-            .await;
+        let result = userinfo_client(&server).fetch("access-token", "").await;
         refused_before_request(&server, "expected_sub = \"\"", result, untyped).await
     })
 }
 
-/// CFG-016 omitted: `fetch`, the call without an expected subject.
+/// CFG-016 omitted: the call without an expected subject no longer exists, so
+/// the closest call is the empty one. Still `untyped`: flipped with the
+/// manifest in the test(spec) commit.
 fn cfg_expected_sub_omitted() -> ProbeFuture {
     boxed(async {
         let server = MockServer::start().await;
-        let result = userinfo_client(&server).fetch("access-token").await;
+        let result = userinfo_client(&server).fetch("access-token", "").await;
         refused_before_request(&server, "expected_sub omitted (fetch)", result, untyped).await
     })
 }

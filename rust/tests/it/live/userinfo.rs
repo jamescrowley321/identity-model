@@ -34,10 +34,12 @@
 //!   access token whose `sub` matches the ID token) requires an interactive
 //!   `/authorize` login and is documented rather than asserted — the same
 //!   deferral as token ACG-006.
+//! * `userinfo_requires_expected_sub` (CFG-016): an empty expected `sub` is a
+//!   typed configuration error before any request, against the live endpoint.
 
 use std::time::Duration;
 
-use rs_identity_model::{IdentityError, TokenClient, UserInfoClient};
+use rs_identity_model::{IdentityError, TokenClient, UserInfoClient, UserInfoSubjectError};
 
 use crate::common::env::{env_nonempty, fail_live_prerequisite, issuer_from_env};
 use crate::common::live::discover_or_fail;
@@ -81,7 +83,7 @@ async fn userinfo_bogus_token() {
         .expect("build userinfo client");
 
     let err = client
-        .fetch("this-is-not-a-valid-token")
+        .fetch("this-is-not-a-valid-token", "test-user")
         .await
         .expect_err("bogus access token must be rejected");
     match err {
@@ -166,13 +168,78 @@ async fn userinfo_client_credentials_token() {
         .build()
         .expect("build userinfo client");
 
-    match userinfo_client.fetch(&tok.access_token).await {
+    match userinfo_client
+        .fetch(&tok.access_token, "not-the-end-user")
+        .await
+    {
         // A CC token has no end-user subject; any typed error is a valid
-        // outcome (UserInfo for a rejected token, Validation for a missing sub).
-        Err(IdentityError::UserInfo { .. }) | Err(IdentityError::Validation(_)) => {}
+        // outcome (UserInfo for a rejected token, UserInfoSubject for a missing
+        // or different sub).
+        Err(IdentityError::UserInfo { .. })
+        | Err(IdentityError::UserInfoSubject(
+            UserInfoSubjectError::Missing | UserInfoSubjectError::Mismatch { .. },
+        )) => {}
         Err(other) => panic!("unexpected error type: {other:?}"),
-        Ok(_) => {
-            eprintln!("provider returned claims for a client_credentials token; no assertion");
-        }
+        Ok(claims) => panic!(
+            "claims for a client_credentials token passed the sub check against an unrelated expected sub: {claims:?}"
+        ),
+    }
+}
+
+// CFG-016 (live): an empty expected sub is refused with
+// IdentityError::Configuration, with a real access token and the provider's
+// discovered UserInfo endpoint (OIDC Core 1.0 §5.3.2). The refusal comes
+// before any request: a sent request would end in a UserInfo or
+// UserInfoSubject error, or in claims.
+#[tokio::test]
+#[ignore = "requires a running OIDC provider (make infra-up); run via cargo test -- --ignored"]
+async fn userinfo_requires_expected_sub() {
+    let Some(issuer) = issuer_from_env() else {
+        fail_live_prerequisite(
+            "TEST_DISCO_ADDRESS unset; run `make infra-up` and source .env.node-oidc",
+        );
+        return;
+    };
+    let (Some(client_id), Some(client_secret)) = (
+        env_nonempty("TEST_CLIENT_ID"),
+        env_nonempty("TEST_CLIENT_SECRET"),
+    ) else {
+        fail_live_prerequisite("TEST_CLIENT_ID/TEST_CLIENT_SECRET unset for this provider profile");
+        return;
+    };
+
+    let allow_http = issuer.starts_with("http://");
+    let Some((userinfo_endpoint, token_endpoint)) = endpoints_or_fail(&issuer, allow_http).await
+    else {
+        return;
+    };
+    if token_endpoint.is_empty() {
+        fail_live_prerequisite("provider does not advertise a token_endpoint");
+        return;
+    }
+
+    let tok = TokenClient::builder()
+        .client_id(client_id)
+        .client_secret(client_secret)
+        .token_endpoint(token_endpoint)
+        .allow_http(allow_http)
+        .timeout(Duration::from_secs(5))
+        .build()
+        .expect("build token client")
+        .client_credentials(None)
+        .await
+        .expect("client_credentials token");
+
+    let result = UserInfoClient::builder()
+        .userinfo_endpoint(userinfo_endpoint)
+        .allow_http(allow_http)
+        .timeout(Duration::from_secs(5))
+        .build()
+        .expect("build userinfo client")
+        .fetch(&tok.access_token, "")
+        .await;
+    match result {
+        Err(IdentityError::Configuration(_)) => {}
+        other => panic!("result = {other:?}, want IdentityError::Configuration"),
     }
 }
