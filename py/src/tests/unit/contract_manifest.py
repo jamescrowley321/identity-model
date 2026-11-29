@@ -225,6 +225,12 @@ def load_manifests() -> dict[str, dict]:
         assert doc["capability"] == path.stem, (
             f"{path.name}: capability {doc['capability']!r}"
         )
+        names = [raw["name"] for raw in doc["inputs"]]
+        duplicates = sorted({n for n in names if names.count(n) > 1})
+        assert not duplicates, (
+            f"{path.name}: duplicate input {duplicates[0]!r}: a later status "
+            "would hide the earlier one"
+        )
         manifests[doc["capability"]] = doc
     return manifests
 
@@ -277,6 +283,38 @@ def cannot_build(build: Callable[[], object]) -> bool:
             build()
         except (TypeError, ConfigurationException):
             return not router.calls
+        return False
+
+
+def raises(
+    call: Callable[[], object],
+    expected: type[Exception],
+    *,
+    before_request: bool,
+    op: bool = False,
+) -> bool:
+    """The call raises *expected* (and, if *before_request*, sends nothing first).
+
+    For an input whose manifest ``empty`` text names an exception other than a
+    configuration error (an empty token: ``MalformedTokenException``). Any
+    other ``PyIdentityModelException`` or ``ValueError``, or no exception at
+    all, does not meet the contract. With *op*, discovery and JWKS are served
+    by a mocked OP, so the exception cannot come from a failed fetch.
+    """
+    with respx.mock(assert_all_called=False) as router:
+        if op:
+            jwk, _ = generate_rsa_keypair()
+            router.get(f"{_OP}/.well-known/openid-configuration").respond(
+                200, json=_DISCO_DOC
+            )
+            router.get(f"{_OP}/jwks").respond(200, json={"keys": [jwk]})
+        router.route().respond(200, json={})
+        try:
+            call()
+        except expected:
+            return not (before_request and router.calls)
+        except (PyIdentityModelException, ValueError):
+            return False
         return False
 
 

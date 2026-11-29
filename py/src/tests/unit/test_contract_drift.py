@@ -26,7 +26,10 @@ import httpx
 import pytest
 
 import py_identity_model as pim
+from py_identity_model.exceptions import MalformedTokenException
 
+from ..token_validation_helpers import generate_rsa_keypair
+from . import contract_manifest
 from .contract_manifest import (
     MATCHES,
     SCHEMA_PATH,
@@ -38,6 +41,7 @@ from .contract_manifest import (
     load_manifests,
     python_entry_points,
     python_inputs,
+    raises,
     refused_before_request,
     schema_errors,
     vector_modes,
@@ -46,6 +50,7 @@ from .contract_manifest import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 
 _OP = "https://op.example.com"
@@ -113,11 +118,39 @@ def _validation_config_perform_disco() -> bool:
 def _token_positional(
     validate: Callable[..., object], **kwargs: object
 ) -> Callable[[], bool]:
-    """The token is a required positional argument: a call without it is a TypeError."""
-    config = pim.TokenValidationConfig(perform_disco=False, audience="c", issuer=_OP)
-    return lambda: cannot_build(
-        call_with(validate, token_validation_config=config, **kwargs)
+    """The token is required: omitted is a TypeError, empty a MalformedTokenException.
+
+    With a static key the empty token is refused before any request. In
+    discovery mode the manifest names only the exception (DEC-004): Python
+    fetches discovery and JWKS first, so the probe checks the type there.
+    """
+    jwk, _ = generate_rsa_keypair()
+    static = pim.TokenValidationConfig(
+        perform_disco=False, audience="c", issuer=_OP, key=jwk, algorithms=["RS256"]
     )
+    disco = pim.TokenValidationConfig(perform_disco=True, audience="c")
+
+    def probe() -> bool:
+        omitted = cannot_build(
+            call_with(validate, token_validation_config=static, **kwargs)
+        )
+        empty_static = raises(
+            call_with(validate, "", static, **kwargs),
+            MalformedTokenException,
+            before_request=True,
+        )
+
+        def empty_disco() -> object:
+            pim.clear_discovery_cache()
+            pim.clear_jwks_cache()
+            return validate("", disco, _OP, **kwargs)
+
+        empty_with_op = raises(
+            empty_disco, MalformedTokenException, before_request=False, op=True
+        )
+        return omitted and empty_static and empty_with_op
+
+    return probe
 
 
 def _claims_names() -> bool:
@@ -272,6 +305,25 @@ class TestSchemaCheck:
         ]
 
 
+class TestManifestLoader:
+    """Two inputs with the same name are refused: the later status would hide the earlier."""
+
+    def test_duplicate_input_name_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        doc = json.loads(json.dumps(_MANIFESTS["userinfo"]))
+        doc["inputs"] = [doc["inputs"][0], doc["inputs"][0]]
+        (tmp_path / "userinfo.json").write_text(json.dumps(doc))
+        (tmp_path / SCHEMA_PATH.name).write_text(SCHEMA_PATH.read_text())
+        monkeypatch.setattr(contract_manifest, "CONTRACT_DIR", tmp_path)
+        monkeypatch.setattr(
+            contract_manifest, "SCHEMA_PATH", tmp_path / SCHEMA_PATH.name
+        )
+        name = doc["inputs"][0]["name"]
+        with pytest.raises(AssertionError, match=f"duplicate input {name!r}"):
+            contract_manifest.load_manifests()
+
+
 _HELPER_OP = "https://op.example.com"
 
 
@@ -290,3 +342,48 @@ class TestRefusalHelpers:
             raise TypeError("missing argument")
 
         assert cannot_build(build) is True
+
+    def test_expected_exception_after_a_request_is_not_a_refusal(self) -> None:
+        def call() -> None:
+            httpx.get(f"{_HELPER_OP}/x")
+            raise MalformedTokenException("raised after the request")
+
+        assert raises(call, MalformedTokenException, before_request=True) is False
+        assert raises(call, MalformedTokenException, before_request=False) is True
+
+    def test_other_exception_is_not_the_expected_refusal(self) -> None:
+        def call() -> None:
+            raise pim.ConfigurationException("a configuration error")
+
+        assert raises(call, MalformedTokenException, before_request=True) is False
+
+    def test_no_exception_is_not_a_refusal(self) -> None:
+        assert raises(lambda: None, MalformedTokenException, before_request=True) is (
+            False
+        )
+
+
+class TestTokenProbe:
+    """The token probe needs both halves: omitted refused and empty refused as malformed."""
+
+    def test_accepting_an_empty_token_fails_the_probe(self) -> None:
+        tokens: list[str] = []
+
+        def validate(jwt: str, token_validation_config: object, *_: object) -> None:
+            assert isinstance(token_validation_config, pim.TokenValidationConfig)
+            tokens.append(jwt)
+
+        assert _token_positional(validate)() is False
+        assert tokens == ["", ""]  # static key, then discovery mode
+
+    def test_a_configuration_error_for_an_empty_token_fails_the_probe(self) -> None:
+        def validate(jwt: str, token_validation_config: object, *_: object) -> None:
+            raise pim.ConfigurationException(
+                f"not the malformed-token error: {jwt!r} {token_validation_config!r}"
+            )
+
+        assert _token_positional(validate)() is False
+
+    def test_the_library_passes_the_probe(self) -> None:
+        assert _token_positional(pim.validate_token)() is True
+        assert _token_positional(pim.validate_id_token, nonce=None)() is True
