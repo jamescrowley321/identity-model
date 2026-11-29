@@ -20,10 +20,11 @@ from ..core.discovery_policy import (
     validate_url_scheme,
 )
 from ..core.jwks_cache import (
+    PendingKeyBinding,
     apply_disco_cache_outcome,
-    bind_cached_key_algorithm,
     clear_cache_locked,
     is_cache_expired,
+    pending_key_binding,
     should_attempt_kid_miss_refresh,
     store_jwks_response,
     touch_cache_entry,
@@ -449,7 +450,7 @@ async def _retry_with_refreshed_jwks(
     cache: AsyncValidationCache,
     *,
     access_token: bool = False,
-) -> dict:
+) -> tuple[dict, PendingKeyBinding]:
     """Re-fetch JWKS and retry decode once (key rotation recovery).
 
     See sync._retry_with_refreshed_jwks for the rationale. Shares the
@@ -496,7 +497,7 @@ async def _retry_with_refreshed_jwks(
             accept_token_issuers=access_token,
             access_token=access_token,
         )
-        bind_cached_key_algorithm(
+        pending = pending_key_binding(
             cache._jwks, (client.trust_scope, jwks_uri), key_dict, alg
         )
     except Exception:
@@ -509,7 +510,7 @@ async def _retry_with_refreshed_jwks(
     if not from_retained_cache:
         async with cache._jwks_write_lock():
             cache._kid_miss_last_attempt.pop(jwks_uri, None)
-    return decoded
+    return decoded, pending
 
 
 async def validate_token(
@@ -567,7 +568,7 @@ async def validate_token(
     validate_token_config(token_validation_config)
     require_presentation(token_validation_config, presentation)
     reject_non_access_token_type(jwt)
-    claims = await _validate_jwt_without_binding(
+    claims, pending = await _validate_jwt_without_binding(
         jwt,
         token_validation_config,
         issuer,
@@ -576,6 +577,7 @@ async def validate_token(
         access_token=True,
     )
     await check_token_binding(claims, jwt, token_validation_config, presentation)
+    pending.commit()
     return claims
 
 
@@ -587,7 +589,7 @@ async def _validate_jwt_without_binding(
     *,
     cache: AsyncValidationCache | None,
     access_token: bool = False,
-) -> dict:
+) -> tuple[dict, PendingKeyBinding]:
     """Validate a JWT without checking its sender constraint.
 
     For ID Tokens (OIDC Core §3.1.3.7) and Logout Tokens (Back-Channel Logout
@@ -599,6 +601,10 @@ async def _validate_jwt_without_binding(
     and in discovery mode ``token_issuers``, when set, is the set ``iss`` is
     checked against. ID Tokens and Logout Tokens check their own required
     claims and are always checked against the discovery issuer.
+
+    Returns the claims and the pending RFC 8725 §3.1 key binding, which the
+    public entry point commits after its own last check, so a token any check
+    refuses binds nothing.
     """
     log_validation_start(jwt, token_validation_config)
     validate_token_config(token_validation_config)
@@ -627,7 +633,7 @@ async def _validate_jwt_without_binding(
                 access_token=access_token,
             )
         except SignatureVerificationException:
-            decoded_token = await _retry_with_refreshed_jwks(
+            decoded_token, pending = await _retry_with_refreshed_jwks(
                 jwt,
                 token_validation_config,
                 disco_doc_response,
@@ -637,7 +643,7 @@ async def _validate_jwt_without_binding(
             )
         else:
             # RFC 8725 §3.1: one algorithm per key; see KeyAlgorithmBindings.
-            bind_cached_key_algorithm(
+            pending = pending_key_binding(
                 cache._jwks,
                 (client.trust_scope, validate_jwks_uri(disco_doc_response)),
                 key_dict,
@@ -648,10 +654,11 @@ async def _validate_jwt_without_binding(
         decoded_token = decode_with_config(
             jwt, token_validation_config, access_token=access_token
         )
+        pending = PendingKeyBinding()
 
     await validate_async_claims(decoded_token, token_validation_config)
     log_validation_success(decoded_token)
-    return decoded_token
+    return decoded_token, pending
 
 
 __all__ = [

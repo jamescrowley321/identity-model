@@ -136,7 +136,7 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
     require_issuer_without_discovery(token_validation_config)
     require_nonce_argument(nonce)
     check_azp_config(token_validation_config.audience, validate_azp)
-    claims = _validate_jwt_without_binding(
+    claims, pending = _validate_jwt_without_binding(
         id_token,
         token_validation_config,
         issuer=issuer,
@@ -159,6 +159,8 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
         leeway=token_validation_config.leeway or 0.0,
         now=time.time(),
     )
+    # RFC 8725 §3.1: bind the key only once every check has passed.
+    pending.commit()
     return claims
 
 

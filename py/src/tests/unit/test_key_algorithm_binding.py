@@ -21,10 +21,13 @@ from py_identity_model.aio import token_validation as aio_tv
 from py_identity_model.core.jwks_cache import KeyAlgorithmBindings
 from py_identity_model.core.models import TokenValidationConfig
 from py_identity_model.exceptions import (
+    IdTokenValidationException,
     KeyAlgorithmMismatchException,
     TokenExpiredException,
+    TokenValidationException,
 )
 from py_identity_model.sync import token_validation as sync_tv
+from py_identity_model.sync.id_token import validate_id_token
 
 from ..constants import DISCO_URL, ISSUER
 from ..token_validation_helpers import DISCO_RESPONSE_WITH_JWKS, generate_rsa_keypair
@@ -35,6 +38,7 @@ KID = "test-key-1"
 _NOW = int(time.time())
 CLAIMS = {"sub": "user1", "iss": ISSUER, "iat": _NOW, "exp": _NOW + 3600}
 ALGORITHMS = ["RS256", "PS256"]
+CLIENT_ID = "client-1"
 
 
 @pytest.fixture(autouse=True)
@@ -143,6 +147,47 @@ class TestSyncBinding:
         )
 
     @respx.mock
+    def test_token_refused_by_claims_validator_does_not_bind(self, signer):
+        _mock_op(signer.public_jwk)
+
+        def refuse_sub(claims: dict) -> None:
+            if claims["sub"] == "refused":
+                raise ValueError("refused by the application")
+
+        config = TokenValidationConfig(
+            perform_disco=True,
+            audience=None,
+            issuer=ISSUER,
+            algorithms=ALGORITHMS,
+            claims_validator=refuse_sub,
+        )
+        refused = {**CLAIMS, "sub": "refused"}
+        with pytest.raises(TokenValidationException):
+            sync_tv.validate_token(signer.token("PS256", refused), config, ISSUER)
+
+        assert sync_tv.validate_token(signer.token("RS256"), config, ISSUER) == CLAIMS
+
+    @respx.mock
+    def test_id_token_refused_by_profile_check_does_not_bind(self, signer):
+        _mock_op(signer.public_jwk)
+        config = TokenValidationConfig(
+            perform_disco=True, audience=CLIENT_ID, issuer=ISSUER, algorithms=ALGORITHMS
+        )
+        now = int(time.time())
+        id_claims = {**CLAIMS, "aud": CLIENT_ID, "iat": now, "exp": now + 3600}
+        with pytest.raises(IdTokenValidationException):
+            validate_id_token(
+                signer.token("PS256", id_claims), config, ISSUER, nonce="expected"
+            )
+
+        assert (
+            validate_id_token(
+                signer.token("RS256", id_claims), config, ISSUER, nonce=None
+            )
+            == id_claims
+        )
+
+    @respx.mock
     def test_key_declaring_alg_is_not_bound_further(self, signer):
         _mock_op({**signer.public_jwk, "alg": "RS256"})
         first = sync_tv.validate_token(signer.token("RS256"), _config(), ISSUER)
@@ -231,6 +276,13 @@ class TestKeyAlgorithmBindings:
 
         with pytest.raises(KeyAlgorithmMismatchException):
             bindings.bind({**RSA_KEY, "kid": "renamed"}, "PS256")
+
+    def test_certificate_metadata_does_not_split_a_key(self):
+        bindings = KeyAlgorithmBindings()
+        bindings.bind({**RSA_KEY, "x5t": "thumbprint-1"}, "RS256")
+
+        with pytest.raises(KeyAlgorithmMismatchException):
+            bindings.bind({**RSA_KEY, "kid": "alias", "x5t": "thumbprint-2"}, "PS256")
 
     def test_key_declaring_alg_is_left_to_the_declared_check(self):
         bindings = KeyAlgorithmBindings()

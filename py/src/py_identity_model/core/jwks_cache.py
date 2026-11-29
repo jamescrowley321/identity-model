@@ -358,8 +358,10 @@ def resolve_disco_ttl(cache_control: str | None, default_ttl: float) -> float:
     return default_ttl
 
 
-# JWK members that name or describe a key rather than carry its material.
-_KEY_LABEL_MEMBERS = frozenset({"kid", "alg", "use", "key_ops"})
+# The JWK members that carry public key material (RFC 7518 §6, RFC 8037 §2).
+# Names, uses and certificate metadata (kid, x5c, x5t, ...) are left out, so
+# two JWKs with the same material are one key.
+_KEY_MATERIAL_MEMBERS = ("kty", "crv", "n", "e", "x", "y", "k")
 
 
 class KeyAlgorithmBindings:
@@ -371,7 +373,8 @@ class KeyAlgorithmBindings:
     not is bound here to the algorithm of the first token it validates, and
     a later token with another algorithm is refused. One instance belongs to
     one cached JWK Set, so a refetched or cleared set starts unbound. A key is
-    identified by its material, not its ``kid``. Thread-safe.
+    identified by its material (``kty``, ``crv``, ``n``, ``e``, ``x``, ``y``,
+    ``k``), not its ``kid`` or certificate metadata. Thread-safe.
     """
 
     def __init__(self) -> None:
@@ -381,8 +384,9 @@ class KeyAlgorithmBindings:
     def bind(self, key: dict, alg: str) -> None:
         """Bind *key* to *alg*, or check it against its earlier binding.
 
-        Call only after a token signed with *alg* has validated with *key*,
-        so a token that fails cannot bind a key.
+        Call only after a token signed with *alg* has passed every check of
+        the entry point that validated it, so a refused token cannot bind a
+        key.
 
         Raises:
             KeyAlgorithmMismatchException: If *key* declares no ``alg`` and is
@@ -391,8 +395,7 @@ class KeyAlgorithmBindings:
         if key.get("alg"):
             return
         material = json.dumps(
-            {k: v for k, v in key.items() if k not in _KEY_LABEL_MEMBERS},
-            sort_keys=True,
+            {k: key[k] for k in _KEY_MATERIAL_MEMBERS if k in key}, sort_keys=True
         )
         with self._lock:
             bound = self._algorithms.setdefault(material, alg)
@@ -421,23 +424,45 @@ class JwksCacheEntry:
     )
 
 
-def bind_cached_key_algorithm(
+@dataclass(frozen=True)
+class PendingKeyBinding:
+    """A key and algorithm to bind once a token has passed every check.
+
+    ``bindings`` is ``None`` when no cached JWK Set supplied the key (manual
+    mode, or a set no longer cached), and :meth:`commit` then binds nothing.
+    """
+
+    bindings: KeyAlgorithmBindings | None = None
+    key: dict | None = None
+    alg: str | None = None
+
+    def commit(self) -> None:
+        """Bind the key; see :meth:`KeyAlgorithmBindings.bind`.
+
+        Raises:
+            KeyAlgorithmMismatchException: If the key is bound to another
+                algorithm.
+        """
+        if self.bindings is not None and self.key is not None and self.alg:
+            self.bindings.bind(self.key, self.alg)
+
+
+def pending_key_binding(
     cache: OrderedDict[JwksCacheKey, JwksCacheEntry],
     cache_key: JwksCacheKey,
     key: dict,
     alg: str,
-) -> None:
-    """Bind *key* to *alg* in the cached JWK Set at *cache_key*.
+) -> PendingKeyBinding:
+    """The binding of *key* to *alg* in the cached JWK Set at *cache_key*.
 
-    Called after a token validates. A set that is no longer cached (cleared,
+    Taken when the signature has verified and committed by the public entry
+    point after its last check. A set that is no longer cached (cleared,
     evicted) holds no binding, as a refetched one would not.
-
-    Raises:
-        KeyAlgorithmMismatchException: See :meth:`KeyAlgorithmBindings.bind`.
     """
     entry = cache.get(cache_key)
-    if entry is not None:
-        entry.key_algorithms.bind(key, alg)
+    return PendingKeyBinding(
+        entry.key_algorithms if entry is not None else None, key, alg
+    )
 
 
 @dataclass
@@ -607,14 +632,15 @@ __all__ = [
     "DiscoCacheEntry",
     "JwksCacheEntry",
     "KeyAlgorithmBindings",
+    "PendingKeyBinding",
     "apply_disco_cache_outcome",
     "apply_jwks_cache_outcome",
-    "bind_cached_key_algorithm",
     "clear_cache_locked",
     "is_cache_expired",
     "is_uncacheable",
     "is_uncacheable_for_jwks",
     "parse_max_age",
+    "pending_key_binding",
     "resolve_disco_ttl",
     "resolve_ttl",
     "should_attempt_kid_miss_refresh",
