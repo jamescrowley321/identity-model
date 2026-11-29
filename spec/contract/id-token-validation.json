@@ -409,11 +409,7 @@
         "status": "matches"
       },
       "rust": {
-        "status": "diverges",
-        "note": "require_exp(false) on the base options drops the exp requirement.",
-        "issues": [
-          1151
-        ]
+        "status": "matches"
       }
     },
     {

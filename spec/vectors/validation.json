@@ -223,11 +223,11 @@
     },
     {
       "id": "JWT-013",
-      "title": "Reject token missing iat",
-      "given": "A signed JWT without an iat claim",
-      "when": "The token is validated",
-      "then": "Validation fails because iat is required",
-      "references": ["RFC 7519 §4.1.6"],
+      "title": "Reject an access token missing iat",
+      "given": "A signed JWT access token without an iat claim",
+      "when": "The token is validated as an access token",
+      "then": "Validation fails because iat is REQUIRED in a JWT access token",
+      "references": ["RFC 9068 §2.2", "RFC 7519 §4.1.6"],
       "vectors": [
         {
           "token": {
@@ -384,6 +384,25 @@
           "token": {"static": "validation/malformed-signature-base64-token.txt"},
           "options": {"now": "2023-11-14T22:13:20Z"},
           "expect": {"outcome": "reject", "error": "malformed"}
+        }
+      ]
+    },
+    {
+      "id": "JWT-018",
+      "title": "Reject an access token missing exp",
+      "given": "A signed JWT access token without an exp claim",
+      "when": "The token is validated as an access token",
+      "then": "Validation fails because exp is REQUIRED in a JWT access token; no option relaxes this",
+      "references": ["RFC 9068 §2.2", "RFC 7519 §4.1.4"],
+      "vectors": [
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
         }
       ]
     }

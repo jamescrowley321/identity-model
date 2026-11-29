@@ -22,6 +22,10 @@
     {
       "ref": "RFC 9701 §8.1",
       "url": "https://www.rfc-editor.org/rfc/rfc9701#section-8.1"
+    },
+    {
+      "ref": "RFC 9068 §2.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9068#section-2.2"
     }
   ],
   "vectors": [
@@ -440,8 +444,12 @@
     },
     {
       "id": "exp_iat_presence",
-      "rule": "exp and iat are checked when present; neither is required on an access token.",
+      "rule": "exp and iat are REQUIRED on an access token; a token missing either is rejected and no option relaxes this.",
       "spec": [
+        {
+          "ref": "RFC 9068 §2.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc9068#section-2.2"
+        },
         {
           "ref": "RFC 7519 §4.1.4",
           "url": "https://www.rfc-editor.org/rfc/rfc7519#section-4.1.4"
@@ -452,12 +460,10 @@
         }
       ],
       "go": {
-        "status": "diverges",
-        "note": "Requires both iat and exp."
+        "status": "matches"
       },
       "rust": {
-        "status": "diverges",
-        "note": "Requires iat, and exp unless require_exp(false)."
+        "status": "matches"
       }
     },
     {
@@ -583,6 +589,19 @@
         "issues": [
           993
         ]
+      }
+    },
+    {
+      "kind": "missing_time_claim",
+      "python": "TokenValidationException (TokenValidationErrorKind.EXPIRATION or ISSUED_AT)",
+      "when": "exp or iat is absent (RFC 9068 §2.2).",
+      "go": {
+        "name": "*ClaimValidationError{Claim: exp | iat}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::MissingClaim",
+        "status": "matches"
       }
     },
     {
