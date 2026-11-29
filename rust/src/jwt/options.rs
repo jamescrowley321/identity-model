@@ -325,4 +325,67 @@ mod tests {
             .build();
         assert_eq!(opts.allowed_algorithms, DEFAULT_ALLOWED_ALGORITHMS);
     }
+
+    const DEFAULT_ALGS_DEBUG: &str = "[\"RS256\", \"RS384\", \"RS512\", \"PS256\", \
+        \"PS384\", \"PS512\", \"ES256\", \"ES384\", \"EdDSA\"]";
+
+    // The Debug output lists every setting and stands a placeholder in for the
+    // claims validator (a trait object has no Debug of its own).
+    #[test]
+    fn options_debug_lists_every_setting() {
+        let expected = format!(
+            "ValidationOptions {{ expected_issuer: None, expected_audience: None, \
+             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
+             claims_validator: None }}"
+        );
+        assert_eq!(format!("{:?}", ValidationOptions::new()), expected);
+    }
+
+    #[test]
+    fn options_debug_shows_configured_values_and_validator_placeholder() {
+        let opts = ValidationOptions::builder()
+            .issuer("https://issuer.example.com")
+            .audience("api")
+            .expected_nonce("n")
+            .clock_skew(Duration::from_secs(5))
+            .required_claims(["scope"])
+            .allowed_algorithms(["RS256"])
+            .require_nbf(true)
+            .claims_validator(crate::from_fn(|_| Ok(())))
+            .build();
+        let expected = "ValidationOptions { \
+            expected_issuer: Some(\"https://issuer.example.com\"), \
+            expected_audience: Some(\"api\"), expected_nonce: Some(\"n\"), \
+            clock_skew: 5s, required_claims: [\"scope\"], \
+            allowed_algorithms: [\"RS256\"], require_nbf: true, \
+            claims_validator: Some(\"<claims_validator>\") }";
+        assert_eq!(format!("{opts:?}"), expected);
+    }
+
+    #[test]
+    fn builder_debug_lists_every_setting() {
+        let expected = format!(
+            "ValidationOptionsBuilder {{ expected_issuer: None, expected_audience: None, \
+             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
+             claims_validator: None }}"
+        );
+        assert_eq!(format!("{:?}", ValidationOptions::builder()), expected);
+    }
+
+    #[test]
+    fn builder_debug_shows_validator_placeholder() {
+        let builder = ValidationOptions::builder()
+            .issuer("https://issuer.example.com")
+            .claims_validator(crate::from_fn(|_| Ok(())));
+        let expected = format!(
+            "ValidationOptionsBuilder {{ \
+             expected_issuer: Some(\"https://issuer.example.com\"), expected_audience: None, \
+             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
+             claims_validator: Some(\"<claims_validator>\") }}"
+        );
+        assert_eq!(format!("{builder:?}"), expected);
+    }
 }
