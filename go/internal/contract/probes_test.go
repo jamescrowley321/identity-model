@@ -363,8 +363,8 @@ var inputProbes = map[string]probe{
 		_, errClaims := jwt.RequireClaims()
 		_, errScopes := jwt.RequireScopes()
 		return collect(map[string]string{
-			"RequireClaims()": refused(nil, errClaims),
-			"RequireScopes()": refused(nil, errScopes),
+			"RequireClaims()": untyped(nil, errClaims),
+			"RequireScopes()": untyped(nil, errScopes),
 		})
 	}},
 	"client-credentials/inputs/address": {check: func(*testing.T) []string {
@@ -378,8 +378,8 @@ var inputProbes = map[string]probe{
 		_, errMethod := key.Proof("", "https://rs.example.com/r")
 		_, errURI := key.Proof(http.MethodPost, "")
 		return collect(map[string]string{
-			"empty method": refused(nil, errMethod),
-			"empty uri":    refused(nil, errURI),
+			"empty method": untyped(nil, errMethod),
+			"empty uri":    untyped(nil, errURI),
 		})
 	}},
 	// Python requires replay_cache on DPoPVerificationOptions: verification
@@ -387,7 +387,7 @@ var inputProbes = map[string]probe{
 	// without any replay store refuses to verify.
 	"dpop/inputs/replay_cache": {check: func(t *testing.T) []string {
 		_, err := dpop.VerifyProof(dpopProof(t), http.MethodPost, "https://rs.example.com/r")
-		if why := refused(nil, err); why != "" {
+		if why := untyped(nil, err); why != "" {
 			return []string{"VerifyProof with no replay store: " + why}
 		}
 		return nil
@@ -396,7 +396,7 @@ var inputProbes = map[string]probe{
 		set, rec := keySetRecorder(t)
 		_, err := idtoken.ValidateIDToken(ctx(t), "", set,
 			idtoken.WithIssuer(idIssuer), idtoken.WithClientID(idClientID), idtoken.WithNonce(idNonce))
-		return collect(map[string]string{"empty rawToken": refused(rec, err)})
+		return collect(map[string]string{"empty rawToken": refusedAs[*jwt.MalformedTokenError](rec, err)})
 	}},
 	"jwks/inputs/address": {check: func(t *testing.T) []string {
 		rec := newRecorder(t)
@@ -406,7 +406,7 @@ var inputProbes = map[string]probe{
 	"jwt-validation/inputs/jwt": {check: func(t *testing.T) []string {
 		set, rec := keySetRecorder(t)
 		_, err := jwt.Validate(ctx(t), "", set, jwt.WithExpectedIssuer(idIssuer), jwt.WithExpectedAudience(idClientID))
-		return collect(map[string]string{"empty rawToken": refused(rec, err)})
+		return collect(map[string]string{"empty rawToken": refusedAs[*jwt.MalformedTokenError](rec, err)})
 	}},
 	"jwt-validation/inputs/perform_disco": {check: probeJWTDiscoveryMode},
 	"refresh-token/inputs/address": {
@@ -419,7 +419,7 @@ var inputProbes = map[string]probe{
 		rec := newRecorder(t)
 		_, err := token.TokenExchange(ctx(t), rec.url("/token"), "", "secret", "subject", token.TokenTypeAccessToken,
 			token.WithInsecureAllowHTTP(), token.WithHTTPClient(rec.client()))
-		return collect(map[string]string{"empty clientID": refused(rec, err)})
+		return collect(map[string]string{"empty clientID": untyped(rec, err)})
 	}},
 	// Required positional; the manifest gives empty no meaning, so only
 	// omission is checked.
@@ -440,14 +440,14 @@ func authCode(t *testing.T, code string, opts ...token.Option) string {
 	rec := newRecorder(t)
 	opts = append(opts, token.WithInsecureAllowHTTP(), token.WithHTTPClient(rec.client()))
 	_, err := token.AuthorizationCode(ctx(t), rec.url("/token"), "cid", code, redirectURI, opts...)
-	return refused(rec, err)
+	return untyped(rec, err)
 }
 
 func clientCredentials(t *testing.T, clientID, secret string, opts ...token.Option) string {
 	rec := newRecorder(t)
 	opts = append(opts, token.WithInsecureAllowHTTP(), token.WithHTTPClient(rec.client()))
 	_, err := token.ClientCredentials(ctx(t), rec.url("/token"), clientID, secret, opts...)
-	return refused(rec, err)
+	return untyped(rec, err)
 }
 
 func tokenExchange(t *testing.T, subject, subjectType string, check func(*recorder, error) string, opts ...token.Option) string {
@@ -468,7 +468,7 @@ func refusedExchange(r *recorder, err error) string {
 func validateIDToken(t *testing.T, claims map[string]any, opts ...idtoken.Option) string {
 	set, rec := keySetRecorder(t)
 	_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, claims), set, opts...)
-	return refused(rec, err)
+	return untyped(rec, err)
 }
 
 func fetchUserInfo(t *testing.T, opts ...userinfo.Option) string {
@@ -476,7 +476,7 @@ func fetchUserInfo(t *testing.T, opts ...userinfo.Option) string {
 	rec.body = []byte(`{"sub":"` + idSubject + `"}`)
 	opts = append(opts, userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
 	_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "access-token", opts...)
-	return refused(rec, err)
+	return untyped(rec, err)
 }
 
 // Typed function values of the entry points whose omitted vector is a
@@ -577,7 +577,7 @@ var contractCases = map[string]contractCase{
 			rec := newRecorder(t)
 			_, err := introspection.Introspect(ctx(t), rec.url("/introspect"), "cid", "secret", "",
 				introspection.WithInsecureAllowHTTP(), introspection.WithHTTPClient(rec.client()))
-			return refused(rec, err)
+			return untyped(rec, err)
 		},
 	}},
 	"revocation/inputs/token": {vectors: map[string]vectorFunc{
@@ -598,13 +598,13 @@ var contractCases = map[string]contractCase{
 	"token-exchange/inputs/subject_token_type": {vectors: map[string]vectorFunc{
 		ModeOmitted: cannotOmit(pinTokenExchange),
 		ModeEmpty: func(t *testing.T) string {
-			return tokenExchange(t, "subject", "", refused)
+			return tokenExchange(t, "subject", "", refusedExchange)
 		},
 	}},
 	"token-exchange/inputs/actor_token_type": {vectors: map[string]vectorFunc{
 		ModeOmitted: cannotOmit(pinActorToken),
 		ModeEmpty: func(t *testing.T) string {
-			return tokenExchange(t, "subject", token.TokenTypeAccessToken, refused, token.WithActorToken("actor", ""))
+			return tokenExchange(t, "subject", token.TokenTypeAccessToken, refusedExchange, token.WithActorToken("actor", ""))
 		},
 	}},
 	"userinfo/inputs/expected_sub": {vectors: map[string]vectorFunc{

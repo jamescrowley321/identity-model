@@ -2,12 +2,15 @@ package contract
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/jamescrowley321/identity-model/go/pkg/jwt"
 )
 
 func sortedKeys[K cmp.Ordered, V any](m map[K]V) []K {
@@ -158,5 +161,45 @@ func TestManifestShape(t *testing.T) {
 				t.Fatalf("error = %v, want one containing %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestVerdictHelpers pins the rule that keeps a matches verdict honest: only a
+// typed refusal before any request passes. untyped never passes, so an item
+// probed with it cannot read matches.
+func TestVerdictHelpers(t *testing.T) {
+	plain := errors.New("message only")
+	typed := &jwt.MalformedTokenError{Reason: "empty"}
+	cases := map[string]struct {
+		why      string
+		wantPass bool
+	}{
+		"untyped refusal":         {why: untyped(nil, plain)},
+		"untyped no error":        {why: untyped(nil, nil)},
+		"refusedAs wrong type":    {why: refusedAs[*jwt.MalformedTokenError](nil, plain)},
+		"refusedAs typed":         {why: refusedAs[*jwt.MalformedTokenError](nil, typed), wantPass: true},
+		"refusedIs wrong error":   {why: refusedIs(nil, plain, jwt.ErrMalformedToken)},
+		"refusedIs sentinel":      {why: refusedIs(nil, typed, jwt.ErrMalformedToken), wantPass: true},
+		"refusedAs typed no call": {why: refusedAs[*jwt.MalformedTokenError](nil, nil)},
+	}
+	for _, name := range sortedKeys(cases) {
+		tc := cases[name]
+		t.Run(name, func(t *testing.T) {
+			if passed := tc.why == ""; passed != tc.wantPass {
+				t.Fatalf("passed = %v, want %v (verdict %q)", passed, tc.wantPass, tc.why)
+			}
+		})
+	}
+}
+
+// TestVectorsShape pins LoadVectors: a case with no vectors would pass
+// vacuously, so it is rejected.
+func TestVectorsShape(t *testing.T) {
+	fsys := fstest.MapFS{"v.json": {Data: []byte(`{"capability":"x","spec":"s","spec_url":"u",
+		"tests":[{"id":"CFG-X","title":"t","given":"g","when":"w","then":"t",
+		"contract":{"capability":"c","input":"i"},"vectors":[]}]}`)}}
+	_, err := LoadVectors(fsys, "v.json")
+	if err == nil || !strings.Contains(err.Error(), "CFG-X has no vectors") {
+		t.Fatalf("error = %v, want one naming CFG-X with no vectors", err)
 	}
 }

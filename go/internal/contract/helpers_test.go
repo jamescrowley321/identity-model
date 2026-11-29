@@ -99,10 +99,12 @@ func (r *recorder) reset() {
 	r.roundTrip.Store(0)
 }
 
-// refused is the configuration-error verdict for one call: "" when err is
-// non-nil and nothing reached the recorder, otherwise why the call was not
-// refused before any request.
-func refused(r *recorder, err error) string {
+// beforeRequest is the request half of a configuration-error verdict: "" when
+// err is non-nil and nothing reached the recorder, otherwise why the call was
+// not refused before any request. It never passes a verdict on its own: the
+// contract requires a typed configuration error, so every passing verdict
+// comes from refusedAs or refusedIs.
+func beforeRequest(r *recorder, err error) string {
 	n := int64(0)
 	if r != nil {
 		n = r.attempts()
@@ -118,10 +120,22 @@ func refused(r *recorder, err error) string {
 	return ""
 }
 
-// refusedAs is refused plus a typed-error check: the error must match T via
+// untyped is the verdict of a call whose refusal the library does not type:
+// it never passes. A refusal before any request still fails, because an error
+// the caller can only match by message is not a typed configuration error
+// (spec/contract/README.md). The story that closes the gap gives the library a
+// typed error and moves the probe to refusedAs/refusedIs.
+func untyped(r *recorder, err error) string {
+	if why := beforeRequest(r, err); why != "" {
+		return why
+	}
+	return fmt.Sprintf("refused before any request, but with an untyped error %T (%v): no library error type to match", err, err)
+}
+
+// refusedAs is beforeRequest plus a typed-error check: the error must match T via
 // errors.As.
 func refusedAs[T error](r *recorder, err error) string {
-	if why := refused(r, err); why != "" {
+	if why := beforeRequest(r, err); why != "" {
 		return why
 	}
 	var target T
@@ -131,9 +145,9 @@ func refusedAs[T error](r *recorder, err error) string {
 	return ""
 }
 
-// refusedIs is refused plus a sentinel check via errors.Is.
+// refusedIs is beforeRequest plus a sentinel check via errors.Is.
 func refusedIs(r *recorder, err, sentinel error) string {
-	if why := refused(r, err); why != "" {
+	if why := beforeRequest(r, err); why != "" {
 		return why
 	}
 	if !errors.Is(err, sentinel) {
