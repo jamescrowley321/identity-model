@@ -254,7 +254,7 @@
     {
       "kind": "invalid_argument",
       "python": "ValueError",
-      "when": "Empty endpoint, a reserved extra parameter, unpaired or unknown PKCE method.",
+      "when": "Empty endpoint, a reserved extra parameter, an endpoint query that already names a reserved or extra parameter (RFC 6749 §3.1), unpaired or unknown PKCE method.",
       "python_status": {
         "status": "diverges",
         "note": "ValueError, not a typed error.",
