@@ -539,15 +539,36 @@ def build_vector_runners() -> dict[tuple[str, str], Callable[[str], bool]]:
 
 
 def load_config_vectors() -> dict:
-    """Load configuration-errors.json, refusing a case with no vectors.
+    """Load configuration-errors.json, refusing a vacuous or ambiguous case.
 
     A case with an empty ``vectors`` list would pass vacuously (``all([])``)
-    in both the vector runner and the drift probe built from it.
+    in both the vector runner and the drift probe built from it. A duplicate
+    case id, input or vector name would let a later result overwrite an
+    earlier failure.
     """
     data = json.loads(CONFIG_VECTORS_PATH.read_text())
     empty = [case["id"] for case in data["tests"] if not case["vectors"]]
     if empty:
         raise ValueError(f"configuration-errors.json: cases with no vectors: {empty}")
+    ids: set[str] = set()
+    inputs: dict[tuple[str, str], str] = {}
+    for case in data["tests"]:
+        case_id = case["id"]
+        if case_id in ids:
+            raise ValueError(f"configuration-errors.json: duplicate case id {case_id}")
+        ids.add(case_id)
+        key = (case["contract"]["capability"], case["contract"]["input"])
+        if key in inputs:
+            raise ValueError(
+                f"configuration-errors.json: {inputs[key]} and {case_id} both cover {key}"
+            )
+        inputs[key] = case_id
+        names = [vector["name"] for vector in case["vectors"]]
+        for name in names:
+            if names.count(name) > 1:
+                raise ValueError(
+                    f"configuration-errors.json: {case_id}: duplicate vector name {name!r}"
+                )
     return data
 
 

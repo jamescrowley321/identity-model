@@ -77,6 +77,48 @@ def test_a_case_with_no_vectors_is_refused(
         load_config_vectors()
 
 
+def _case(case_id: str, inp: str, names: list[str]) -> dict:
+    return {
+        "id": case_id,
+        "contract": {"capability": "c", "input": inp},
+        "vectors": [{"name": name, "mode": "empty"} for name in names],
+    }
+
+
+@pytest.mark.parametrize(
+    ("tests", "message"),
+    [
+        pytest.param(
+            [_case("CFG-X", "a", ["empty"]), _case("CFG-X", "b", ["empty"])],
+            "duplicate case id CFG-X",
+            id="duplicate-id",
+        ),
+        pytest.param(
+            [_case("CFG-X", "a", ["empty"]), _case("CFG-Y", "a", ["empty"])],
+            "CFG-X and CFG-Y both cover",
+            id="duplicate-input",
+        ),
+        pytest.param(
+            [_case("CFG-X", "a", ["empty", "empty"])],
+            "CFG-X: duplicate vector name 'empty'",
+            id="duplicate-vector-name",
+        ),
+    ],
+)
+def test_duplicates_are_refused(
+    tests: list[dict],
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later vector with the same id or name would hide an earlier failure."""
+    path = tmp_path / "configuration-errors.json"
+    path.write_text(json.dumps({"tests": tests}))
+    monkeypatch.setattr(contract_manifest, "CONFIG_VECTORS_PATH", path)
+    with pytest.raises(ValueError, match=message):
+        load_config_vectors()
+
+
 def test_every_case_has_a_python_runner() -> None:
     assert set(_RUNNERS) == _MUST
 
