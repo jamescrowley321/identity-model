@@ -47,16 +47,25 @@
       {
         "name": "token.GenerateCodeVerifier()",
         "status": "diverges",
-        "note": "Fixed 43 characters; no length."
+        "note": "Fixed 43 characters; no length.",
+        "issues": [
+          1235
+        ]
       },
       {
         "name": "token.S256Challenge(verifier)",
         "status": "diverges",
-        "note": "S256 only; no plain."
+        "note": "S256 only; no plain.",
+        "issues": [
+          1235
+        ]
       },
       {
         "status": "missing",
-        "note": "No pair helper."
+        "note": "No pair helper.",
+        "issues": [
+          1235
+        ]
       }
     ]
   },
@@ -66,12 +75,18 @@
       {
         "name": "PkceChallenge::generate()",
         "status": "diverges",
-        "note": "Fixed 43 characters, S256; no length."
+        "note": "Fixed 43 characters, S256; no length.",
+        "issues": [
+          1235
+        ]
       },
       {
         "name": "token::s256_challenge(verifier)",
         "status": "diverges",
-        "note": "S256 only; not re-exported at the crate root."
+        "note": "S256 only; not re-exported at the crate root.",
+        "issues": [
+          1235
+        ]
       },
       {
         "name": "PkceChallenge::generate()",
@@ -96,11 +111,17 @@
       ],
       "go": {
         "status": "missing",
-        "note": "Always 43 characters."
+        "note": "Always 43 characters.",
+        "issues": [
+          1235
+        ]
       },
       "rust": {
         "status": "missing",
-        "note": "Always 43 characters."
+        "note": "Always 43 characters.",
+        "issues": [
+          1235
+        ]
       }
     },
     {
@@ -117,11 +138,17 @@
       ],
       "go": {
         "status": "diverges",
-        "note": "S256 only."
+        "note": "S256 only.",
+        "issues": [
+          1235
+        ]
       },
       "rust": {
         "status": "diverges",
-        "note": "S256 only."
+        "note": "S256 only.",
+        "issues": [
+          1235
+        ]
       }
     }
   ],

@@ -176,7 +176,10 @@
       },
       "rust": {
         "status": "missing",
-        "note": "No scope on the code exchange."
+        "note": "No scope on the code exchange.",
+        "issues": [
+          1231
+        ]
       }
     },
     {

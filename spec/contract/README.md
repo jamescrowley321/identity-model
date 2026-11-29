@@ -131,6 +131,10 @@ The manifest is data. These consumers read it:
   configuration error), and each error kind maps to a typed error. An item marked `matches`
   that the code contradicts fails the test, and so does an item marked `diverges` or `missing`
   that the code now satisfies, so the manifest cannot go stale in either direction. A
+  refusal counts only when it is typed (Python `ConfigurationException` or the entry point's
+  typed exception, Go an exported error struct or sentinel checked with `errors.As`/`errors.Is`,
+  Rust a dedicated variant); a refusal with a message-only or untyped error keeps the item a
+  known gap, so it can never read `matches`. A
   signature-level gap a compiled language cannot observe at run time (a missing entry point or
   parameter) is held as a static known gap with a reason; it fails as soon as the manifest says
   `matches`, and the story that closes it replaces it with a real probe. The drift tests are

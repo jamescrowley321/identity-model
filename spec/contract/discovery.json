@@ -73,8 +73,11 @@
       },
       "rust": {
         "name": "issuer_url",
-        "status": "matches",
-        "note": "Empty returns DiscoveryError::Other before any request."
+        "status": "diverges",
+        "note": "Empty returns DiscoveryError::Other(IdentityError::Validation) before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
       }
     },
     {

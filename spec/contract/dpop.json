@@ -306,12 +306,18 @@
       "go": {
         "name": "WithMaxIATAge",
         "status": "diverges",
-        "note": "60 s default; no separate leeway."
+        "note": "60 s default; no separate leeway.",
+        "issues": [
+          1234
+        ]
       },
       "rust": {
         "name": "DpopVerifyOptions max_iat_age",
         "status": "diverges",
-        "note": "60 s default; no separate leeway."
+        "note": "60 s default; no separate leeway.",
+        "issues": [
+          1234
+        ]
       }
     }
   ],

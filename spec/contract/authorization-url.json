@@ -246,11 +246,8 @@
         ]
       },
       "rust": {
-        "status": "missing",
-        "note": "No nonce parameter.",
-        "issues": [
-          1004
-        ]
+        "name": "nonce: Option<&str>",
+        "status": "matches"
       }
     },
     {

@@ -456,7 +456,7 @@
       },
       "rust": {
         "status": "diverges",
-        "note": "Not enforced unless the base audience is set.",
+        "note": "validate_id_token enforces it (no client_id and no base audience is IdTokenClientIdRequired); validate_id_token_claims with no client_id accepts a token whose aud is only a trusted audience.",
         "issues": [
           1166,
           1210

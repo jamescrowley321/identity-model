@@ -76,8 +76,11 @@
       },
       "rust": {
         "name": "subject_token",
-        "status": "matches",
-        "note": "'' is IdentityError::Validation before any request."
+        "status": "diverges",
+        "note": "'' is IdentityError::Validation before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
       }
     },
     {
@@ -106,7 +109,11 @@
       },
       "rust": {
         "name": "subject_token_type",
-        "status": "matches"
+        "status": "diverges",
+        "note": "'' is IdentityError::Validation before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
       }
     },
     {
@@ -135,7 +142,11 @@
       },
       "rust": {
         "name": "TokenExchangeRequest actor token and type",
-        "status": "matches"
+        "status": "diverges",
+        "note": "'' is IdentityError::Validation before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
       }
     },
     {

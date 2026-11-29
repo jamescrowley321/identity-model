@@ -114,8 +114,11 @@
         ]
       },
       "go": {
-        "status": "matches",
-        "note": "Empty list returns an error."
+        "status": "diverges",
+        "note": "An empty list returns an untyped errors.New error.",
+        "issues": [
+          1239
+        ]
       },
       "rust": {
         "status": "matches",

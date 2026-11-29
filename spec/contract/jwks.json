@@ -101,8 +101,11 @@
       },
       "rust": {
         "name": "uri",
-        "status": "matches",
-        "note": "Empty returns IdentityError::Validation before any request."
+        "status": "diverges",
+        "note": "Empty returns IdentityError::Validation before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
       }
     },
     {

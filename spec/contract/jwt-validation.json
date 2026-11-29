@@ -61,7 +61,10 @@
       {
         "name": "validate_token(token, &JsonWebKey, &ValidationOptions)",
         "status": "diverges",
-        "note": "Manual mode only: one key."
+        "note": "Manual mode only: one key.",
+        "issues": [
+          998
+        ]
       },
       {
         "name": "validate_token_with_jwks(token, &JwksClient, jwks_uri, &ValidationOptions)",
