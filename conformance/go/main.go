@@ -14,7 +14,10 @@
 //	RP_LOG_DIR           per-test log directory ("" disables)
 //	RP_EXTRA_CA_FILE     extra trusted certificate (default /certs/nginx-selfsigned.crt)
 //	RP_ALLOWED_ISSUER_ORIGINS comma-separated issuer origins (scheme://host[:port])
-//	                     the harness may contact; unset allows any issuer
+//	                     the harness may contact; required ("*" allows any issuer)
+//
+// Started as root (the container default), the harness first switches to the
+// owner of RP_LOG_DIR, or uid/gid 65532 when root owns it.
 package main
 
 import (
@@ -41,6 +44,10 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe /health on RP_PORT and exit 0 when it answers 200")
 	flag.Parse()
 
+	if err := dropPrivileges(os.Getenv("RP_LOG_DIR")); err != nil {
+		slog.Error("drop root privileges", "error", err)
+		os.Exit(1)
+	}
 	port := getenv("RP_PORT", "8890")
 	if *healthcheck {
 		target, err := probeAddr(os.Getenv("RP_LISTEN_ADDR"), port)
@@ -63,11 +70,11 @@ func main() {
 		os.Exit(1)
 	}
 	h := newServer(serverConfig{
-		rpBaseURL:            rpBaseURL,
-		opFacingBaseURL:      strings.TrimRight(getenv("RP_INTERNAL_BASE_URL", rpBaseURL), "/"),
-		logDir:               os.Getenv("RP_LOG_DIR"),
-		httpClient:           newOPClient(roots),
-		allowedIssuerOrigins: allowed,
+		rpBaseURL:       rpBaseURL,
+		opFacingBaseURL: strings.TrimRight(getenv("RP_INTERNAL_BASE_URL", rpBaseURL), "/"),
+		logDir:          os.Getenv("RP_LOG_DIR"),
+		httpClient:      newOPClient(roots),
+		allowedIssuers:  allowed,
 	})
 	addr, err := listenAddr(os.Getenv("RP_LISTEN_ADDR"), port)
 	if err != nil {
