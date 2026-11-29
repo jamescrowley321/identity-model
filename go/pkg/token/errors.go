@@ -65,6 +65,11 @@ var (
 	// called with an empty clientID: the client identifier is REQUIRED whether
 	// the client authenticates or not (RFC 6749 §2.3.1, §3.2.1).
 	ErrClientIDRequired = errors.New("token: configuration error: the client_id is required")
+	// ErrClientSecretRequired is returned, before any request, when
+	// [ClientCredentials] is called with an empty clientSecret: the grant is
+	// for confidential clients only and the client MUST authenticate
+	// (RFC 6749 §4.4, §4.4.2), so it is never sent as a public request.
+	ErrClientSecretRequired = errors.New("token: configuration error: the client secret is required for the client credentials grant")
 )
 
 func (e *TokenError) Is(target error) bool   { return target == ErrTokenResponse }

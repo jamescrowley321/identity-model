@@ -566,3 +566,61 @@ func TestTokenRequests_RejectEmptyClientID(t *testing.T) {
 		})
 	}
 }
+
+// The client credentials grant is for confidential clients only and the client
+// MUST authenticate (RFC 6749 §4.4, §4.4.2): an empty clientSecret is refused
+// with ErrClientSecretRequired before any request, never sent as a public
+// request, whichever ClientAuthMethod is configured.
+func TestClientCredentials_RejectsEmptySecret(t *testing.T) {
+	for name, opts := range map[string][]Option{
+		"default basic": {WithInsecureAllowHTTP()},
+		"post":          {WithClientAuth(ClientSecretPost), WithInsecureAllowHTTP()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got capturedRequest
+			srv := newTokenServer(t, http.StatusOK, successBody, &got)
+
+			_, err := ClientCredentials(context.Background(), srv.URL, "cid", "", opts...)
+			if !errors.Is(err, ErrClientSecretRequired) {
+				t.Fatalf("error = %v, want ErrClientSecretRequired", err)
+			}
+			if errors.Is(err, ErrRequest) || errors.Is(err, ErrClientIDRequired) {
+				t.Errorf("error = %v also matches another sentinel", err)
+			}
+			if got.method != "" {
+				t.Error("an empty client secret must be refused before the network, but the server was called")
+			}
+		})
+	}
+}
+
+// With both clientID and clientSecret empty the client_id refusal wins, as in
+// Python: the client is identified before it is authenticated.
+func TestClientCredentials_EmptyClientIDBeforeEmptySecret(t *testing.T) {
+	var got capturedRequest
+	srv := newTokenServer(t, http.StatusOK, successBody, &got)
+
+	_, err := ClientCredentials(context.Background(), srv.URL, "", "", WithInsecureAllowHTTP())
+	if !errors.Is(err, ErrClientIDRequired) {
+		t.Fatalf("error = %v, want ErrClientIDRequired", err)
+	}
+	if got.method != "" {
+		t.Error("the server was called")
+	}
+}
+
+// The refusal is the client credentials grant's alone: a public client's
+// authorization code exchange still goes out with client_id in the body.
+func TestAuthorizationCode_PublicClientStillAllowed(t *testing.T) {
+	var got capturedRequest
+	srv := newTokenServer(t, http.StatusOK, successBody, &got)
+
+	_, err := AuthorizationCode(context.Background(), srv.URL, "cid", "code", "https://rp.example.com/cb",
+		WithCodeVerifier(strings.Repeat("v", 43)), WithInsecureAllowHTTP())
+	if err != nil {
+		t.Fatalf("error = %v, want nil", err)
+	}
+	if got.method != http.MethodPost {
+		t.Fatalf("method = %q, want POST", got.method)
+	}
+}

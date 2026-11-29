@@ -232,6 +232,15 @@ func TestIntegration_TokenRequests_RefuseEmptyInputsBeforeRequest(t *testing.T) 
 			_, err := token.ClientCredentials(ctx, endpoint, "", tc.ClientSecret, opts...)
 			return err
 		}},
+		"empty clientSecret, client_credentials": {token.ErrClientSecretRequired, func(opts ...token.Option) error {
+			_, err := token.ClientCredentials(ctx, endpoint, tc.ClientID, "", opts...)
+			return err
+		}},
+		"empty clientSecret, client_credentials post": {token.ErrClientSecretRequired, func(opts ...token.Option) error {
+			_, err := token.ClientCredentials(ctx, endpoint, tc.ClientID, "",
+				append(opts, token.WithClientAuth(token.ClientSecretPost))...)
+			return err
+		}},
 		"empty clientID, authorization_code": {token.ErrClientIDRequired, func(opts ...token.Option) error {
 			_, err := token.AuthorizationCode(ctx, endpoint, "", "code", "https://rp.example.com/cb",
 				append(opts, token.WithClientSecret(tc.ClientSecret))...)
