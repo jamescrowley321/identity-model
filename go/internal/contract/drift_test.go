@@ -195,13 +195,47 @@ func TestVerdictHelpers(t *testing.T) {
 }
 
 // TestVectorsShape pins LoadVectors: a case with no vectors would pass
-// vacuously, so it is rejected.
+// vacuously, and a duplicate case id, input or vector name would let a later
+// result overwrite an earlier failure, so each is rejected.
 func TestVectorsShape(t *testing.T) {
-	fsys := fstest.MapFS{"v.json": {Data: []byte(`{"capability":"x","spec":"s","spec_url":"u",
-		"tests":[{"id":"CFG-X","title":"t","given":"g","when":"w","then":"t",
-		"contract":{"capability":"c","input":"i"},"vectors":[]}]}`)}}
-	_, err := LoadVectors(fsys, "v.json")
-	if err == nil || !strings.Contains(err.Error(), "CFG-X has no vectors") {
-		t.Fatalf("error = %v, want one naming CFG-X with no vectors", err)
+	vectorCase := func(id, input string, names ...string) string {
+		vectors := make([]string, 0, len(names))
+		for _, n := range names {
+			vectors = append(vectors, `{"name":"`+n+`","mode":"empty",
+				"expect":{"outcome":"reject","error":"configuration","request_sent":false}}`)
+		}
+		return `{"id":"` + id + `","title":"t","given":"g","when":"w","then":"t",
+			"contract":{"capability":"c","input":"` + input + `"},
+			"vectors":[` + strings.Join(vectors, ",") + `]}`
+	}
+	tests := map[string]struct {
+		cases []string
+		want  string
+	}{
+		"no vectors": {
+			cases: []string{vectorCase("CFG-X", "a")},
+			want:  "CFG-X has no vectors",
+		},
+		"duplicate id": {
+			cases: []string{vectorCase("CFG-X", "a", "empty"), vectorCase("CFG-X", "b", "empty")},
+			want:  "duplicate case id CFG-X",
+		},
+		"duplicate input": {
+			cases: []string{vectorCase("CFG-X", "a", "empty"), vectorCase("CFG-Y", "a", "empty")},
+			want:  "CFG-X and CFG-Y both cover c/inputs/a",
+		},
+		"duplicate vector name": {
+			cases: []string{vectorCase("CFG-X", "a", "empty", "empty")},
+			want:  `CFG-X: duplicate vector name "empty"`,
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			data := `{"capability":"x","spec":"s","spec_url":"u","tests":[` + strings.Join(tc.cases, ",") + `]}`
+			_, err := LoadVectors(fstest.MapFS{"v.json": {Data: []byte(data)}}, "v.json")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want one containing %q", err, tc.want)
+			}
+		})
 	}
 }

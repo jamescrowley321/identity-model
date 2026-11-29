@@ -389,15 +389,26 @@ func LoadVectors(fsys fs.FS, name string) (*VectorFile, error) {
 		return nil, fmt.Errorf("decode %s: %w", name, err)
 	}
 	seen := map[string]bool{}
+	inputs := map[string]string{}
 	for _, c := range f.Tests {
 		if seen[c.ID] {
 			return nil, fmt.Errorf("%s: duplicate case id %s", name, c.ID)
 		}
 		seen[c.ID] = true
+		key := InputKey(c.Contract.Capability, c.Contract.Input)
+		if previous, ok := inputs[key]; ok {
+			return nil, fmt.Errorf("%s: %s and %s both cover %s", name, previous, c.ID, key)
+		}
+		inputs[key] = c.ID
 		if len(c.Vectors) == 0 {
 			return nil, fmt.Errorf("%s: %s has no vectors", name, c.ID)
 		}
+		names := map[string]bool{}
 		for _, v := range c.Vectors {
+			if names[v.Name] {
+				return nil, fmt.Errorf("%s: %s: duplicate vector name %q", name, c.ID, v.Name)
+			}
+			names[v.Name] = true
 			if v.Mode != ModeEmpty && v.Mode != ModeOmitted {
 				return nil, fmt.Errorf("%s: %s/%s: mode %q is not empty or omitted", name, c.ID, v.Name, v.Mode)
 			}
