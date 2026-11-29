@@ -121,7 +121,10 @@ func WithIssuer(issuer string) Option {
 
 // WithClientID sets the relying party's client_id. It is enforced as the
 // expected audience of the base JWT validation (§3.1.3.7 step 3) and, with
-// [WithAZPValidation], is the value a present azp must equal.
+// [WithAZPValidation], is the value a present azp must equal. Without it,
+// [ValidateIDToken] expects no audience, so an ID Token that names one (aud is
+// REQUIRED, §2) fails the base aud check with a *[jwt.ClaimValidationError],
+// whatever [WithTrustedAudiences] lists.
 func WithClientID(clientID string) Option {
 	return func(c *config) { c.clientID = clientID }
 }
