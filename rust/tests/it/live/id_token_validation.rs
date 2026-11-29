@@ -27,6 +27,9 @@
 //!   the required `sub` — validate on the real claim set;
 //! * the same real ID Token is rejected when validated for a different
 //!   `client_id` ([`IdentityError::AudienceMismatch`]);
+//! * the profile check on the real claim set without a `client_id` is
+//!   [`IdentityError::IdTokenClientIdRequired`], even when every `aud` value
+//!   is trusted (§3.1.3.7 step 3);
 //! * the `nonce` binds in its three cases: the nonce sent, a refresh with the
 //!   original nonce, and (rejected with [`IdentityError::NonceMismatch`]) a
 //!   wrong nonce, no nonce sent, or a refresh with another nonce; an empty
@@ -45,7 +48,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rs_identity_model::{
     DiscoveryClient, IdTokenNonce, IdTokenValidationOptions, IdentityError, JwksClient,
     PkceChallenge, StateError, TokenClient, ValidationOptions, authorization_url,
-    validate_id_token, validate_state, validate_token_with_jwks,
+    validate_id_token, validate_id_token_claims, validate_state, validate_token_with_jwks,
 };
 use serde_json::Value;
 
@@ -58,6 +61,15 @@ use crate::common::env::{env_nonempty, fail_live_prerequisite, issuer_from_env};
 /// token.
 const LIVE_NONCE: &str = "live-rs-id-token-nonce-4d1f7a";
 const LIVE_MAX_AGE: i64 = 3600;
+
+/// Reads an ID Token's JOSE-header `alg` WITHOUT verifying — the token has
+/// already been validated by [`validate_id_token`] when this is called.
+fn header_alg(id_token: &str) -> Option<String> {
+    let header = id_token.split('.').next()?;
+    let bytes = URL_SAFE_NO_PAD.decode(header).ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    value.get("alg")?.as_str().map(str::to_owned)
+}
 
 /// Decodes an ID Token's payload claims WITHOUT verifying — only to branch on
 /// the presence of `nonce`/`auth_time`/`at_hash`.
@@ -400,6 +412,22 @@ async fn validate_id_token_end_to_end() {
     )
     .await
     .unwrap_or_else(|e| panic!("validate live ID Token, client_id on the profile only: {e}"));
+
+    // --- §3.1.3.7 step 3 (IDT-020, #1210): the profile check on the real
+    //     claim set needs a client_id. Trusting every real aud value without
+    //     one is a typed configuration error, never an accept; with the
+    //     client_id the same claims validate. ---
+    let header_alg = header_alg(id_token);
+    let trusted_only = IdTokenValidationOptions::builder()
+        .trusted_audiences(claims.audience.values().to_vec())
+        .build();
+    assert_eq!(
+        validate_id_token_claims(&claims, header_alg.as_deref(), &trusted_only, &live_nonce),
+        Err(IdentityError::IdTokenClientIdRequired),
+        "trusted audiences without a client_id must be refused"
+    );
+    validate_id_token_claims(&claims, header_alg.as_deref(), &profile, &live_nonce)
+        .unwrap_or_else(|e| panic!("profile check on the live claims with the client_id: {e}"));
 
     // --- nonce binding, the three cases (only if the OP echoed the
     //     requested nonce): sent (§3.1.3.7 step 11), none sent (§2) and a
