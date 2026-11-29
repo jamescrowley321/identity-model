@@ -21,7 +21,7 @@ import (
 // vectorOP is the node-oidc fixture that serves the canned HTTP vectors
 // (infra/node-oidc-provider/vectors.js). It is the vector server whatever the
 // integration profile, since make test-integration-go also runs IdentityServer.
-const vectorOP = "http://localhost:9010"
+var vectorOP = integrationtest.NodeOIDCBaseURL()
 
 // HTTPVector is one executable HTTP scenario. The fixture serves http and
 // http_sequence and checks expect_request and expect_calls; they are decoded
