@@ -45,7 +45,8 @@ use crate::{IdentityError, Result};
 /// A key that declares `alg` is held to it when it is resolved and is not
 /// bound here. A key that does not is bound to the algorithm of the first
 /// token it validates. The bindings live in the cache entry, so a refetched
-/// set starts unbound. A key is identified by its material, not its `kid`.
+/// set starts unbound. A key is identified by its material (`kty`, `crv`,
+/// `n`, `e`, `x`, `y`, `k`), not its `kid` or certificate metadata.
 #[derive(Default)]
 struct AlgBindings {
     algs: StdMutex<HashMap<String, String>>,
@@ -80,14 +81,15 @@ impl AlgBindings {
     }
 }
 
-/// Renders the members of `key` that carry key material, leaving out those
-/// that name or describe it (`kid`, `alg`, `use`, `key_ops`).
+/// Renders the members of `key` that carry public key material (RFC 7518
+/// §6, RFC 8037 §2). Names, uses and certificate metadata (`kid`, `x5c`,
+/// `x5t`, ...) are left out, so two JWKs with the same material are one key.
 fn key_material(key: &JsonWebKey) -> String {
     let mut material: std::collections::BTreeMap<&str, serde_json::Value> = key
         .extra
-        .iter()
-        .filter(|(name, _)| name.as_str() != "key_ops")
-        .map(|(name, value)| (name.as_str(), value.clone()))
+        .get("k")
+        .map(|k| ("k", k.clone()))
+        .into_iter()
         .collect();
     for (name, value) in [
         ("kty", &key.kty),
@@ -453,6 +455,24 @@ mod tests {
             .bind(&rsa_key("renamed", "modulus-a"), "PS256")
             .expect_err("same material as a");
         assert_eq!(err.to_string(), bound_mismatch("renamed", "RS256", "PS256"));
+    }
+
+    // Certificate metadata does not split one key into two.
+    #[test]
+    fn alg_bindings_ignore_certificate_metadata() {
+        let bindings = AlgBindings::default();
+        let mut first = rsa_key("a", "modulus-a");
+        first
+            .extra
+            .insert("x5t".into(), serde_json::json!("thumbprint-1"));
+        let mut alias = rsa_key("alias", "modulus-a");
+        alias
+            .extra
+            .insert("x5t".into(), serde_json::json!("thumbprint-2"));
+        bindings.bind(&first, "RS256").expect("bind");
+
+        let err = bindings.bind(&alias, "PS256").expect_err("same material");
+        assert_eq!(err.to_string(), bound_mismatch("alias", "RS256", "PS256"));
     }
 
     // A key that declares alg is held to it at resolution, not bound here.
