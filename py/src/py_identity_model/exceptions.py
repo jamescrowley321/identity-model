@@ -81,6 +81,41 @@ class TokenValidationException(ValidationException):
         self.validation_kind = validation_kind or self._default_validation_kind
 
 
+class NumericDateClaim(Enum):
+    """A registered JWT claim whose value MUST be a NumericDate: a JSON number
+    of seconds since the epoch (RFC 7519 §2)."""
+
+    EXP = "exp"
+    """Expiration time (RFC 7519 §4.1.4)."""
+    NBF = "nbf"
+    """Not before (RFC 7519 §4.1.5)."""
+    IAT = "iat"
+    """Issued at (RFC 7519 §4.1.6)."""
+
+
+class NumericDateClaimError(TokenValidationException):
+    """Raised when a present ``exp``, ``nbf`` or ``iat`` is not a JSON number.
+
+    RFC 7519 §4.1.4-§4.1.6 and OpenID Connect Core 1.0 §2: the value MUST be a
+    number containing a NumericDate. A numeric string is not coerced, a
+    boolean is not a number, and ``null`` names no time. ``claim`` says which
+    one; ``details["claim"]`` carries its name.
+    """
+
+    def __init__(self, claim: NumericDateClaim) -> None:
+        self.claim = claim
+        super().__init__(
+            f"'{claim.value}' claim must be a JSON number (NumericDate)",
+            token_part="payload",
+            details={"claim": claim.value},
+            validation_kind=(
+                TokenValidationErrorKind.EXPIRATION
+                if claim is NumericDateClaim.EXP
+                else TokenValidationErrorKind.ISSUED_AT
+            ),
+        )
+
+
 class MalformedTokenException(TokenValidationException):
     """Raised when a token is not a well-formed compact JWS (RFC 7515 §7.1).
 
@@ -846,6 +881,8 @@ __all__ = [
     "LogoutTokenValidationException",
     "MalformedTokenException",
     "NetworkException",
+    "NumericDateClaim",
+    "NumericDateClaimError",
     "ProtocolParameterError",
     "ProtocolParameterErrorReason",
     "PyIdentityModelException",

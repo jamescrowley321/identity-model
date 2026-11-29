@@ -4,7 +4,9 @@ JWT helper functions for py-identity-model.
 This module contains JWT-related operations used by both sync and async implementations.
 """
 
-from jwt import PyJWK, decode
+from typing import Any
+
+from jwt import PyJWK, PyJWT
 from jwt.exceptions import (
     ExpiredSignatureError,
     ImmatureSignatureError,
@@ -25,6 +27,8 @@ from ..exceptions import (
     InvalidAudienceException,
     InvalidIssuerException,
     KeyAlgorithmMismatchException,
+    NumericDateClaim,
+    NumericDateClaimError,
     SignatureVerificationException,
     TokenExpiredException,
     TokenValidationErrorKind,
@@ -105,6 +109,31 @@ def _sanitize_options(
             )
 
     return options
+
+
+def _is_json_number(value: object) -> bool:
+    # ``bool`` is a subclass of ``int``, but a JSON boolean is not a number.
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+class _NumericDatePyJWT(PyJWT):
+    """PyJWT that rejects a non-numeric ``exp``/``nbf``/``iat``.
+
+    PyJWT coerces these with ``int()``, so it accepts ``"1700000000"`` and
+    reads ``true`` as ``1``. RFC 7519 §4.1.4-§4.1.6 require a JSON number.
+    The check runs on the signature-verified payload, before PyJWT's own
+    claim validation.
+    """
+
+    def _decode_payload(self, decoded: dict[str, Any]) -> dict[str, Any]:
+        payload = super()._decode_payload(decoded)
+        for claim in NumericDateClaim:
+            if claim.value in payload and not _is_json_number(payload[claim.value]):
+                raise NumericDateClaimError(claim)
+        return payload
+
+
+_PYJWT = _NumericDatePyJWT()
 
 
 BLANK_ISSUER_ENTRY_MESSAGE = (
@@ -256,7 +285,7 @@ def _decode_jwt(  # noqa: PLR0913  # JWT validation requires these params
         "leeway": leeway if leeway is not None else 0,
     }
 
-    return decode(jwt, pyjwk, **kwargs)
+    return _PYJWT.decode(jwt, pyjwk, **kwargs)
 
 
 _REQUIRED_CLAIM_KINDS = {
