@@ -363,6 +363,49 @@
           }
         },
         {
+          "name": "endpoint-empty-query",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize?",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "https://rp.example.com/cb",
+                "scope": "openid",
+                "response_type": "code"
+              }
+            }
+          }
+        },
+        {
+          "name": "endpoint-query-value-ends-with-question-mark",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize?tenant=a?",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb"
+          },
+          "expect": {
+            "outcome": "accept",
+            "result": {
+              "endpoint": "https://op.example.com/authorize",
+              "params": {
+                "client_id": "client-1",
+                "redirect_uri": "https://rp.example.com/cb",
+                "scope": "openid",
+                "response_type": "code",
+                "tenant": "a?"
+              }
+            }
+          }
+        },
+        {
           "name": "redirect-uri-with-query",
           "input": {
             "operation": "authorization_url",
@@ -432,7 +475,7 @@
     {
       "id": "ACG-008",
       "title": "The authorization URL builder refuses an invalid request before building",
-      "given": "An authorization request with a blank endpoint, an endpoint whose query already carries a parameter the request sets (a reserved parameter or an extra parameter's name), a redirect_uri or resource that is not an absolute URI without a fragment, an extra parameter that names a reserved parameter, or an unpaired or unknown PKCE challenge method",
+      "given": "An authorization request with a blank endpoint, an endpoint whose query already carries a parameter the request sets (a reserved parameter or an extra parameter's name), a redirect_uri or resource that is not an absolute URI without a fragment, an extra parameter that names a reserved parameter, or a PKCE challenge or method that is unpaired, empty or unknown",
       "when": "The authorization URL is built",
       "then": "No URL is returned. A redirect_uri or resource that has no scheme fails with protocol_parameter reason not_absolute_uri, one with a fragment (even an empty one) with reason uri_has_fragment; the other cases fail with invalid_argument",
       "references": [
@@ -719,6 +762,21 @@
             "redirect_uri": "https://rp.example.com/cb",
             "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             "code_challenge_method": "S512"
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_argument"
+          }
+        },
+        {
+          "name": "pkce-both-empty",
+          "input": {
+            "operation": "authorization_url",
+            "authorization_endpoint": "https://op.example.com/authorize",
+            "client_id": "client-1",
+            "redirect_uri": "https://rp.example.com/cb",
+            "code_challenge": "",
+            "code_challenge_method": ""
           },
           "expect": {
             "outcome": "reject",
