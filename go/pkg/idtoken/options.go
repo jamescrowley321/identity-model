@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jamescrowley321/identity-model/go/internal/jwtprofile"
 	"github.com/jamescrowley321/identity-model/go/pkg/jwt"
 )
 
@@ -93,7 +94,13 @@ func (c *config) validateBase() error {
 // mismatch surfaces as a ProfileError (nonce_mismatch), matching the reference.
 func (c *config) jwtOptions() []jwt.Option {
 	// validateBase has already refused a blank issuer, so iss is always checked.
-	opts := []jwt.Option{jwt.WithExpectedIssuer(c.issuer)}
+	// An ID Token is not an access token: the access-token typ rule (RFC 9701
+	// §8.1) is jwt.Validate's, not this profile's, so it is skipped here and
+	// nowhere else.
+	opts := []jwt.Option{
+		jwt.WithExpectedIssuer(c.issuer),
+		jwtprofile.NotAccessToken.(jwt.Option),
+	}
 	// The RP's client_id MUST be an aud member of an ID Token, so it doubles as
 	// the expected audience for the base validation (§3.1.3.7 step 3).
 	if c.clientID != "" {

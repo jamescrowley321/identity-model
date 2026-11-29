@@ -10,6 +10,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
+	"github.com/jamescrowley321/identity-model/go/internal/jwtprofile"
 	"github.com/jamescrowley321/identity-model/go/pkg/jwks"
 )
 
@@ -18,10 +19,47 @@ import (
 type joseHeader struct {
 	Alg string `json:"alg"`
 	Kid string `json:"kid"`
+	// Typ is any JSON value: only a string typ names a JWT kind (RFC 7515
+	// §4.1.9), so a typ of another JSON type is not read as one.
+	Typ any `json:"typ"`
+}
+
+// mediaTypePrefix is the optional prefix of a typ value (RFC 7515 §4.1.9).
+const mediaTypePrefix = "application/"
+
+// checkAccessTokenType rejects a typ header that names another JWT kind (RFC
+// 9701 §8.1), compared case-insensitively and with or without the
+// "application/" prefix. Any other typ, such as "at+jwt" or "JWT", none, or a
+// typ that is not a string passes, as in the Python reference.
+func checkAccessTokenType(h *joseHeader) error {
+	typ, ok := h.Typ.(string)
+	if !ok {
+		return nil
+	}
+	mediaType := strings.TrimPrefix(strings.ToLower(typ), mediaTypePrefix)
+	for _, kind := range accessTokenTypeKinds {
+		if kind.String() == mediaType {
+			return &AccessTokenTypeError{Kind: kind}
+		}
+	}
+	return nil
+}
+
+func init() {
+	// The ID Token profile (package idtoken) runs its token through Validate
+	// and must not apply the access-token typ rule; this module-internal option
+	// is its only way to skip it.
+	jwtprofile.NotAccessToken = Option(func(c *config) { c.notAccessToken = true })
 }
 
 // Validate verifies the signature and claims of a compact-serialized JWT and
 // returns its typed [Claims].
+//
+// Validate is the access-token validator: a token whose typ header names
+// another JWT kind (a signed introspection response, Logout Token, Security
+// Event Token, DPoP proof, request object or client assertion) is rejected
+// with an *[AccessTokenTypeError] before any key is resolved (JWT-016, RFC 9701
+// §8.1). No option turns that check off.
 //
 // The flow is: parse the compact JWS, reject the "none" algorithm before any
 // crypto (JWT-003), confirm the header alg is in the allowlist (defeating
@@ -42,6 +80,14 @@ func Validate(ctx context.Context, rawToken string, keySet *jwks.JSONWebKeySet, 
 	header, err := parseHeader(token)
 	if err != nil {
 		return nil, err
+	}
+
+	// JWT-016: an access token's typ must not name another JWT kind (RFC 9701
+	// §8.1), checked before any key resolution or JWKS fetch.
+	if !cfg.notAccessToken {
+		if err := checkAccessTokenType(header); err != nil {
+			return nil, err
+		}
 	}
 
 	// JWT-003: reject the unsecured "none" algorithm unconditionally, before any

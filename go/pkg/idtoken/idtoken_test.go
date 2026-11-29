@@ -864,3 +864,57 @@ func TestValidateIDToken_IssuerCheckedFirst(t *testing.T) {
 		t.Fatalf("err = %v, want ErrIssuerRequired", err)
 	}
 }
+
+// TestValidateIDToken_TypNotAccessTokenRule: the access-token typ rule (RFC
+// 9701 §8.1) belongs to jwt.Validate's access-token path, not to ID Token
+// validation, so an ID Token is not refused for its typ. The same token is
+// refused by jwt.Validate as an access token.
+func TestValidateIDToken_TypNotAccessTokenRule(t *testing.T) {
+	key := loadSigningKey(t)
+	set := fixtureKeySet(t)
+	for _, typ := range []string{"logout+jwt", "application/token-introspection+jwt"} {
+		t.Run(typ, func(t *testing.T) {
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithType(jose.ContentType(typ)))
+			if err != nil {
+				t.Fatalf("new signer: %v", err)
+			}
+			payload, err := json.Marshal(map[string]any{
+				"iss": wrapperIssuer,
+				"sub": "248289761001",
+				"aud": testClientID,
+				"iat": fixedNowUnix - 100,
+				"exp": fixedNowUnix + 3600,
+			})
+			if err != nil {
+				t.Fatalf("marshal claims: %v", err)
+			}
+			obj, err := signer.Sign(payload)
+			if err != nil {
+				t.Fatalf("sign: %v", err)
+			}
+			tok, err := obj.CompactSerialize()
+			if err != nil {
+				t.Fatalf("serialize: %v", err)
+			}
+
+			claims, err := idtoken.ValidateIDToken(context.Background(), tok, set, idtoken.NoNonce(),
+				idtoken.WithIssuer(wrapperIssuer),
+				idtoken.WithClientID(testClientID),
+				idtoken.WithNow(fixedNow),
+			)
+			if err != nil {
+				t.Fatalf("ValidateIDToken: %v", err)
+			}
+			if claims.Subject != "248289761001" {
+				t.Errorf("sub = %q, want 248289761001", claims.Subject)
+			}
+
+			_, err = jwt.Validate(context.Background(), tok, set,
+				jwt.WithExpectedIssuer(wrapperIssuer), jwt.WithExpectedAudience(testClientID),
+				jwt.WithNow(fixedNow))
+			if !errors.Is(err, jwt.ErrAccessTokenType) {
+				t.Fatalf("jwt.Validate: err = %v, want ErrAccessTokenType", err)
+			}
+		})
+	}
+}

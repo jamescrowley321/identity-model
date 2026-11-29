@@ -33,6 +33,12 @@
 //     none is a [jwks.KeyNotFoundError].
 //   - A key that declares an alg other than the header alg is not used, with
 //     or without a kid: a [jwks.KeyAlgorithmMismatchError] (JWKS-010).
+//   - [Validate] validates access tokens: a typ header naming another JWT kind
+//     (token-introspection+jwt, logout+jwt, secevent+jwt, dpop+jwt,
+//     oauth-authz-req+jwt, client-authentication+jwt; any case, with or
+//     without "application/") is an [AccessTokenTypeError] before any key
+//     resolution (RFC 9701 §8.1, JWT-016). ID Token validation in package
+//     idtoken does not apply this rule.
 //
 // RFC / spec references: RFC 7519 (JWT), RFC 7515 (JWS), RFC 7518 (JWA),
 // OIDC Core 1.0 §3.1.3.7 (ID Token Validation). The behavioural contract is in
