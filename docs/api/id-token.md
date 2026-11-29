@@ -84,7 +84,10 @@ The Go library ships the same profile as
 (`ValidateIDToken` / `ValidateClaims`) and the Rust library as
 [`validate_id_token`](https://docs.rs/rs-identity-model) with
 `IdTokenValidationOptions`; all three are driven by the shared conformance
-vectors.
+vectors. All three require the OP issuer: Go refuses a missing, empty or blank
+`WithIssuer` with `idtoken.ErrIssuerRequired`, and Rust a missing, empty or
+blank base `ValidationOptions` issuer with `IdentityError::IdTokenIssuerRequired`,
+in both cases before any key is fetched.
 
 ## Sync API
 
