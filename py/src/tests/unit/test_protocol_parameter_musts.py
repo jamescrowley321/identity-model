@@ -95,6 +95,20 @@ class TestQueryResponseModeForbidden:
             "response_mode",
         )
 
+    @pytest.mark.parametrize("response_type", FRONT_CHANNEL_TOKEN_TYPES)
+    def test_query_on_endpoint_rejected(self, response_type):
+        with pytest.raises(ProtocolParameterError) as excinfo:
+            build_authorization_url(
+                f"{AUTHORIZE_URL}?response_mode=query",
+                "app1",
+                REDIRECT_URI,
+                response_type=response_type,
+            )
+        assert _reason(excinfo) == (
+            ProtocolParameterErrorReason.QUERY_RESPONSE_MODE_FORBIDDEN,
+            "response_mode",
+        )
+
     @pytest.mark.parametrize("response_mode", ["fragment", "form_post"])
     @pytest.mark.parametrize("response_type", FRONT_CHANNEL_TOKEN_TYPES)
     def test_other_modes_accepted(self, response_type, response_mode):
