@@ -18,7 +18,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client"}}
         }
       ]
@@ -71,7 +71,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "-1h", "nbf": "-2h", "iat": "-2h"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
         }
       ]
@@ -90,7 +90,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "2h", "nbf": "1h", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nbf"}
         }
       ]
@@ -109,7 +109,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://attacker.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "iss"}
         }
       ]
@@ -148,7 +148,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "signature"}
         }
       ]
@@ -167,7 +167,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "-30s", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z", "clock_skew": "60s"},
+          "options": {"now": "2023-11-14T22:13:20Z", "clock_skew": "60s", "expected_audience": "test-client"},
           "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123"}}
         }
       ]
@@ -186,7 +186,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z", "required_claims": ["email"]},
+          "options": {"now": "2023-11-14T22:13:20Z", "required_claims": ["email"], "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "email"}
         }
       ]
@@ -205,7 +205,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "iat"}
         }
       ]
@@ -247,7 +247,7 @@
             "alg": "EdDSA",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client"}}
         }
       ]
@@ -371,7 +371,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
         }
       ]
