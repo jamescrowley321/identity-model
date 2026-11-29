@@ -12,6 +12,11 @@ import pytest
 import respx
 
 from py_identity_model.core.models import UserInfoErrorKind, UserInfoRequest
+from py_identity_model.exceptions import (
+    ConfigurationException,
+    InvalidArgumentError,
+    InvalidArgumentKind,
+)
 from py_identity_model.sync.userinfo import get_userinfo
 
 
@@ -260,3 +265,26 @@ def test_expected_sub_is_required():
     kwargs: dict[str, Any] = {"address": "https://example.com/userinfo", "token": "tok"}
     with pytest.raises(TypeError, match="expected_sub"):
         UserInfoRequest(**kwargs)
+
+
+@pytest.mark.parametrize("argument", ["token", "expected_sub"])
+@respx.mock
+def test_empty_input_refused_before_request(argument: str):
+    """An empty access token (RFC 6750 §2.1) or expected sub (OIDC Core 1.0
+    §5.3.2) is a configuration error raised before any request."""
+    route = respx.get("https://example.com/userinfo").mock(
+        return_value=httpx.Response(200, json={"sub": "user-1"})
+    )
+    kwargs: dict[str, Any] = {
+        "address": "https://example.com/userinfo",
+        "token": "tok",
+        "expected_sub": "user-1",
+    } | {argument: ""}
+
+    with pytest.raises(InvalidArgumentError) as exc_info:
+        get_userinfo(UserInfoRequest(**kwargs))
+
+    assert isinstance(exc_info.value, ConfigurationException)
+    assert exc_info.value.argument == argument
+    assert exc_info.value.kind is InvalidArgumentKind.MISSING
+    assert route.call_count == 0

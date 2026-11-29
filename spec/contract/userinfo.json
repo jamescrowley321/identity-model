@@ -72,7 +72,7 @@
       "python": "UserInfoRequest.token",
       "required": "always",
       "missing": "TypeError.",
-      "empty": "Not checked: sent as 'Authorization: Bearer '.",
+      "empty": "InvalidArgumentError (InvalidArgumentKind.MISSING) when the request is built; no request is sent.",
       "spec": [
         {
           "ref": "OIDC Core 1.0 §5.3.1",
@@ -83,13 +83,6 @@
           "url": "https://www.rfc-editor.org/rfc/rfc6750#section-2.1"
         }
       ],
-      "python_status": {
-        "status": "diverges",
-        "note": "An empty token is sent instead of refused.",
-        "issues": [
-          1230
-        ]
-      },
       "go": {
         "name": "accessToken",
         "status": "diverges",
@@ -110,7 +103,7 @@
       "required": "always",
       "keyword_only": true,
       "missing": "TypeError: the request cannot be built.",
-      "empty": "Contract: a typed configuration error before any request.",
+      "empty": "InvalidArgumentError (InvalidArgumentKind.MISSING) when the request is built; no request is sent.",
       "must": true,
       "spec": [
         {
@@ -118,13 +111,6 @@
           "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse"
         }
       ],
-      "python_status": {
-        "status": "diverges",
-        "note": "'' is accepted; the request is sent and every response then fails with SUB_MISMATCH.",
-        "issues": [
-          1230
-        ]
-      },
       "go": {
         "name": "expectedSub",
         "status": "matches",
