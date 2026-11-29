@@ -401,7 +401,7 @@ var inputProbes = map[string]probe{
 	"jwks/inputs/address": {check: func(t *testing.T) []string {
 		rec := newRecorder(t)
 		_, err := jwks.FetchKeySet(ctx(t), "", jwks.WithInsecureAllowHTTP(), jwks.WithHTTPClient(rec.client()))
-		return collect(map[string]string{"empty jwksURI": refusedAs[*jwks.ParseError](rec, err)})
+		return collect(map[string]string{"empty jwksURI": shared[*jwks.ParseError](rec, err)})
 	}},
 	"jwt-validation/inputs/jwt": {check: func(t *testing.T) []string {
 		set, rec := keySetRecorder(t)
@@ -430,7 +430,7 @@ var inputProbes = map[string]probe{
 		rec := newRecorder(t)
 		_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "",
 			userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
-		return collect(map[string]string{"empty accessToken": refusedAs[*userinfo.RequestError](rec, err)})
+		return collect(map[string]string{"empty accessToken": shared[*userinfo.RequestError](rec, err)})
 	}},
 }
 
@@ -505,7 +505,7 @@ var contractCases = map[string]contractCase{
 			rec := newRecorder(t)
 			_, err := discovery.FetchConfiguration(ctx(t), "",
 				discovery.WithInsecureAllowHTTP(), discovery.WithHTTPClient(rec.client()))
-			return refusedAs[*discovery.ParseError](rec, err)
+			return shared[*discovery.ParseError](rec, err)
 		},
 	}},
 	"authorization-code/inputs/code": {vectors: map[string]vectorFunc{
@@ -586,7 +586,7 @@ var contractCases = map[string]contractCase{
 			rec := newRecorder(t)
 			err := revocation.Revoke(ctx(t), rec.url("/revoke"), "cid", "secret", "",
 				revocation.WithInsecureAllowHTTP(), revocation.WithHTTPClient(rec.client()))
-			return refusedAs[*revocation.RequestError](rec, err)
+			return shared[*revocation.RequestError](rec, err)
 		},
 	}},
 	"token-exchange/inputs/subject_token": {vectors: map[string]vectorFunc{

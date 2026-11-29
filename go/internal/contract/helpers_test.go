@@ -132,6 +132,20 @@ func untyped(r *recorder, err error) string {
 	return fmt.Sprintf("refused before any request, but with an untyped error %T (%v): no library error type to match", err, err)
 }
 
+// shared is the verdict of a call refused before any request with a library
+// error type T that the same entry point also returns for response or
+// transport failures (a catch-all such as *discovery.ParseError). It never
+// passes: a caller can tell this refusal from a bad response only by message
+// text, so T is not a typed configuration error (spec/contract/README.md). It
+// still checks T, so a library change to the refusal's type is noticed. The
+// story that gives the refusal its own type moves the probe to refusedAs.
+func shared[T error](r *recorder, err error) string {
+	if why := refusedAs[T](r, err); why != "" {
+		return why
+	}
+	return fmt.Sprintf("refused before any request with %s, a type shared with response/transport failures: not a typed configuration error", reflect.TypeFor[T]())
+}
+
 // refusedAs is beforeRequest plus a typed-error check: the error must match T via
 // errors.As.
 func refusedAs[T error](r *recorder, err error) string {

@@ -165,8 +165,8 @@ func TestManifestShape(t *testing.T) {
 }
 
 // TestVerdictHelpers pins the rule that keeps a matches verdict honest: only a
-// typed refusal before any request passes. untyped never passes, so an item
-// probed with it cannot read matches.
+// typed refusal before any request passes. untyped and shared never pass, so
+// an item probed with them cannot read matches.
 func TestVerdictHelpers(t *testing.T) {
 	plain := errors.New("message only")
 	typed := &jwt.MalformedTokenError{Reason: "empty"}
@@ -181,6 +181,8 @@ func TestVerdictHelpers(t *testing.T) {
 		"refusedIs wrong error":   {why: refusedIs(nil, plain, jwt.ErrMalformedToken)},
 		"refusedIs sentinel":      {why: refusedIs(nil, typed, jwt.ErrMalformedToken), wantPass: true},
 		"refusedAs typed no call": {why: refusedAs[*jwt.MalformedTokenError](nil, nil)},
+		"shared type refusal":     {why: shared[*jwt.MalformedTokenError](nil, typed)},
+		"shared wrong type":       {why: shared[*jwt.MalformedTokenError](nil, plain)},
 	}
 	for _, name := range sortedKeys(cases) {
 		tc := cases[name]
