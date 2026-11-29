@@ -18,7 +18,8 @@ import (
 // §3.3.2.11). It runs the standard JWT validation via [jwt.Validate]
 // (signature, iss, aud, iat and exp) — [WithIssuer] is required and the iss
 // claim must exactly match it; supply [WithClientID] so the aud check binds the
-// token to the RP — then applies the ID-Token profile: required sub, rejection
+// token to the RP (without it every token that names an audience fails that
+// check) — then applies the ID-Token profile: required sub, rejection
 // of any aud value that is neither the client_id nor listed via
 // [WithTrustedAudiences], the nonce binding, and the opt-in azp / max_age /
 // at_hash / c_hash checks, each run only when the corresponding option is

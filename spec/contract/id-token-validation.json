@@ -150,9 +150,9 @@
       "go": {
         "name": "WithClientID",
         "status": "diverges",
-        "note": "Optional; unset with WithTrustedAudiences, a token whose aud lacks the client is accepted.",
+        "note": "Optional; unset or empty fails every token at the base aud check after the key set is used, not up front.",
         "issues": [
-          1162
+          961
         ]
       },
       "rust": {
@@ -431,9 +431,9 @@
       ],
       "go": {
         "status": "diverges",
-        "note": "Enforced only when WithClientID is set.",
+        "note": "ValidateIDToken enforces it (no WithClientID fails the base aud check); ValidateClaims with no client_id accepts a token whose aud is only a trusted audience.",
         "issues": [
-          1162
+          1210
         ]
       },
       "rust": {

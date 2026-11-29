@@ -206,6 +206,18 @@ func (c *Claims) GetString(claim string) (string, error) {
 	return s, nil
 }
 
+// namesAudience reports whether the token's aud names any audience. An absent
+// or null aud, the empty string and the empty array name none, as in the
+// reference; a non-empty string or array (even [""]) names one. Audience
+// decodes both "" and [""] to one empty string, so the raw value tells them
+// apart.
+func (c *Claims) namesAudience() bool {
+	if len(c.Audience) == 0 {
+		return false
+	}
+	return !bytes.Equal(bytes.TrimSpace(c.all["aud"]), []byte(`""`))
+}
+
 // validate enforces the registered and configured claim rules. exp and iat
 // must always be present (RFC 9068 §2.2 makes both REQUIRED in a JWT access
 // token; JWT-013, JWT-018) and exp must not be expired (JWT-005); no option
@@ -241,9 +253,15 @@ func (c *Claims) validate(cfg *config) error {
 		return &ClaimValidationError{Claim: "iss", Reason: fmt.Sprintf("expected %q, got %q", cfg.expectedIssuer, c.Issuer)}
 	}
 
-	// aud must contain the expected audience when expected (JWT-008, RFC 7519
-	// §4.1.3).
-	if cfg.expectedAudience != "" && !c.Audience.Contains(cfg.expectedAudience) {
+	// aud must contain the expected audience (JWT-008, RFC 7519 §4.1.3). With
+	// none expected, the processor identifies with no aud value, so a token
+	// that names an audience MUST be rejected (JWT-019, RFC 7519 §4.1.3,
+	// RFC 8725 §3.9); no option turns this off.
+	if cfg.expectedAudience == "" {
+		if c.namesAudience() {
+			return &ClaimValidationError{Claim: "aud", Reason: "token names an audience but no expected audience is configured"}
+		}
+	} else if !c.Audience.Contains(cfg.expectedAudience) {
 		return &ClaimValidationError{Claim: "aud", Reason: fmt.Sprintf("does not contain expected audience %q", cfg.expectedAudience)}
 	}
 

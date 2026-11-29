@@ -274,15 +274,21 @@ impl Claims {
             });
         }
 
-        // aud must contain the expected audience when expected (JWT-008,
-        // AC-7, RFC 7519 §4.1.3).
-        if let Some(expected) = &opts.expected_audience
-            && !self.audience.contains(expected)
-        {
+        // aud must contain the expected audience (JWT-008, AC-7, RFC 7519
+        // §4.1.3). With none expected the recipient identifies with no aud
+        // value, so a token that names an audience MUST be rejected (JWT-019,
+        // RFC 8725 §3.9). An absent, null, "" or [] aud names none, as in the
+        // reference; no option turns the check off.
+        let names_audience = self.meaningful.contains("aud");
+        let identified = match &opts.expected_audience {
+            Some(expected) => self.audience.contains(expected),
+            None => !names_audience,
+        };
+        if !identified {
             // AC-7: list both the expected value and the token's actual
             // audience(s) so the mismatch is diagnosable.
             return Err(IdentityError::AudienceMismatch {
-                expected: expected.clone(),
+                expected: opts.expected_audience.clone(),
                 actual: self.audience.values().to_vec(),
             });
         }
@@ -503,7 +509,7 @@ mod tests {
         assert_eq!(
             err,
             IdentityError::AudienceMismatch {
-                expected: "test-client".into(),
+                expected: Some("test-client".into()),
                 actual: vec!["other-client".into()],
             }
         );
@@ -515,10 +521,54 @@ mod tests {
         assert_eq!(
             err,
             IdentityError::AudienceMismatch {
-                expected: "test-client".into(),
+                expected: Some("test-client".into()),
                 actual: Vec::new(),
             }
         );
+    }
+
+    // JWT-019: with no expected audience, a token whose aud names an audience
+    // (a non-empty string or array, [""] included) is rejected (RFC 7519
+    // §4.1.3); an absent, null, "" or [] aud names none and passes.
+    #[test]
+    fn rejects_an_audience_when_none_is_expected() {
+        let opts = ValidationOptions::new();
+        let rejected = [
+            (
+                "string",
+                serde_json::json!("test-client"),
+                vec!["test-client"],
+            ),
+            ("array", serde_json::json!(["a", "b"]), vec!["a", "b"]),
+            ("array of empty string", serde_json::json!([""]), vec![""]),
+        ];
+        for (label, aud, actual) in rejected {
+            let c = claims(serde_json::json!({ "aud": aud, "exp": NOW + 3600, "iat": NOW }));
+            let err = c
+                .validate(&opts, NOW)
+                .expect_err("an audience with none expected is rejected");
+            assert_eq!(
+                err,
+                IdentityError::AudienceMismatch {
+                    expected: None,
+                    actual: actual.into_iter().map(String::from).collect(),
+                },
+                "{label}"
+            );
+        }
+
+        let accepted = [
+            ("null", serde_json::json!(null)),
+            ("empty string", serde_json::json!("")),
+            ("empty array", serde_json::json!([])),
+        ];
+        for (label, aud) in accepted {
+            let c = claims(serde_json::json!({ "aud": aud, "exp": NOW + 3600, "iat": NOW }));
+            c.validate(&opts, NOW)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        }
+        let absent = claims(serde_json::json!({ "exp": NOW + 3600, "iat": NOW }));
+        absent.validate(&opts, NOW).expect("absent aud passes");
     }
 
     // A nonce is an ID Token rule (`validate_id_token_claims`), not a base

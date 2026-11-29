@@ -578,9 +578,9 @@ var contractCases = map[string]contractCase{
 				idtoken.WithIssuer(""), idtoken.WithClientID(idClientID))
 		},
 	}},
-	// Without a client_id, aud can only be satisfied through
-	// WithTrustedAudiences; the token's aud is trusted so the configuration,
-	// taken at face value, accepts it (the manifest note's divergence).
+	// Without a client_id the base validation expects no audience, so a
+	// token naming one fails on aud after the key set is used, not with a
+	// typed configuration error up front (the manifest note's divergence).
 	"id-token-validation/inputs/client_id": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
 			return validateIDToken(t, idClaims(nil), idtoken.SentNonce(idNonce), idtoken.WithIssuer(idIssuer),
