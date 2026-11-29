@@ -79,13 +79,6 @@
           "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.2"
         }
       ],
-      "python_status": {
-        "status": "diverges",
-        "note": "'' is sent: Basic with an empty user name, or client_id omitted from the body.",
-        "issues": [
-          1229
-        ]
-      },
       "go": {
         "name": "clientID",
         "status": "diverges",

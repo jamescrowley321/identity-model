@@ -141,8 +141,11 @@ active" (RFC 7662 §2.2) and raises `IntrospectedTokenError` with kind
 `error_kind` for a refused signed response. Both are
 `TokenValidationException`s; answer them with `401`
 `error="invalid_token"` (RFC 6750 §3.1). `introspect_token` itself still
-returns a result and never raises: it is also used by clients that hold no
-request presentation.
+returns a result for the server's answer: it is also used by clients that hold
+no request presentation. It raises only for a misconfigured request, a
+`ConfigurationException` raised before anything is sent: an empty `token`
+(RFC 7662 §2.1) or `client_id` (RFC 6749 §2.3.1) is `InvalidArgumentError`
+(`InvalidArgumentKind.MISSING`).
 
 ## Request Model
 
