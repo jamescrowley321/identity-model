@@ -634,6 +634,38 @@ mod tests {
         assert_eq!(mismatch.unverified_jwt(), None);
     }
 
+    // Each variant's Display text is pinned exactly, both bare and wrapped in
+    // IdentityError; the Unverifiable text never carries the JWT.
+    #[test]
+    fn subject_error_display_text_per_variant() {
+        let cases = [
+            (
+                UserInfoSubjectError::Missing,
+                "UserInfo response has no sub claim",
+            ),
+            (
+                UserInfoSubjectError::Mismatch {
+                    expected: "victim".to_string(),
+                    actual: "attacker".to_string(),
+                },
+                r#"UserInfo sub mismatch: expected "victim", got "attacker""#,
+            ),
+            (
+                UserInfoSubjectError::Unverifiable {
+                    unverified_jwt: "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.".to_string(),
+                },
+                "UserInfo sub cannot be verified: the response is a signed or encrypted JWT (application/jwt)",
+            ),
+        ];
+        for (subject, want) in cases {
+            assert_eq!(subject.to_string(), want);
+            assert_eq!(
+                IdentityError::UserInfoSubject(subject).to_string(),
+                format!("userinfo subject error: {want}")
+            );
+        }
+    }
+
     // An empty expected_sub is refused before any request is sent.
     #[tokio::test]
     async fn empty_expected_sub_is_rejected_before_request() {
