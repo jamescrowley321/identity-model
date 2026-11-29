@@ -15,6 +15,9 @@
 //	RP_EXTRA_CA_FILE     extra trusted certificate (default /certs/nginx-selfsigned.crt)
 //	RP_ALLOWED_ISSUER_ORIGINS comma-separated issuer origins (scheme://host[:port])
 //	                     the harness may contact; required ("*" allows any issuer)
+//
+// Started as root (the container default), the harness first switches to the
+// owner of RP_LOG_DIR, or uid/gid 65532 when root owns it.
 package main
 
 import (
@@ -41,6 +44,10 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe /health on RP_PORT and exit 0 when it answers 200")
 	flag.Parse()
 
+	if err := dropPrivileges(os.Getenv("RP_LOG_DIR")); err != nil {
+		slog.Error("drop root privileges", "error", err)
+		os.Exit(1)
+	}
 	port := getenv("RP_PORT", "8890")
 	if *healthcheck {
 		target, err := probeAddr(os.Getenv("RP_LISTEN_ADDR"), port)
