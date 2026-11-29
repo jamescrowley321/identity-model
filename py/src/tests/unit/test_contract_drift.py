@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -319,6 +320,46 @@ class TestManifestLoader:
         name = doc["inputs"][0]["name"]
         with pytest.raises(AssertionError, match=f"duplicate input {name!r}"):
             contract_manifest.load_manifests()
+
+
+class TestFindSpecDir:
+    """spec/ is found by its marker at any depth, not at a fixed parents[N].
+
+    The mutation-security gate runs this suite from ``py/mutants/``, one
+    directory deeper than the normal tree, so a fixed depth misses spec/.
+    """
+
+    @staticmethod
+    def _repo(tmp_path: Path) -> Path:
+        schema = tmp_path / "spec" / "contract" / "contract.schema.json"
+        schema.parent.mkdir(parents=True)
+        schema.write_text("{}")
+        return tmp_path / "spec"
+
+    def test_finds_spec_from_the_normal_tree(self, tmp_path: Path) -> None:
+        spec = self._repo(tmp_path)
+        start = tmp_path / "py" / "src" / "tests" / "unit" / "contract_manifest.py"
+        assert contract_manifest.find_spec_dir(start) == spec
+
+    def test_finds_spec_from_the_mutation_sandbox(self, tmp_path: Path) -> None:
+        spec = self._repo(tmp_path)
+        start = (
+            tmp_path
+            / "py"
+            / "mutants"
+            / "src"
+            / "tests"
+            / "unit"
+            / "contract_manifest.py"
+        )
+        assert contract_manifest.find_spec_dir(start) == spec
+
+    def test_no_spec_dir_is_refused(self, tmp_path: Path) -> None:
+        start = tmp_path / "py" / "src" / "tests" / "unit" / "contract_manifest.py"
+        with pytest.raises(
+            FileNotFoundError, match=re.escape("contract/contract.schema.json")
+        ):
+            contract_manifest.find_spec_dir(start)
 
 
 _HELPER_OP = "https://op.example.com"

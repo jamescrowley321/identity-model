@@ -40,7 +40,25 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 
-_SPEC_DIR = Path(__file__).resolve().parents[4] / "spec"
+_SPEC_MARKER = Path("contract") / "contract.schema.json"
+
+
+def find_spec_dir(start: Path) -> Path:
+    """Return the repo-root ``spec/`` above ``start``, found by its marker.
+
+    A fixed ``parents[N]`` breaks in the mutation-security gate, which runs
+    this suite from ``py/mutants/`` (one directory deeper) and resolves to the
+    non-existent ``py/spec``.
+    """
+    for parent in start.parents:
+        spec = parent / "spec"
+        if (spec / _SPEC_MARKER).is_file():
+            return spec
+    msg = f"no spec/{_SPEC_MARKER.as_posix()} above {start}"
+    raise FileNotFoundError(msg)
+
+
+_SPEC_DIR = find_spec_dir(Path(__file__).resolve())
 CONTRACT_DIR = _SPEC_DIR / "contract"
 SCHEMA_PATH = CONTRACT_DIR / "contract.schema.json"
 CONFIG_VECTORS_PATH = _SPEC_DIR / "vectors" / "configuration-errors.json"
