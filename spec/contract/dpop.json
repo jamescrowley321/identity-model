@@ -1,0 +1,380 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "dpop",
+  "title": "DPoP keys, proofs and proof verification",
+  "spec": [
+    {
+      "ref": "RFC 9449 §4.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+    },
+    {
+      "ref": "RFC 9449 §4.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+    },
+    {
+      "ref": "RFC 9449 §11.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+    },
+    {
+      "ref": "RFC 7638 §3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7638#section-3"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/dpop.json"
+  ],
+  "notes": [
+    "Token and UserInfo requests take a DPoP key on the request in Python (dpop_key). Go wraps the HTTP client (dpop.Transport). Rust has no HTTP integration yet (identity-model#1003)."
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.generate_dpop_key",
+        "aio": "py_identity_model.aio.generate_dpop_key",
+        "signature": "generate_dpop_key(algorithm: DPoPAlgorithm | str = DPoPAlgorithm.ES256) -> DPoPKey",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.create_dpop_proof",
+        "aio": "py_identity_model.aio.create_dpop_proof",
+        "signature": "create_dpop_proof(key: DPoPKey, method: str, uri: str, access_token: str | None = None, nonce: str | None = None) -> str",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.verify_dpop_proof",
+        "aio": "py_identity_model.aio.verify_dpop_proof",
+        "signature": "verify_dpop_proof(proof: str, request: DPoPProofRequest, options: DPoPVerificationOptions, *, now: float | None = None) -> DPoPProof",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.compute_jwk_thumbprint",
+        "aio": "py_identity_model.aio.compute_jwk_thumbprint",
+        "signature": "compute_jwk_thumbprint(jwk: dict) -> str",
+        "failure": "raises"
+      },
+      {
+        "sync": "py_identity_model.compute_ath",
+        "aio": "py_identity_model.aio.compute_ath",
+        "signature": "compute_ath(access_token: str) -> str",
+        "failure": "raises"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/dpop",
+    "entry_points": [
+      {
+        "name": "dpop.GenerateKey(alg)",
+        "status": "diverges",
+        "note": "ES256 and RS256 only.",
+        "issues": [
+          1003
+        ]
+      },
+      {
+        "name": "(*Key).Proof(method, uri, ...ProofOption)",
+        "status": "matches"
+      },
+      {
+        "name": "dpop.VerifyProof(proof, expectedHTM, expectedHTU, ...VerifyOption)",
+        "status": "diverges",
+        "note": "No jti replay cache; no expected jkt.",
+        "issues": [
+          1003,
+          870
+        ]
+      },
+      {
+        "name": "(*Key).Thumbprint",
+        "status": "matches"
+      },
+      {
+        "name": "dpop.Ath",
+        "status": "matches"
+      }
+    ],
+    "extra_entry_points": [
+      {
+        "name": "dpop.NewTransport",
+        "note": "HTTP client wrapper: proof per request, use_dpop_nonce retry, DPoP scheme."
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/dpop",
+    "entry_points": [
+      {
+        "name": "DpopKey::generate(DpopAlgorithm)",
+        "status": "diverges",
+        "note": "ES256 and RS256 only.",
+        "issues": [
+          1003
+        ]
+      },
+      {
+        "name": "DpopKey::proof(method, uri, &DpopProofOptions)",
+        "status": "matches"
+      },
+      {
+        "name": "verify_proof / verify_bound_proof",
+        "status": "diverges",
+        "note": "No jti replay cache.",
+        "issues": [
+          1003
+        ]
+      },
+      {
+        "name": "jwk_thumbprint / DpopKey::thumbprint",
+        "status": "matches"
+      },
+      {
+        "name": "dpop_ath",
+        "status": "matches"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "algorithm",
+      "python": "generate_dpop_key(algorithm=)",
+      "required": "optional",
+      "default": "ES256",
+      "missing": "ES256. Also ES384, ES512, PS256, EdDSA, RS256.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §4.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+        }
+      ],
+      "go": {
+        "name": "alg",
+        "status": "diverges",
+        "note": "Required argument; ES256 or RS256 only.",
+        "issues": [
+          1003
+        ]
+      },
+      "rust": {
+        "name": "DpopAlgorithm",
+        "status": "diverges",
+        "note": "Required argument; Es256 or Rs256 only.",
+        "issues": [
+          1003
+        ]
+      }
+    },
+    {
+      "name": "method / uri",
+      "python": "create_dpop_proof(method, uri)",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "InvalidArgumentError (MISSING).",
+      "spec": [
+        {
+          "ref": "RFC 9449 §4.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+        }
+      ],
+      "go": {
+        "name": "method, uri",
+        "status": "diverges",
+        "note": "'' is not checked.",
+        "issues": [
+          1234
+        ]
+      },
+      "rust": {
+        "name": "method, uri",
+        "status": "diverges",
+        "note": "'' method is signed as htm=''; only an empty uri is refused.",
+        "issues": [
+          1234
+        ]
+      }
+    },
+    {
+      "name": "access_token (ath)",
+      "python": "create_dpop_proof(access_token=), DPoPProofRequest.access_token",
+      "required": "optional",
+      "default": null,
+      "missing": "No ath on the proof; on verification, ath is not required.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §4.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+        },
+        {
+          "ref": "RFC 9449 §4.3",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+        }
+      ],
+      "go": {
+        "name": "WithAth / WithExpectedAth",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DpopProofOptions::access_token / verify_bound_proof",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "nonce",
+      "python": "create_dpop_proof(nonce=), DPoPProofRequest.expected_nonce",
+      "required": "optional",
+      "default": null,
+      "missing": "No nonce.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §8",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8"
+        }
+      ],
+      "go": {
+        "name": "WithNonce / WithExpectedNonce",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DpopProofOptions::nonce / DpopVerifyOptions nonce",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "expected_jkt",
+      "python": "DPoPProofRequest.expected_jkt",
+      "required": "optional",
+      "default": null,
+      "missing": "The proof key is not bound to a token thumbprint.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §6.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-6.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No expected jkt.",
+        "issues": [
+          870
+        ]
+      },
+      "rust": {
+        "name": "verify_bound_proof(…, jkt, …)",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "replay_cache",
+      "python": "DPoPVerificationOptions.replay_cache",
+      "required": "always",
+      "missing": "TypeError: the options cannot be built.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §11.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No jti replay detection; left to the caller.",
+        "issues": [
+          1003
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No jti replay detection; left to the caller.",
+        "issues": [
+          1003
+        ]
+      }
+    },
+    {
+      "name": "max_age / iat_leeway",
+      "python": "DPoPVerificationOptions.max_age, .iat_leeway",
+      "required": "optional",
+      "default": {
+        "max_age": 60,
+        "iat_leeway": 30
+      },
+      "missing": "60 s after iat, 30 s leeway either side.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §11.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+        }
+      ],
+      "go": {
+        "name": "WithMaxIATAge",
+        "status": "diverges",
+        "note": "60 s default; no separate leeway.",
+        "issues": [
+          1234
+        ]
+      },
+      "rust": {
+        "name": "DpopVerifyOptions max_iat_age",
+        "status": "diverges",
+        "note": "60 s default; no separate leeway.",
+        "issues": [
+          1234
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "dpop_verification",
+      "python": "DPoPValidationError (DPoPErrorKind)",
+      "when": "A proof fails verification.",
+      "go": {
+        "name": "*VerificationError{Field, Reason}",
+        "status": "diverges",
+        "note": "String field and reason; no kind enum."
+      },
+      "rust": {
+        "name": "IdentityError::DpopVerification{field, reason}",
+        "status": "diverges",
+        "note": "String field and reason; no kind enum.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "dpop_key",
+      "python": "DPoPKeyError (DPoPKeyErrorKind)",
+      "when": "An unsupported algorithm or unusable key.",
+      "go": {
+        "name": "*UnsupportedAlgorithmError / *KeyError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Configuration",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "replay",
+      "python": "DPoPValidationError (REPLAYED_JTI, REPLAY_CACHE_FULL)",
+      "when": "A proof jti was seen before, or the cache is full.",
+      "go": {
+        "status": "missing",
+        "note": "No replay cache.",
+        "issues": [
+          1003
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No replay cache.",
+        "issues": [
+          1003
+        ]
+      }
+    }
+  ]
+}

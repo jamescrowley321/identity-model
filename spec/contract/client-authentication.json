@@ -1,0 +1,241 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "client-authentication",
+  "title": "Token endpoint client authentication",
+  "spec": [
+    {
+      "ref": "RFC 6749 §2.3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1"
+    },
+    {
+      "ref": "RFC 7523 §2.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7523#section-2.2"
+    },
+    {
+      "ref": "RFC 8705 §2",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-2"
+    },
+    {
+      "ref": "RFC 6749 §3.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.2"
+    }
+  ],
+  "notes": [
+    "client_auth_method None picks by precedence: private_key_jwt, then mtls, then client_secret as HTTP Basic, else none (public). An explicit method needs its own credential and is the only one sent.",
+    "Applies to every request type that authenticates the client: client credentials, authorization code, refresh token, token exchange, introspection and revocation."
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.ClientAuthMethod",
+        "signature": "ClientAuthMethod: NONE | CLIENT_SECRET_BASIC | CLIENT_SECRET_POST | PRIVATE_KEY_JWT | TLS_CLIENT_AUTH | SELF_SIGNED_TLS_CLIENT_AUTH; set on each request's client_auth_method",
+        "failure": "raises"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/token",
+    "entry_points": [
+      {
+        "name": "token.ClientAuthMethod via WithClientAuth",
+        "status": "diverges",
+        "note": "Only ClientSecretBasic and ClientSecretPost.",
+        "issues": [
+          1000,
+          1002
+        ]
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/token",
+    "entry_points": [
+      {
+        "name": "ClientAuthMethod via TokenClientBuilder::auth_method",
+        "status": "diverges",
+        "note": "Only ClientSecretBasic and ClientSecretPost.",
+        "issues": [
+          1000,
+          1002
+        ]
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "client_id",
+      "python": "<Request>.client_id",
+      "required": "always",
+      "missing": "TypeError: the request cannot be built.",
+      "empty": "Contract: a typed configuration error before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 6749 §2.3.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1"
+        },
+        {
+          "ref": "RFC 6749 §3.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.2"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "'' is sent: Basic with an empty user name, or client_id omitted from the body.",
+        "issues": [
+          1229
+        ]
+      },
+      "go": {
+        "name": "clientID",
+        "status": "diverges",
+        "note": "'' is sent: Basic with an empty user name, or client_id= in the body.",
+        "issues": [
+          1164
+        ]
+      },
+      "rust": {
+        "name": "TokenClientBuilder::client_id",
+        "status": "matches",
+        "note": "'' is IdentityError::Configuration at build()."
+      }
+    },
+    {
+      "name": "client_auth_method",
+      "python": "<Request>.client_auth_method",
+      "required": "optional",
+      "default": null,
+      "missing": "client_auth_method None picks by precedence: private_key_jwt, then mtls, then client_secret as HTTP Basic, else none (public). An explicit method needs its own credential and is the only one sent.",
+      "spec": [],
+      "go": {
+        "name": "WithClientAuth",
+        "status": "matches",
+        "note": "Default ClientSecretBasic; an empty secret means public."
+      },
+      "rust": {
+        "name": "TokenClientBuilder::auth_method",
+        "status": "matches",
+        "note": "Default ClientSecretBasic; no secret means public."
+      }
+    },
+    {
+      "name": "client_secret",
+      "python": "<Request>.client_secret",
+      "required": "optional",
+      "default": null,
+      "missing": "No secret: another configured method, or a public client.",
+      "empty": "Counts as not provided; with an explicit secret method it is ClientAuthMethodError (MISSING_CREDENTIAL).",
+      "spec": [
+        {
+          "ref": "RFC 6749 §2.3.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1"
+        }
+      ],
+      "go": {
+        "name": "clientSecret / WithClientSecret",
+        "status": "matches",
+        "note": "'' means public."
+      },
+      "rust": {
+        "name": "TokenClientBuilder::client_secret",
+        "status": "matches",
+        "note": "'' means unset."
+      }
+    },
+    {
+      "name": "private_key_jwt",
+      "python": "<Request>.private_key_jwt (PrivateKeyJwt)",
+      "required": "optional",
+      "default": null,
+      "missing": "Not used.",
+      "spec": [
+        {
+          "ref": "RFC 7523 §2.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc7523#section-2.2"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No private_key_jwt.",
+        "issues": [
+          1000
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No private_key_jwt.",
+        "issues": [
+          1000
+        ]
+      }
+    },
+    {
+      "name": "mtls",
+      "python": "<Request>.mtls (MtlsClientAuth)",
+      "required": "optional",
+      "default": null,
+      "missing": "No client certificate.",
+      "spec": [
+        {
+          "ref": "RFC 8705 §2",
+          "url": "https://www.rfc-editor.org/rfc/rfc8705#section-2"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No tls_client_auth / self_signed_tls_client_auth.",
+        "issues": [
+          1002
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No tls_client_auth / self_signed_tls_client_auth.",
+        "issues": [
+          1002
+        ]
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "basic_encoding",
+      "rule": "client_secret_basic form-urlencodes client_id and secret before Base64.",
+      "spec": [
+        {
+          "ref": "RFC 6749 §2.3.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1"
+        }
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "missing_credential",
+      "python": "ClientAuthMethodError (ClientAuthMethodErrorReason.MISSING_CREDENTIAL)",
+      "when": "An explicit method has no credential; raised before any request.",
+      "go": {
+        "status": "diverges",
+        "note": "An explicit method with an empty secret sends a public request.",
+        "issues": [
+          1163,
+          1000
+        ]
+      },
+      "rust": {
+        "status": "diverges",
+        "note": "An explicit method with no secret sends a public request.",
+        "issues": [
+          1163,
+          1000
+        ]
+      }
+    }
+  ]
+}

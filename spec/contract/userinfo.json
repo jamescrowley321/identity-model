@@ -1,0 +1,302 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "userinfo",
+  "title": "UserInfo",
+  "spec": [
+    {
+      "ref": "OIDC Core 1.0 §5.3",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfo"
+    },
+    {
+      "ref": "OIDC Core 1.0 §5.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/userinfo.json"
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.get_userinfo",
+        "aio": "py_identity_model.aio.get_userinfo",
+        "signature": "get_userinfo(request: UserInfoRequest, http_client: HTTPClient | None = None) -> UserInfoResponse",
+        "returns": "UserInfoResponse",
+        "failure": "response"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/userinfo",
+    "entry_points": [
+      {
+        "name": "userinfo.Fetch(ctx, userInfoEndpoint, accessToken, ...Option)",
+        "status": "matches"
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/userinfo",
+    "entry_points": [
+      {
+        "name": "UserInfoClient::fetch_with_subject(access_token, expected_sub)",
+        "status": "matches"
+      }
+    ],
+    "extra_entry_points": [
+      {
+        "name": "UserInfoClient::fetch(access_token)",
+        "note": "Skips the sub comparison.",
+        "issues": [
+          1137
+        ]
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "address",
+      "python": "UserInfoRequest.address",
+      "required": "always",
+      "missing": "TypeError.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §5.3.1",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfoRequest"
+        }
+      ],
+      "go": {
+        "name": "userInfoEndpoint",
+        "status": "matches",
+        "note": "Non-HTTPS or host-less returns *RequestError before any request."
+      },
+      "rust": {
+        "name": "UserInfoClientBuilder::userinfo_endpoint",
+        "status": "matches",
+        "note": "Missing or empty is IdentityError::Configuration at build()."
+      }
+    },
+    {
+      "name": "token",
+      "python": "UserInfoRequest.token",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "Not checked: sent as 'Authorization: Bearer '.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §5.3.1",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfoRequest"
+        },
+        {
+          "ref": "RFC 6750 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc6750#section-2.1"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "An empty token is sent instead of refused.",
+        "issues": [
+          1230
+        ]
+      },
+      "go": {
+        "name": "accessToken",
+        "status": "diverges",
+        "note": "Empty is refused before any request, but with *RequestError, the type also used for transport and malformed-response failures (Op is a free-form string); no typed configuration error.",
+        "issues": [1240]
+      },
+      "rust": {
+        "name": "access_token",
+        "status": "matches",
+        "note": "Empty returns IdentityError::Configuration before any request."
+      }
+    },
+    {
+      "name": "expected_sub",
+      "python": "UserInfoRequest.expected_sub (keyword-only, no default)",
+      "required": "always",
+      "keyword_only": true,
+      "missing": "TypeError: the request cannot be built.",
+      "empty": "Contract: a typed configuration error before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §5.3.2",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "'' is accepted; the request is sent and every response then fails with SUB_MISMATCH.",
+        "issues": [
+          1230
+        ]
+      },
+      "go": {
+        "name": "WithSubjectValidation",
+        "status": "diverges",
+        "note": "Optional; omitted, sub is not compared.",
+        "issues": [
+          1137
+        ]
+      },
+      "rust": {
+        "name": "fetch_with_subject",
+        "status": "diverges",
+        "note": "fetch skips the comparison.",
+        "issues": [
+          1137
+        ]
+      }
+    },
+    {
+      "name": "dpop_key",
+      "python": "UserInfoRequest.dpop_key",
+      "required": "optional",
+      "default": null,
+      "missing": "Bearer presentation.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §7.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+        }
+      ],
+      "go": {
+        "name": "dpop.NewTransport(key, WithAccessToken) via WithHTTPClient",
+        "status": "matches"
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No DPoP presentation.",
+        "issues": [
+          1003
+        ]
+      }
+    },
+    {
+      "name": "mtls",
+      "python": "UserInfoRequest.mtls",
+      "required": "optional",
+      "default": null,
+      "missing": "No client certificate.",
+      "spec": [
+        {
+          "ref": "RFC 8705 §3",
+          "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No mTLS client certificate option.",
+        "issues": [
+          1002
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No mTLS client certificate option.",
+        "issues": [
+          1002
+        ]
+      }
+    },
+    {
+      "name": "http_client",
+      "python": "http_client",
+      "required": "optional",
+      "default": null,
+      "missing": "The library default client.",
+      "spec": [],
+      "go": {
+        "name": "WithHTTPClient",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "UserInfoClientBuilder::http_client",
+        "status": "matches"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "missing_sub",
+      "python": "UserInfoErrorKind.MISSING_SUB",
+      "when": "The response has no non-empty string sub.",
+      "go": {
+        "name": "*RequestError",
+        "status": "diverges",
+        "note": "Generic request error, no sub-specific type.",
+        "issues": [
+          1137
+        ]
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          1137,
+          993
+        ]
+      }
+    },
+    {
+      "kind": "sub_mismatch",
+      "python": "UserInfoErrorKind.SUB_MISMATCH",
+      "when": "The response sub differs from expected_sub.",
+      "go": {
+        "name": "*SubjectMismatchError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          1137,
+          993
+        ]
+      }
+    },
+    {
+      "kind": "unverifiable_sub",
+      "python": "UserInfoErrorKind.UNVERIFIABLE_SUB (JWT kept on unverified_jwt)",
+      "when": "The response is application/jwt.",
+      "go": {
+        "status": "diverges",
+        "note": "Rejected without the JWT.",
+        "issues": [
+          1137
+        ]
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "Rejected without the JWT.",
+        "issues": [
+          1137
+        ]
+      }
+    },
+    {
+      "kind": "http_status",
+      "python": "UserInfoResponse error with status_code",
+      "when": "The endpoint returned a non-success status.",
+      "python_status": {
+        "status": "diverges",
+        "note": "The WWW-Authenticate challenge is dropped.",
+        "issues": [
+          769
+        ]
+      },
+      "go": {
+        "name": "*UserInfoError{StatusCode, WWWAuthenticate}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::UserInfo{status, www_authenticate}",
+        "status": "matches"
+      }
+    }
+  ]
+}
