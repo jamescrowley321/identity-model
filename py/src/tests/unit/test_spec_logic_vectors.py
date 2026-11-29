@@ -12,12 +12,16 @@ A vector py-identity-model does not meet yet is a strict ``xfail`` pinned to
 
 import base64
 from collections.abc import Callable
+import inspect
 import json
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
 from py_identity_model.core import dpop
+from py_identity_model.core.authorize_response import AuthorizeCallbackResponse
+from py_identity_model.core.authorize_url import build_authorization_url
 from py_identity_model.core.dpop import compute_ath, create_dpop_proof
 from py_identity_model.core.dpop_verify import (
     DPoPErrorKind,
@@ -28,7 +32,11 @@ from py_identity_model.core.dpop_verify import (
     verify_dpop_proof,
 )
 from py_identity_model.core.pkce import generate_code_challenge, generate_code_verifier
-from py_identity_model.exceptions import DPoPKeyError
+from py_identity_model.core.state_validation import (
+    AuthorizeCallbackValidationResult,
+    validate_authorize_callback_state,
+)
+from py_identity_model.exceptions import DPoPKeyError, ProtocolParameterError
 
 from ..dpop_proof_helpers import (
     assert_dpop_proof,
@@ -74,6 +82,85 @@ def _generate_code_verifier(case_id: str, _inp: dict, expect: dict) -> None:
 def _s256_challenge(case_id: str, inp: dict, expect: dict) -> None:
     challenge = generate_code_challenge(inp["code_verifier"], "S256")
     assert challenge == expect["result"]["code_challenge"], case_id
+
+
+# --- authorization request -----------------------------------------------------
+
+#: build_authorization_url keyword arguments a vector input may carry.
+_AUTHORIZE_OPTIONAL = (
+    "scope",
+    "response_type",
+    "state",
+    "nonce",
+    "code_challenge",
+    "code_challenge_method",
+)
+
+
+def _authorization_url(case_id: str, inp: dict, expect: dict) -> None:
+    kwargs = {name: inp[name] for name in _AUTHORIZE_OPTIONAL if name in inp}
+
+    def build() -> str:
+        return build_authorization_url(
+            inp["authorization_endpoint"],
+            inp["client_id"],
+            inp["redirect_uri"],
+            **kwargs,
+            **inp.get("extra_params", {}),
+        )
+
+    if expect["outcome"] == "reject":
+        if expect["error"] == "protocol_parameter":
+            with pytest.raises(ProtocolParameterError) as exc:
+                build()
+            got = {"reason": exc.value.reason.value, "parameter": exc.value.parameter}
+            want = {"reason": expect["reason"], "parameter": expect["parameter"]}
+            assert got == want, case_id
+            return
+        assert expect["error"] == "invalid_argument", case_id
+        named = inspect.signature(build_authorization_url).parameters
+        reserved = sorted(set(inp.get("extra_params", {})) & named.keys())
+        if reserved:
+            # A reserved name binds to its own keyword parameter, so Python
+            # cannot pass it as an extra: the call that cannot be made meets
+            # the vector.
+            assert all(
+                named[name].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+                for name in reserved
+            ), case_id
+            return
+        # Python raises ValueError here, not a typed error (identity-model#1123).
+        with pytest.raises(
+            ValueError, match=r"^(authorization_endpoint|code_challenge)"
+        ) as exc:
+            build()
+        assert not isinstance(exc.value, ProtocolParameterError), case_id
+        return
+    url = urlsplit(build())
+    pairs = parse_qsl(url.query, keep_blank_values=True)
+    params = dict(pairs)
+    assert len(params) == len(pairs), f"{case_id}: repeated parameter in {pairs}"
+    endpoint = url._replace(query="", fragment="").geturl()
+    assert {"endpoint": endpoint, "params": params} == expect["result"], case_id
+
+
+#: validate_authorize_callback_state result -> canonical vector error.
+_STATE_ERRORS = {
+    AuthorizeCallbackValidationResult.MISSING_STATE: "missing_state",
+    AuthorizeCallbackValidationResult.STATE_MISMATCH: "state_mismatch",
+}
+
+
+def _validate_state(case_id: str, inp: dict, expect: dict) -> None:
+    callback = AuthorizeCallbackResponse(
+        is_successful=True, raw="", values={}, code="code", state=inp["received"]
+    )
+    result = validate_authorize_callback_state(callback, inp["expected"])
+    if expect["outcome"] == "accept":
+        assert result.is_valid, f"{case_id}: {result}"
+        return
+    assert not result.is_valid, case_id
+    assert _STATE_ERRORS[result.result] == expect["error"], case_id
 
 
 # --- dpop ---------------------------------------------------------------------
@@ -170,12 +257,21 @@ def _generate_key(case_id: str, inp: dict, expect: dict) -> None:
 OPERATIONS: dict[str, Callable[[str, dict, dict], None]] = {
     "generate_code_verifier": _generate_code_verifier,
     "s256_challenge": _s256_challenge,
+    "authorization_url": _authorization_url,
+    "validate_state": _validate_state,
     "create_proof": _create_proof,
     "ath": _ath,
     "thumbprint": _thumbprint,
     "verify_proof": _verify_proof,
     "generate_key": _generate_key,
 }
+
+
+#: Operations that check a reject outcome themselves; every other operation
+#: must expect accept.
+_REJECTING = frozenset(
+    {"generate_key", "verify_proof", "authorization_url", "validate_state"}
+)
 
 
 def _params() -> list:
@@ -208,7 +304,7 @@ def test_logic_vector(case_id: str, vector: dict) -> None:
     assert check, f"{case_id}: no runner for operation {operation!r}"
     outcome = vector["expect"]["outcome"]
     assert outcome in ("accept", "reject"), f"{case_id}: unknown outcome {outcome!r}"
-    assert outcome == "accept" or operation in {"generate_key", "verify_proof"}, (
+    assert outcome == "accept" or operation in _REJECTING, (
         f"{case_id}: outcome = {outcome!r}, want accept"
     )
     check(case_id, vector["input"], vector["expect"])
