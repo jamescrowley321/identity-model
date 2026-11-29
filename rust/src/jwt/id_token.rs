@@ -10,8 +10,9 @@
 //! * every `aud` value must be trusted by the client — its `client_id` or one
 //!   of the caller's
 //!   [`trusted_audiences`](IdTokenValidationOptionsBuilder::trusted_audiences)
-//!   — and `aud` must list the `client_id` itself (§3.1.3.7 step 3). With
-//!   neither configured, any `aud` value is untrusted (fail closed).
+//!   — and `aud` must list the `client_id` itself (§3.1.3.7 step 3). The
+//!   `client_id` is required: without one the call fails with
+//!   [`IdentityError::IdTokenClientIdRequired`] before any claim is read.
 //! * `azp` authorized-party rules, only when the caller opts in with
 //!   [`validate_azp`](IdTokenValidationOptionsBuilder::validate_azp)
 //!   (§3.1.3.7 steps 4-5; §2 says to ignore `azp` otherwise).
@@ -99,13 +100,13 @@ const EDDSA_ALGS: &[&str] = &["EdDSA", "Ed25519"];
 /// [`IdTokenNonce`] argument of [`validate_id_token`] and
 /// [`validate_id_token_claims`].
 ///
-/// Construct one with [`IdTokenValidationOptions::builder`]. Every field is
-/// optional: an empty options set enforces only the always-on rules (a
-/// non-empty `sub`, every `aud` value trusted, and a configured `client_id`
-/// listed in `aud`) — with no `client_id` and no trusted audiences configured,
-/// any `aud` value is untrusted, so set a `client_id` (or use
-/// [`validate_id_token`], which defaults it to the base audience and requires
-/// one). Each remaining check runs only when its input is supplied — `validate_azp(true)` (for the `azp`
+/// Construct one with [`IdTokenValidationOptions::builder`]. The `client_id`
+/// is required (§3.1.3.7 step 3): [`validate_id_token_claims`] refuses a set
+/// without one with [`IdentityError::IdTokenClientIdRequired`], and
+/// [`validate_id_token`] defaults it to the base audience before refusing.
+/// With it set, the always-on rules are a non-empty `sub`, every `aud` value
+/// trusted, and the `client_id` listed in `aud`. Each remaining check runs only
+/// when its input is supplied — `validate_azp(true)` (for the `azp`
 /// rules), an `access_token` (for `at_hash`), a `code` (for `c_hash`), or a
 /// `max_age` (for `auth_time`).
 #[derive(Clone, Debug)]
@@ -171,9 +172,10 @@ impl IdTokenValidationOptionsBuilder {
     /// [`IdentityError::AudienceMismatch`]; it is always a trusted `aud`
     /// value, and with
     /// [`validate_azp`](Self::validate_azp) a present `azp` must equal it.
-    /// [`validate_id_token`]
-    /// defaults it to the base audience when unset. An empty `client_id` is
-    /// treated as unset.
+    /// Required: [`validate_id_token_claims`] fails with
+    /// [`IdentityError::IdTokenClientIdRequired`] when it is unset, and
+    /// [`validate_id_token`] defaults it to the base audience first. An empty
+    /// `client_id` is treated as unset.
     pub fn client_id(mut self, client_id: impl Into<String>) -> Self {
         self.inner.client_id = Some(client_id.into()).filter(|id| !id.is_empty());
         self
@@ -455,9 +457,9 @@ fn validate_azp(claims: &Claims, audiences: &[String], client_id: &str) -> Resul
 /// Assumes the JWT signature, `iss`, `aud` and the `exp`/`iat` values have
 /// ALREADY been verified by the base [`validate_token`](crate::validate_token)
 /// path. This function enforces the rules unique to ID Tokens, including the
-/// presence of `exp` and `iat` (§2) and §3.1.3.7 step 3 in full: a configured
-/// `client_id` must be an `aud` member whether or not the base path checked an
-/// audience. `nonce` is required: see [`IdTokenNonce`].
+/// presence of `exp` and `iat` (§2) and §3.1.3.7 step 3 in full: the
+/// `client_id` is required and must be an `aud` member whether or not the base
+/// path checked an audience. `nonce` is required: see [`IdTokenNonce`].
 ///
 /// `header_alg` is the ID Token's JOSE-header `alg` (the signature-verified
 /// algorithm), used to select the `at_hash`/`c_hash` hash. Pass it as the
@@ -469,17 +471,20 @@ fn validate_azp(claims: &Claims, audiences: &[String], client_id: &str) -> Resul
 ///
 /// - [`IdentityError::IdTokenAzpRequiresClientId`] when `validate_azp` is set
 ///   without a `client_id`, before any claim is read.
+/// - [`IdentityError::IdTokenClientIdRequired`] when no `client_id` is set
+///   (§3.1.3.7 step 3), whatever the trusted audiences hold: after the `azp`
+///   check and before any claim is read.
 /// - [`IdentityError::IdTokenNonceRequired`] when `nonce` is an empty
 ///   [`Sent`](IdTokenNonce::Sent) or [`Refresh`](IdTokenNonce::Refresh)
-///   value, after the `azp` check and before any claim is read.
+///   value, after the `client_id` check and before any claim is read.
 /// - [`IdentityError::MissingClaim`] when `exp` or `iat` is absent or `null`
 ///   (§2), `exp` first, ahead of every profile rule.
 /// - [`IdentityError::IdTokenUntrustedAudience`] when an `aud` value is
 ///   neither the `client_id` nor one of the configured trusted audiences
 ///   (§3.1.3.7 step 3), carrying the untrusted values. Checked after `sub` and
 ///   before the opt-in `azp` rules.
-/// - [`IdentityError::AudienceMismatch`] when a `client_id` is configured and
-///   `aud` does not list it (§3.1.3.7 step 3), carrying the `client_id` and
+/// - [`IdentityError::AudienceMismatch`] when `aud` does not list the
+///   `client_id` (§3.1.3.7 step 3), carrying the `client_id` and
 ///   the token's audiences. Checked after the untrusted-audience rule.
 /// - [`IdentityError::MissingClaim`] when `sub` is absent or empty, `aud` is
 ///   absent, null or holds only empty strings (§2, checked after `sub`), a
@@ -502,6 +507,12 @@ pub fn validate_id_token_claims(
 ) -> Result<()> {
     // §3.1.3.7 step 5 needs a `client_id` to compare `azp` with.
     check_azp_config(options)?;
+    // §3.1.3.7 step 3 binds the token to this client's `client_id`; trusted
+    // audiences never stand in for it, so with none the check cannot run.
+    let client_id = options
+        .client_id
+        .as_deref()
+        .ok_or(IdentityError::IdTokenClientIdRequired)?;
     nonce.check_config()?;
 
     // §2 — `exp` and `iat` are REQUIRED.
@@ -522,14 +533,10 @@ pub fn validate_id_token_claims(
 
     // §3.1.3.7 step 3 — reject additional audiences not trusted by the
     // client. The trusted set is {client_id} ∪ trusted_audiences; the list
-    // only adds trusted values, so with neither configured every `aud` value
-    // is untrusted (fail closed).
+    // only adds trusted values.
     let untrusted: Vec<String> = audiences
         .iter()
-        .filter(|aud| {
-            options.client_id.as_deref() != Some(aud.as_str())
-                && !options.trusted_audiences.contains(aud)
-        })
+        .filter(|aud| aud.as_str() != client_id && !options.trusted_audiences.contains(aud))
         .cloned()
         .collect();
     if !untrusted.is_empty() {
@@ -540,9 +547,7 @@ pub fn validate_id_token_claims(
     // audience: trusted additional audiences never stand in for the
     // `client_id`. Checked after the untrusted-audience rule, so a token
     // failing both reports the untrusted values.
-    if let Some(client_id) = options.client_id.as_deref()
-        && !audiences.iter().any(|aud| aud == client_id)
-    {
+    if !audiences.iter().any(|aud| aud == client_id) {
         return Err(IdentityError::AudienceMismatch {
             expected: Some(client_id.to_string()),
             actual: audiences.to_vec(),
@@ -550,9 +555,7 @@ pub fn validate_id_token_claims(
     }
 
     // §3.1.3.7 steps 4-5 — authorized-party (`azp`) rules, opt-in only.
-    if options.validate_azp
-        && let Some(client_id) = options.client_id.as_deref()
-    {
+    if options.validate_azp {
         validate_azp(claims, audiences, client_id)?;
     }
 
@@ -809,7 +812,9 @@ mod tests {
     // IDT-002: sub is REQUIRED and must be non-empty.
     #[test]
     fn rejects_missing_or_empty_sub() {
-        let opts = IdTokenValidationOptions::new();
+        let opts = IdTokenValidationOptions::builder()
+            .client_id("s6BhdRkqt3")
+            .build();
         let absent = claims(json!({"aud": "s6BhdRkqt3"}));
         assert_id_token_reject(
             &validate_id_token_claims(&absent, Some("RS256"), &opts).unwrap_err(),
@@ -823,30 +828,39 @@ mod tests {
     }
 
     // IDT-013: aud is REQUIRED (§2). A token naming no audience is rejected
-    // with or without a client_id, ahead of the untrusted-audience rule.
+    // ahead of the untrusted-audience rule. Without a client_id the call is
+    // refused before any claim is read (IDT-020), so the missing aud is never
+    // reached.
     #[test]
     fn rejects_missing_audience() {
         let cid = IdTokenValidationOptions::builder()
             .client_id("s6BhdRkqt3")
             .build();
-        let none = IdTokenValidationOptions::new();
-        for (aud, opts) in [
-            (None, &none),
-            (None, &cid),
-            (Some(json!(null)), &cid),
-            (Some(json!("")), &cid),
-            (Some(json!([])), &cid),
-            (Some(json!(["", ""])), &cid),
+        for aud in [
+            None,
+            Some(json!(null)),
+            Some(json!("")),
+            Some(json!([])),
+            Some(json!(["", ""])),
         ] {
             let mut value = json!({"sub": "u"});
             if let Some(aud) = &aud {
                 value["aud"] = aud.clone();
             }
             assert_id_token_reject(
-                &validate_id_token_claims(&claims(value), Some("RS256"), opts).unwrap_err(),
+                &validate_id_token_claims(&claims(value), Some("RS256"), &cid).unwrap_err(),
                 &missing("aud"),
             );
         }
+        assert_id_token_reject(
+            &validate_id_token_claims(
+                &claims(json!({"sub": "u"})),
+                Some("RS256"),
+                &IdTokenValidationOptions::new(),
+            )
+            .unwrap_err(),
+            &IdentityError::IdTokenClientIdRequired,
+        );
 
         // An empty string beside a real audience is untrusted, not missing.
         let mixed = claims(json!({"sub": "u", "aud": ["s6BhdRkqt3", ""], "azp": "s6BhdRkqt3"}));
@@ -929,15 +943,16 @@ mod tests {
         );
     }
 
-    // With no client_id and no trusted list the trusted set is empty, so any
-    // aud value is untrusted (fail closed).
+    // #1210: with no client_id and no trusted list the call cannot bind the
+    // token to a client (§3.1.3.7 step 3), so it fails closed with the typed
+    // configuration error, not a profile verdict.
     #[test]
     fn no_client_id_and_no_trusted_list_fails_closed() {
         let c = claims(json!({"sub": "u", "aud": "s6BhdRkqt3"}));
-        assert_untrusted_audience(
+        assert_id_token_reject(
             &validate_id_token_claims(&c, Some("RS256"), &IdTokenValidationOptions::new())
                 .unwrap_err(),
-            &["s6BhdRkqt3"],
+            &IdentityError::IdTokenClientIdRequired,
         );
     }
 
@@ -1007,17 +1022,56 @@ mod tests {
         );
     }
 
-    // Without a `client_id` there is no membership rule to apply: a token
-    // whose audiences are all trusted passes the profile (the end-to-end
-    // `validate_id_token` refuses to run without a client id).
+    // IDT-020 (#1210): §3.1.3.7 step 3 needs a `client_id` to bind the token
+    // to; trusted audiences never stand in for it. Without one the profile
+    // refuses before any claim is read, whatever `aud` holds.
     #[test]
-    fn trusted_audiences_alone_accept_without_client_id() {
+    fn trusted_audiences_alone_require_client_id() {
         let opts = IdTokenValidationOptions::builder()
             .trusted_audiences(["other-client-9x"])
             .build();
-        let c = claims(json!({"sub": "u", "aud": ["other-client-9x"]}));
-        validate_id_token_claims(&c, Some("RS256"), &opts)
-            .expect("all audiences trusted, no client_id to require");
+        for c in [
+            claims(json!({"sub": "u", "aud": ["other-client-9x"]})),
+            claims(json!({"sub": "u", "aud": "other-client-9x"})),
+            // Claims that would fail a profile rule: the configuration error
+            // still comes first.
+            claims(json!({"aud": "other-client-9x"})),
+            raw_claims(json!({"sub": "u", "aud": "other-client-9x"})),
+        ] {
+            assert_id_token_reject(
+                &validate_id_token_claims(&c, Some("RS256"), &opts).unwrap_err(),
+                &IdentityError::IdTokenClientIdRequired,
+            );
+        }
+    }
+
+    // #1210 ordering: `validate_azp` without a `client_id` reports the azp
+    // configuration error (IDT-014), as `validate_id_token` does; the missing
+    // client_id is reported before an empty nonce (IDT-018).
+    #[test]
+    fn client_id_required_after_azp_config_before_nonce_config() {
+        let c = claims(json!({"sub": "u", "aud": "other-client-9x"}));
+        let azp = IdTokenValidationOptions::builder()
+            .trusted_audiences(["other-client-9x"])
+            .validate_azp(true)
+            .build();
+        assert_id_token_reject(
+            &validate_id_token_claims(&c, Some("RS256"), &azp).unwrap_err(),
+            &IdentityError::IdTokenAzpRequiresClientId,
+        );
+        let plain = IdTokenValidationOptions::builder()
+            .trusted_audiences(["other-client-9x"])
+            .build();
+        assert_id_token_reject(
+            &super::validate_id_token_claims(
+                &c,
+                Some("RS256"),
+                &plain,
+                &IdTokenNonce::Sent(String::new()),
+            )
+            .unwrap_err(),
+            &IdentityError::IdTokenClientIdRequired,
+        );
     }
 
     const E2E_ISSUER: &str = "https://op.example.com";
@@ -1322,13 +1376,13 @@ mod tests {
             assert_eq!(err, IdentityError::IdTokenClientIdRequired);
         }
 
-        // The pure claims check treats `client_id("")` as unset too, so the
-        // empty `aud` value is untrusted.
+        // The pure claims check treats `client_id("")` as unset too, so it
+        // refuses with the same configuration error (#1210).
         let c = claims(json!({"sub": "u", "aud": ["", "other-client-9x"]}));
-        assert_untrusted_audience(
+        assert_id_token_reject(
             &validate_id_token_claims(&c, Some("RS256"), &trusted().client_id("").build())
                 .unwrap_err(),
-            &[""],
+            &IdentityError::IdTokenClientIdRequired,
         );
     }
 
