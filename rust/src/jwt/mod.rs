@@ -35,6 +35,7 @@
 //! # }
 //! ```
 
+mod access_token_type;
 mod claims;
 mod claims_validation;
 mod id_token;
@@ -54,6 +55,9 @@ use serde_json::Value;
 use crate::jwks::{JsonWebKey, JwksClient};
 use crate::{IdentityError, Result};
 
+pub use access_token_type::AccessTokenTypeKind;
+pub(crate) use access_token_type::TokenKind;
+use access_token_type::check_access_token_type;
 pub use claims::{Audience, Claims};
 pub use claims_validation::{
     BoxedClaimsValidator, ClaimsValidationError, ClaimsValidator, CombineMode, CombinedValidator,
@@ -75,6 +79,21 @@ struct JoseHeader {
     alg: String,
     #[serde(default)]
     kid: String,
+    /// Any JSON value: only a string `typ` names a JWT kind (RFC 7515
+    /// §4.1.9), so a `typ` of another JSON type is not read as one.
+    #[serde(default)]
+    typ: Option<Value>,
+}
+
+impl JoseHeader {
+    /// JWT-016: an access token's `typ` must not name another JWT kind (RFC
+    /// 9701 §8.1); a JWT of another kind skips the rule.
+    fn check_token_kind(&self, kind: TokenKind) -> Result<()> {
+        match kind {
+            TokenKind::AccessToken => check_access_token_type(self.typ.as_ref()),
+            TokenKind::NotAccessToken => Ok(()),
+        }
+    }
 }
 
 /// Validates a compact-serialized JWT against an already-resolved signing key
@@ -103,14 +122,31 @@ struct JoseHeader {
 /// - [`IdentityError::MissingClaim`], [`IdentityError::MalformedClaim`],
 ///   [`IdentityError::Expired`], [`IdentityError::NotYetValid`],
 ///   [`IdentityError::IssuerMismatch`], [`IdentityError::AudienceMismatch`] or
-///   [`IdentityError::NonceMismatch`] for a claim that fails its rule.
+///   [`IdentityError::NonceMismatch`] for a claim that fails its rule;
+/// - [`IdentityError::AccessTokenType`] for a `typ` header naming another JWT
+///   kind (`token-introspection+jwt`, `logout+jwt`, `secevent+jwt`,
+///   `dpop+jwt`, `oauth-authz-req+jwt` or `client-authentication+jwt`, in any
+///   case, with or without `application/`): this validates access tokens
+///   (RFC 9701 §8.1, JWT-016). [`validate_id_token`] does not apply the rule.
 pub fn validate_token(
     token: &str,
     key: &JsonWebKey,
     options: &ValidationOptions,
 ) -> Result<Claims> {
+    validate_with_key(token, key, options, TokenKind::AccessToken)
+}
+
+/// [`validate_token`] for a JWT of `kind`: only an access token gets the
+/// `typ` rule (JWT-016).
+fn validate_with_key(
+    token: &str,
+    key: &JsonWebKey,
+    options: &ValidationOptions,
+    kind: TokenKind,
+) -> Result<Claims> {
     let token = token.trim();
     let header = parse_header(token)?;
+    header.check_token_kind(kind)?;
     let alg = check_algorithm(&header, options)?;
 
     // RFC 7518 §3.3 / FAPI 2.0 SP §5.4.1: a weak RSA or EC key never verifies
@@ -180,8 +216,23 @@ pub async fn validate_token_with_jwks(
     jwks_uri: &str,
     options: &ValidationOptions,
 ) -> Result<Claims> {
+    validate_with_jwks(token, jwks, jwks_uri, options, TokenKind::AccessToken).await
+}
+
+/// [`validate_token_with_jwks`] for a JWT of `kind`: only an access token
+/// gets the `typ` rule (JWT-016). The ID Token profile calls it with
+/// [`TokenKind::NotAccessToken`].
+pub(crate) async fn validate_with_jwks(
+    token: &str,
+    jwks: &JwksClient,
+    jwks_uri: &str,
+    options: &ValidationOptions,
+    kind: TokenKind,
+) -> Result<Claims> {
     let token = token.trim();
     let header = parse_header(token)?;
+    // JWT-016 is checked before any network work, like the allowlist below.
+    header.check_token_kind(kind)?;
     // JWT-003 and the allowlist are enforced before any network work so an
     // untrusted `none`/disallowed token cannot drive an outbound JWKS fetch.
     check_algorithm(&header, options)?;
@@ -194,7 +245,7 @@ pub async fn validate_token_with_jwks(
     let key = jwks
         .resolve_signing_key(jwks_uri, &header.kid, &header.alg)
         .await?;
-    validate_token(token, &key, options)
+    validate_with_key(token, &key, options, kind)
 }
 
 /// Decodes the protected header of a compact JWS without verifying it, so the
@@ -1048,5 +1099,109 @@ mod tests {
         let mut undecodable = sized_key("RSA", &[1u8; 8]);
         undecodable.n = "!!".to_string();
         assert!(check_key_strength(&undecodable).is_ok());
+    }
+
+    /// Signs `claims` with the fixture key under a hand-built protected
+    /// header, so a test can set any JSON `typ` (or none).
+    fn mint_with_header(header: &Value, claims: &Value) -> String {
+        let head = URL_SAFE_NO_PAD.encode(serde_json::to_vec(header).expect("header json"));
+        let body = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).expect("claims json"));
+        let message = format!("{head}.{body}");
+        let sig = jsonwebtoken::crypto::sign(message.as_bytes(), &signing_key(), Algorithm::RS256)
+            .expect("sign");
+        format!("{message}.{sig}")
+    }
+
+    fn typ_claims() -> Value {
+        let n = now();
+        json!({ "iss": TEST_ISSUER, "sub": "user-1", "aud": TEST_AUDIENCE, "exp": n + 3600, "iat": n - 5 })
+    }
+
+    fn typ_options() -> ValidationOptions {
+        ValidationOptions::builder()
+            .issuer(TEST_ISSUER)
+            .audience(TEST_AUDIENCE)
+            .build()
+    }
+
+    // JWT-016 (RFC 9701 §8.1): validate_token refuses a typ naming another JWT
+    // kind with the kind it names.
+    #[test]
+    fn validate_token_rejects_non_access_token_typ() {
+        let cases = [
+            (
+                "token-introspection+jwt",
+                AccessTokenTypeKind::TokenIntrospection,
+            ),
+            ("Application/Logout+JWT", AccessTokenTypeKind::Logout),
+            ("secevent+jwt", AccessTokenTypeKind::SecurityEvent),
+            ("dpop+jwt", AccessTokenTypeKind::DpopProof),
+            (
+                "oauth-authz-req+jwt",
+                AccessTokenTypeKind::AuthorizationRequest,
+            ),
+            (
+                "client-authentication+jwt",
+                AccessTokenTypeKind::ClientAuthentication,
+            ),
+        ];
+        for (typ, kind) in cases {
+            let token = mint_with_header(
+                &json!({"alg": "RS256", "kid": TEST_KID, "typ": typ}),
+                &typ_claims(),
+            );
+            assert_eq!(
+                validate_token(&token, &public_key(), &typ_options()).err(),
+                Some(IdentityError::AccessTokenType(kind)),
+                "typ {typ:?}"
+            );
+        }
+    }
+
+    // JWT-016: at+jwt, JWT and no typ pass the typ rule. A typ that is not a
+    // string is not read as a kind either, but jsonwebtoken's own header
+    // decode then refuses it as a malformed token.
+    #[test]
+    fn validate_token_accepts_access_token_typ() {
+        for typ in [json!("at+jwt"), json!("JWT")] {
+            let token = mint_with_header(
+                &json!({"alg": "RS256", "kid": TEST_KID, "typ": typ}),
+                &typ_claims(),
+            );
+            let claims = validate_token(&token, &public_key(), &typ_options())
+                .unwrap_or_else(|e| panic!("typ {typ}: {e}"));
+            assert_eq!(claims.subject.as_deref(), Some("user-1"));
+        }
+        let token = mint_with_header(&json!({"alg": "RS256", "kid": TEST_KID}), &typ_claims());
+        validate_token(&token, &public_key(), &typ_options()).expect("no typ passes");
+
+        let token = mint_with_header(
+            &json!({"alg": "RS256", "kid": TEST_KID, "typ": 7}),
+            &typ_claims(),
+        );
+        assert!(matches!(
+            validate_token(&token, &public_key(), &typ_options()),
+            Err(IdentityError::MalformedToken(_))
+        ));
+    }
+
+    // JWT-016: validate_token_with_jwks refuses a foreign typ before any JWKS
+    // fetch, as Python checks typ before any network call.
+    #[tokio::test]
+    async fn validate_with_jwks_rejects_typ_before_fetch() {
+        let (server, uri) = serve_jwks(vec![fixture_jwk()]).await;
+        let client = JwksClient::builder().allow_http(true).build();
+        let token = mint_with_header(
+            &json!({"alg": "RS256", "kid": TEST_KID, "typ": "logout+jwt"}),
+            &typ_claims(),
+        );
+        let err = validate_token_with_jwks(&token, &client, &uri, &typ_options())
+            .await
+            .expect_err("logout+jwt is not an access token");
+        assert_eq!(
+            err,
+            IdentityError::AccessTokenType(AccessTokenTypeKind::Logout)
+        );
+        assert_eq!(server.received_requests().await.unwrap().len(), 0);
     }
 }
