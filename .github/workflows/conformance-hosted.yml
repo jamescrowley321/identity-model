@@ -66,14 +66,14 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Install dependencies
-        run: |
-          uv pip install --system -r conformance/requirements.txt
-          uv pip install --system ./py
+        # conformance/uv.lock pins every harness dependency; py-identity-model
+        # is a path source, so the run always tests the library in this tree.
+        run: uv sync --frozen --no-dev --project conformance
 
       - name: Start RP harness
         working-directory: conformance
         run: |
-          uvicorn app:app --host 0.0.0.0 --port 8888 &
+          uv run --frozen --no-dev uvicorn app:app --host 0.0.0.0 --port 8888 &
           echo "Waiting for RP harness..."
           for i in $(seq 1 30); do
             if curl -sf http://localhost:8888/health > /dev/null 2>&1; then
@@ -92,7 +92,7 @@ jobs:
           CONFORMANCE_SERVER: https://www.certification.openid.net/
           CONFORMANCE_TOKEN: ${{ secrets.CONFORMANCE_TOKEN }}
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan basic-rp \
             --output conformance/results/hosted/basic-rp-latest.json \
             --export-zip conformance/results/hosted/basic-rp-export.zip \
@@ -105,7 +105,7 @@ jobs:
           CONFORMANCE_SERVER: https://www.certification.openid.net/
           CONFORMANCE_TOKEN: ${{ secrets.CONFORMANCE_TOKEN }}
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan config-rp \
             --output conformance/results/hosted/config-rp-latest.json \
             --export-zip conformance/results/hosted/config-rp-export.zip \
@@ -118,7 +118,7 @@ jobs:
           CONFORMANCE_SERVER: https://www.certification.openid.net/
           CONFORMANCE_TOKEN: ${{ secrets.CONFORMANCE_TOKEN }}
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan form-post-basic-rp \
             --output conformance/results/hosted/form-post-basic-rp-latest.json \
             --export-zip conformance/results/hosted/form-post-basic-rp-export.zip \

@@ -71,11 +71,13 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Install test runner dependencies
-        run: uv pip install --system httpx cryptography
+        # Locked in conformance/uv.lock (the plan runner needs httpx and
+        # cryptography from it).
+        run: uv sync --frozen --no-dev --project conformance
 
       - name: Run Basic RP conformance tests
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan basic-rp \
             --output conformance/results/basic-rp-latest.json \
             --verbose
@@ -84,14 +86,14 @@ jobs:
         # signing-key-rotation is a known pre-existing timeout — don't block other profiles
         continue-on-error: true
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan config-rp \
             --output conformance/results/config-rp-latest.json \
             --verbose
 
       - name: Run Form Post Basic RP conformance tests
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan form-post-basic-rp \
             --output conformance/results/form-post-basic-rp-latest.json \
             --verbose
@@ -202,11 +204,13 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Install test runner dependencies
-        run: uv pip install --system httpx cryptography
+        # Locked in conformance/uv.lock (the plan runner needs httpx and
+        # cryptography from it).
+        run: uv sync --frozen --no-dev --project conformance
 
       - name: Run Basic RP package regression
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan fastapi-basic-rp \
             --rp-url http://localhost:8889 \
             --output conformance/results/fastapi-basic-rp-latest.json \
@@ -216,7 +220,7 @@ jobs:
         # signing-key-rotation is a known pre-existing timeout — don't block other profiles
         continue-on-error: true
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan fastapi-config-rp \
             --rp-url http://localhost:8889 \
             --output conformance/results/fastapi-config-rp-latest.json \
@@ -224,7 +228,7 @@ jobs:
 
       - name: Run Form Post Basic RP package regression
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan fastapi-form-post-basic-rp \
             --rp-url http://localhost:8889 \
             --output conformance/results/fastapi-form-post-basic-rp-latest.json \
