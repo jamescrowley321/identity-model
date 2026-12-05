@@ -240,8 +240,14 @@ def read_profile(path: Path) -> dict[str, str]:
 
 
 def write_profile(path: Path, profile: dict[str, str]) -> None:
+    """Write the profile owner-only (0600): it carries live client secrets."""
     tmp = path.with_name(f"{path.name}.tmp")
-    tmp.write_text("".join(f"{key}={value}\n" for key, value in profile.items()))
+    # O_EXCL after unlink: a stale tmp file from an earlier run would keep its
+    # old, possibly wider, mode through O_TRUNC.
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write("".join(f"{key}={value}\n" for key, value in profile.items()))
     tmp.replace(path)
 
 
