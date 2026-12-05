@@ -2,6 +2,179 @@
 
 <!-- version list -->
 
+## v4.1.2 (2026-12-05)
+
+### Bug Fixes
+
+- Clear open code-scanning alerts (quinn, anyio, certifi, Zitadel profile, CodeQL coverage)
+  ([#1268](https://github.com/jamescrowley321/identity-model/pull/1268),
+  [`bb29372`](https://github.com/jamescrowley321/identity-model/commit/bb29372dcd4fb2ddcbc9746363ccccfed641debe))
+
+### Chores
+
+- Sync uv.lock with 4.1.1
+  ([`11bb5f8`](https://github.com/jamescrowley321/identity-model/commit/11bb5f88f5d3d776db241430ac4a4eb3f1522b43))
+
+- **deps**: Bump github.com/go-jose/go-jose/v4 in /go
+  ([#1023](https://github.com/jamescrowley321/identity-model/pull/1023),
+  [`6e00673`](https://github.com/jamescrowley321/identity-model/commit/6e00673f4f4f585b583b69ef146aed0c4aad7596))
+
+- **deps)(deps**: Bump brotli from 1.2.0 to 1.2.1 in /py
+  ([#988](https://github.com/jamescrowley321/identity-model/pull/988),
+  [`3939366`](https://github.com/jamescrowley321/identity-model/commit/3939366db8804ccb55b83dfd2ddcac7d40ffd230))
+
+- **deps)(deps**: Bump certifi from 2026.5.20 to 2026.10.19 in /py
+  ([#979](https://github.com/jamescrowley321/identity-model/pull/979),
+  [`9149041`](https://github.com/jamescrowley321/identity-model/commit/914904170414fca8260e91c4d76c00d054a5ef9f))
+
+- **deps)(deps**: Bump msgpack from 1.2.1 to 1.2.3 in /py
+  ([#1024](https://github.com/jamescrowley321/identity-model/pull/1024),
+  [`47bb268`](https://github.com/jamescrowley321/identity-model/commit/47bb26835677613ee978080bf94b934d22d1c3ff))
+
+- **deps)(deps**: Bump virtualenv from 21.14.9 to 21.14.13 in /py
+  ([#989](https://github.com/jamescrowley321/identity-model/pull/989),
+  [`2b8a001`](https://github.com/jamescrowley321/identity-model/commit/2b8a001eab4e9278ee5279aa94e8862369ac6507))
+
+- **deps)(deps**: Bump virtualenv from 21.7.13 to 21.14.9 in /py
+  ([#982](https://github.com/jamescrowley321/identity-model/pull/982),
+  [`88c63ca`](https://github.com/jamescrowley321/identity-model/commit/88c63cae36d1ca3a0894dde6006cd26f42af918a))
+
+- **deps)(deps-dev**: Bump filelock from 3.29.0 to 4.2.1 in /py
+  ([#985](https://github.com/jamescrowley321/identity-model/pull/985),
+  [`67a3245`](https://github.com/jamescrowley321/identity-model/commit/67a324564f295b78d8f71ec6ec7bc26cc892393e))
+
+- **deps)(deps-dev**: Bump filelock from 4.2.1 to 4.3.0 in /py
+  ([#1267](https://github.com/jamescrowley321/identity-model/pull/1267),
+  [`6aaafd5`](https://github.com/jamescrowley321/identity-model/commit/6aaafd58aefaadcf300f0b848b4d00b8ecc51e44))
+
+### Continuous Integration
+
+- Bump blind-peer-review to v3.12.1
+  ([#1025](https://github.com/jamescrowley321/identity-model/pull/1025),
+  [`24ca34e`](https://github.com/jamescrowley321/identity-model/commit/24ca34e20f34d17852ea83b370841f595232699f))
+
+- Bump blind-peer-review to v3.13.0 and drop the accountability checkbox
+  ([#1053](https://github.com/jamescrowley321/identity-model/pull/1053),
+  [`e306bba`](https://github.com/jamescrowley321/identity-model/commit/e306bba507407a7c4c641c5e447b99669401d5ea))
+
+- Drop the OpenRouter lens workflow
+  ([#1039](https://github.com/jamescrowley321/identity-model/pull/1039),
+  [`fd991f5`](https://github.com/jamescrowley321/identity-model/commit/fd991f55408299f2e57d19f8ea83bb0f07d437f6))
+
+- Run blind-peer-review lenses behind RUN_LENSES
+  ([#978](https://github.com/jamescrowley321/identity-model/pull/978),
+  [`4e472cd`](https://github.com/jamescrowley321/identity-model/commit/4e472cd4b94db731135cc07fbd3eb3bc729258ed))
+
+- Run CodeQL on go and rust as well as actions and python
+  ([#1268](https://github.com/jamescrowley321/identity-model/pull/1268),
+  [`bb29372`](https://github.com/jamescrowley321/identity-model/commit/bb29372dcd4fb2ddcbc9746363ccccfed641debe))
+
+- Set the lens model and skip only PRs from other repositories
+  ([#978](https://github.com/jamescrowley321/identity-model/pull/978),
+  [`4e472cd`](https://github.com/jamescrowley321/identity-model/commit/4e472cd4b94db731135cc07fbd3eb3bc729258ed))
+
+- Stop re-running paid lenses on PR edits
+  ([#1022](https://github.com/jamescrowley321/identity-model/pull/1022),
+  [`1a78ae4`](https://github.com/jamescrowley321/identity-model/commit/1a78ae4d4670bd3abbd6fff0ab0c15cd7d44cc50))
+
+- **claude**: Port the blind-peer-review @claude workflow
+  ([#1041](https://github.com/jamescrowley321/identity-model/pull/1041),
+  [`d8c3293`](https://github.com/jamescrowley321/identity-model/commit/d8c3293278bcfef33a8a3526e275c8c060d0d17e))
+
+- **deps**: Consolidate dependabot updates
+  ([`2fee67d`](https://github.com/jamescrowley321/identity-model/commit/2fee67deb27ffb78d0327a7442b98edf779f408e))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1217](https://github.com/jamescrowley321/identity-model/pull/1217),
+  [`095083e`](https://github.com/jamescrowley321/identity-model/commit/095083ea32baa674f240b87ed8bcbf1cdfc2192e))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1185](https://github.com/jamescrowley321/identity-model/pull/1185),
+  [`e49eab0`](https://github.com/jamescrowley321/identity-model/commit/e49eab09162b8560a08d848cd3be442f7e620615))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1118](https://github.com/jamescrowley321/identity-model/pull/1118),
+  [`8a14f3c`](https://github.com/jamescrowley321/identity-model/commit/8a14f3c188c24ac040d0c87ebbab0809f9e7f604))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1105](https://github.com/jamescrowley321/identity-model/pull/1105),
+  [`7778116`](https://github.com/jamescrowley321/identity-model/commit/7778116c013ca47b3a511ae8ff45ec1bdc4cf495))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1046](https://github.com/jamescrowley321/identity-model/pull/1046),
+  [`683b7c0`](https://github.com/jamescrowley321/identity-model/commit/683b7c0fa3a71bda04742660ba24d6520646034f))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#980](https://github.com/jamescrowley321/identity-model/pull/980),
+  [`e8add5c`](https://github.com/jamescrowley321/identity-model/commit/e8add5cb13fd88bec77bbe9d45a3dbcae8e74864))
+
+- **deps)(deps**: Bump EmbarkStudios/cargo-deny-action
+  ([#1263](https://github.com/jamescrowley321/identity-model/pull/1263),
+  [`60982af`](https://github.com/jamescrowley321/identity-model/commit/60982af761d5ec357bd1f1812d759d0a7e3a6ee5))
+
+- **deps)(deps**: Bump the github-actions group across 1 directory with 9 updates
+  ([#1190](https://github.com/jamescrowley321/identity-model/pull/1190),
+  [`dbf7c59`](https://github.com/jamescrowley321/identity-model/commit/dbf7c5988d00049678b91c25ff4c75b2b85535e2))
+
+- **deps)(deps**: Bump the github-actions group with 2 updates
+  ([#1264](https://github.com/jamescrowley321/identity-model/pull/1264),
+  [`9f1686d`](https://github.com/jamescrowley321/identity-model/commit/9f1686d696c1d29110d970eee96bac60c43a458a))
+
+- **deps)(deps**: Bump the github-actions group with 2 updates
+  ([#1045](https://github.com/jamescrowley321/identity-model/pull/1045),
+  [`8a4b5fa`](https://github.com/jamescrowley321/identity-model/commit/8a4b5fae958b7cb5c869c155c83ae5c5d3f2cdb8))
+
+- **deps)(deps**: Bump the github-actions group with 2 updates
+  ([#983](https://github.com/jamescrowley321/identity-model/pull/983),
+  [`2a45fa6`](https://github.com/jamescrowley321/identity-model/commit/2a45fa6bc0c41de89025d5aabc5e370f65a1ec73))
+
+- **deps)(deps**: Bump the github-actions group with 2 updates
+  ([#981](https://github.com/jamescrowley321/identity-model/pull/981),
+  [`fdb8161`](https://github.com/jamescrowley321/identity-model/commit/fdb81616c4d4003efa7286022d1e1705ec8caa73))
+
+- **deps)(deps**: Bump the github-actions group with 3 updates
+  ([#1186](https://github.com/jamescrowley321/identity-model/pull/1186),
+  [`9b0b08e`](https://github.com/jamescrowley321/identity-model/commit/9b0b08e523da80947148484b645d6110f5ec4ab9))
+
+- **deps)(deps**: Bump the github-actions group with 3 updates
+  ([#1172](https://github.com/jamescrowley321/identity-model/pull/1172),
+  [`eba51b8`](https://github.com/jamescrowley321/identity-model/commit/eba51b8243c835180537111e1bf559db227af071))
+
+- **deps)(deps**: Bump the github-actions group with 5 updates
+  ([#1047](https://github.com/jamescrowley321/identity-model/pull/1047),
+  [`e2b0a49`](https://github.com/jamescrowley321/identity-model/commit/e2b0a49ca31511ef492abd9a92df30a23fd0bcac))
+
+- **deps)(deps**: Bump the github-actions group with 5 updates
+  ([#977](https://github.com/jamescrowley321/identity-model/pull/977),
+  [`de93f07`](https://github.com/jamescrowley321/identity-model/commit/de93f07c715e2892ae06a1c302d69506d07097e9))
+
+- **deps)(deps**: Bump the github-actions group with 6 updates
+  ([#1262](https://github.com/jamescrowley321/identity-model/pull/1262),
+  [`cc4f567`](https://github.com/jamescrowley321/identity-model/commit/cc4f567f9b761ef5c0bfa40969027c16eea2f8f3))
+
+- **deps)(deps**: Bump the github-actions group with 6 updates
+  ([#1101](https://github.com/jamescrowley321/identity-model/pull/1101),
+  [`9453212`](https://github.com/jamescrowley321/identity-model/commit/94532129ff796e398cbe67a1e1f601527bde01fe))
+
+### Documentation
+
+- Bring the README and docs in line with the code
+  ([#1044](https://github.com/jamescrowley321/identity-model/pull/1044),
+  [`1ca4b47`](https://github.com/jamescrowley321/identity-model/commit/1ca4b47495c44ed0a1abea5747e847b89a4135a5))
+
+- Move agent instructions to AGENTS.md and import it from CLAUDE.md
+  ([#1265](https://github.com/jamescrowley321/identity-model/pull/1265),
+  [`1d0070c`](https://github.com/jamescrowley321/identity-model/commit/1d0070ce880a288a7f7003f4ad6cc1a6ad98cd6a))
+
+### Testing
+
+- Add Zitadel as a Docker fixture provider
+  ([`0b7bde9`](https://github.com/jamescrowley321/identity-model/commit/0b7bde983653581adc8d5358662d8a2ede97d071))
+
+- Harden the identifier-first login helper
+  ([`508552a`](https://github.com/jamescrowley321/identity-model/commit/508552a02ca5c87718b3d1dd89df07616915d4a9))
+
+
 ## v4.1.1 (2026-10-16)
 
 ### Bug Fixes
