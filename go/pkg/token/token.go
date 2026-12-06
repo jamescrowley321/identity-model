@@ -123,8 +123,16 @@ func firstReservedExtra(extras map[string]string, grantReserved map[string]bool)
 // [WithClientAuth] to switch to client_secret_post. Request the granted scope
 // with [WithScopes] (CC-005). A non-2xx OAuth error response is returned as a
 // typed [TokenError] (CC-004). An empty clientID returns [ErrClientIDRequired]
-// before any request.
+// and an empty clientSecret [ErrClientSecretRequired], both before any
+// request: the grant is for confidential clients only and the client MUST
+// authenticate (RFC 6749 §4.4, §4.4.2), so it is never sent as a public
+// request.
 func ClientCredentials(ctx context.Context, tokenEndpoint, clientID, clientSecret string, opts ...Option) (*TokenResponse, error) {
+	// The client is identified before it is authenticated, so an empty
+	// clientID keeps its own error (returned by doTokenRequest).
+	if clientID != "" && clientSecret == "" {
+		return nil, ErrClientSecretRequired
+	}
 	cfg := newConfig(opts...)
 
 	form := url.Values{}

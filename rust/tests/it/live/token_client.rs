@@ -418,3 +418,50 @@ async fn authorization_code_empty_code_refused_before_request() {
         "err = {err:?}, want Configuration"
     );
 }
+
+// CFG-006 (live): the client credentials grant is for confidential clients only
+// and the client MUST authenticate (RFC 6749 §4.4, §4.4.2). A client with no
+// secret, or an empty one, is refused with a typed configuration error before
+// any request, even against the provider's real token endpoint, where the same
+// request with the real secret succeeds (`client_credentials` above).
+#[tokio::test]
+#[ignore = "requires a running OIDC provider (make infra-up); run via cargo test -- --ignored"]
+async fn client_credentials_without_secret_refused_before_request() {
+    let Some(issuer) = issuer_from_env() else {
+        fail_live_prerequisite(
+            "TEST_DISCO_ADDRESS unset; run `make infra-up` and source .env.node-oidc",
+        );
+        return;
+    };
+    let Some(client_id) = env_nonempty("TEST_CLIENT_ID") else {
+        fail_live_prerequisite("TEST_CLIENT_ID unset for this provider profile");
+        return;
+    };
+
+    let allow_http = issuer.starts_with("http://");
+    let Some(token_endpoint) = token_endpoint_or_fail(&issuer, allow_http).await else {
+        return;
+    };
+
+    for (name, secret) in [("unset", None), ("empty", Some(""))] {
+        let builder = TokenClient::builder()
+            .client_id(client_id.clone())
+            .token_endpoint(token_endpoint.clone())
+            .allow_http(allow_http)
+            .timeout(Duration::from_secs(5));
+        let builder = match secret {
+            Some(secret) => builder.client_secret(secret),
+            None => builder,
+        };
+        let err = builder
+            .build()
+            .expect("build token client")
+            .client_credentials(env_nonempty("TEST_SCOPE").as_deref())
+            .await
+            .expect_err(name);
+        assert!(
+            matches!(err, IdentityError::Configuration(_)),
+            "{name}: err = {err:?}, want Configuration"
+        );
+    }
+}
