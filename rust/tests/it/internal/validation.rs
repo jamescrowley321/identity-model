@@ -109,6 +109,10 @@ struct TokenSpec {
     alg: String,
     #[serde(default)]
     claims: Map<String, Value>,
+    /// Emitted verbatim (no duration resolution) and overriding `claims`, so a
+    /// vector can carry a non-numeric exp/nbf/iat (JWT-018).
+    #[serde(default)]
+    literal_claims: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -244,7 +248,8 @@ fn mint_token(spec: &TokenSpec) -> String {
         header.typ = Some(spec.header_typ.clone());
     }
 
-    let claims = resolve_claims(&spec.claims);
+    let mut claims = resolve_claims(&spec.claims);
+    claims.extend(spec.literal_claims.clone());
     let token = jsonwebtoken::encode(&header, &claims, &key).expect("sign vector token");
 
     if spec.signing_key == "ephemeral" {
