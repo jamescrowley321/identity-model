@@ -1,0 +1,664 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "id-token-validation",
+  "title": "ID Token validation",
+  "spec": [
+    {
+      "ref": "OIDC Core 1.0 §3.1.3.7",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+    },
+    {
+      "ref": "OIDC Core 1.0 §3.3.2.11",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken"
+    },
+    {
+      "ref": "OIDC Core 1.0 §2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken"
+    },
+    {
+      "ref": "OIDC Core 1.0 §12.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/id-token.json"
+  ],
+  "notes": [
+    "Runs JWT validation (signature, iss, aud, exp, iat) and then the ID Token profile. The access-token sender-constraint and typ checks do not apply.",
+    "Python's claim-only helper (core validate_id_token_claims) is not public API. Go ValidateClaims and Rust validate_id_token_claims are public and recorded as extra entry points."
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.validate_id_token",
+        "aio": "py_identity_model.aio.validate_id_token",
+        "signature": "validate_id_token(id_token: str, token_validation_config: TokenValidationConfig, issuer: str | None = None, http_client: HTTPClient | None = None, *, nonce: str | RefreshNonce | None, cache: ValidationCache | None = None, trusted_audiences: Iterable[str] | None = None, validate_azp: bool = False, access_token: str | None = None, code: str | None = None, access_token_issued_with_id_token: bool = True, code_issued_with_id_token: bool = True, max_age: int | None = None) -> dict",
+        "returns": "dict of the validated claims",
+        "failure": "raises"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/idtoken",
+    "entry_points": [
+      {
+        "name": "idtoken.ValidateIDToken(ctx, rawToken, keySet, ...Option)",
+        "status": "diverges",
+        "note": "Takes a fetched key set; no discovery mode.",
+        "issues": [
+          998
+        ]
+      }
+    ],
+    "extra_entry_points": [
+      {
+        "name": "idtoken.ValidateClaims(claims, headerAlg, ...Option)",
+        "note": "Profile checks only; never requires client_id in aud (IDT-015).",
+        "issues": [
+          1210
+        ]
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/jwt/id_token.rs",
+    "entry_points": [
+      {
+        "name": "validate_id_token(id_token, &JwksClient, jwks_uri, &ValidationOptions, &IdTokenValidationOptions)",
+        "status": "diverges",
+        "note": "Takes a JWKS URI; no discovery mode.",
+        "issues": [
+          998
+        ]
+      }
+    ],
+    "extra_entry_points": [
+      {
+        "name": "validate_id_token_claims(&Claims, header_alg, &IdTokenValidationOptions)",
+        "note": "Profile checks only; accepts a trusted foreign aud without client_id (IDT-015).",
+        "issues": [
+          1210
+        ]
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "id_token",
+      "python": "id_token",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "MalformedTokenException.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        }
+      ],
+      "go": {
+        "name": "rawToken",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "id_token",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "issuer",
+      "python": "issuer argument (perform_disco=True) or TokenValidationConfig.issuer (perform_disco=False)",
+      "required": "always",
+      "missing": "ConfigurationException before any request.",
+      "empty": "ConfigurationException before any request; so is an issuer list with a blank entry.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 step 2",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        }
+      ],
+      "go": {
+        "name": "WithIssuer",
+        "status": "diverges",
+        "note": "Optional; omitted, iss is not checked.",
+        "issues": [
+          1218,
+          1151
+        ]
+      },
+      "rust": {
+        "name": "ValidationOptionsBuilder::issuer",
+        "status": "diverges",
+        "note": "Optional (not on IdTokenValidationOptions); omitted, iss is not checked.",
+        "issues": [
+          1218,
+          1151
+        ]
+      }
+    },
+    {
+      "name": "client_id",
+      "python": "TokenValidationConfig.audience",
+      "required": "always",
+      "missing": "Contract: a typed configuration error before any request.",
+      "empty": "Contract: a typed configuration error before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 step 3",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "Optional; unset or empty fails every token at the aud check (InvalidAudienceException) after the key fetch, not up front.",
+        "issues": [
+          1070,
+          961
+        ]
+      },
+      "go": {
+        "name": "WithClientID",
+        "status": "diverges",
+        "note": "Optional; unset with WithTrustedAudiences, a token whose aud lacks the client is accepted.",
+        "issues": [
+          1162
+        ]
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::client_id",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "client_id empty value",
+      "python": "TokenValidationConfig.audience = ''",
+      "required": "always",
+      "missing": "Contract: '' is a typed configuration error before any request.",
+      "empty": "Contract: a typed configuration error before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 step 3",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        },
+        {
+          "ref": "RFC 6749 §3.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.2"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "'' means unset (same result as None).",
+        "issues": [
+          961,
+          992
+        ]
+      },
+      "go": {
+        "name": "WithClientID(\"\")",
+        "status": "diverges",
+        "note": "'' means unset.",
+        "issues": [
+          961,
+          992
+        ]
+      },
+      "rust": {
+        "name": "client_id(\"\")",
+        "status": "diverges",
+        "note": "'' falls back to the base audience when one is set (read as unset); refused only when no base audience is set.",
+        "issues": [
+          961
+        ]
+      }
+    },
+    {
+      "name": "nonce",
+      "python": "nonce (keyword-only, no default)",
+      "required": "always",
+      "keyword_only": true,
+      "missing": "TypeError. None means no nonce was sent: a token carrying nonce is rejected. RefreshNonce(original) for a refreshed ID Token: absent is accepted, present must equal original.",
+      "empty": "ConfigurationException ('' is not a nonce that was sent).",
+      "must": true,
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 step 11",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        },
+        {
+          "ref": "OIDC Core 1.0 §2",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken"
+        },
+        {
+          "ref": "OIDC Core 1.0 §12.2",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse"
+        }
+      ],
+      "go": {
+        "name": "WithNonce",
+        "status": "diverges",
+        "note": "Optional; omitted, nonce is not checked. '' is enforced as a value.",
+        "issues": [
+          1151
+        ]
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::nonce",
+        "status": "diverges",
+        "note": "Optional; omitted, nonce is not checked.",
+        "issues": [
+          1151
+        ]
+      }
+    },
+    {
+      "name": "trusted_audiences",
+      "python": "trusted_audiences",
+      "required": "optional",
+      "default": null,
+      "missing": "client_id is the only trusted audience; every aud value must be trusted.",
+      "empty": "An empty list is the same as omitted; a bare str is ConfigurationException.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 step 3",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        }
+      ],
+      "go": {
+        "name": "WithTrustedAudiences",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::trusted_audiences",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "validate_azp",
+      "python": "validate_azp",
+      "required": "optional",
+      "default": false,
+      "missing": "azp is ignored.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 steps 4-5",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        }
+      ],
+      "go": {
+        "name": "WithAZPValidation",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::validate_azp",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "access_token",
+      "python": "access_token",
+      "required": "optional",
+      "default": null,
+      "missing": "at_hash is not checked.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.3.2.11",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken"
+        }
+      ],
+      "go": {
+        "name": "WithAccessToken",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::access_token",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "access_token_issued_with_id_token",
+      "python": "access_token_issued_with_id_token",
+      "required": "optional",
+      "default": true,
+      "missing": "True: at_hash is REQUIRED when access_token is given.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.3.2.11",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken"
+        },
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.6",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#CodeIDToken"
+        }
+      ],
+      "go": {
+        "name": "WithAccessTokenIssuedWithIDToken",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::access_token_issued_with_id_token",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "code",
+      "python": "code",
+      "required": "optional",
+      "default": null,
+      "missing": "c_hash is not checked.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.3.2.11",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken"
+        }
+      ],
+      "go": {
+        "name": "WithCode",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::code",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "code_issued_with_id_token",
+      "python": "code_issued_with_id_token",
+      "required": "optional",
+      "default": true,
+      "missing": "True: c_hash is REQUIRED when code is given.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.3.2.11",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken"
+        }
+      ],
+      "go": {
+        "name": "WithCodeIssuedWithIDToken",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::code_issued_with_id_token",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "max_age",
+      "python": "max_age",
+      "required": "optional",
+      "default": null,
+      "missing": "auth_time is not checked.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 step 12",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        }
+      ],
+      "go": {
+        "name": "WithMaxAge",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdTokenValidationOptionsBuilder::max_age",
+        "status": "matches"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "exp_iat_required",
+      "rule": "exp and iat are REQUIRED on an ID Token; no option relaxes this.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §2",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken"
+        }
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "diverges",
+        "note": "require_exp(false) on the base options drops the exp requirement.",
+        "issues": [
+          1151
+        ]
+      }
+    },
+    {
+      "id": "sub_required",
+      "rule": "sub is REQUIRED and non-empty.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §2",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken"
+        }
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    },
+    {
+      "id": "client_id_in_aud",
+      "rule": "aud MUST list client_id, whatever trusted_audiences holds (IDT-015).",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 step 3",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        }
+      ],
+      "go": {
+        "status": "diverges",
+        "note": "Enforced only when WithClientID is set.",
+        "issues": [
+          1162
+        ]
+      },
+      "rust": {
+        "status": "diverges",
+        "note": "validate_id_token enforces it (no client_id and no base audience is IdTokenClientIdRequired); validate_id_token_claims with no client_id accepts a token whose aud is only a trusted audience.",
+        "issues": [
+          1166,
+          1210
+        ]
+      }
+    },
+    {
+      "id": "untrusted_audience",
+      "rule": "Every aud value MUST be client_id or a trusted audience.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.3.7 step 3",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+        }
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "configuration",
+      "python": "ConfigurationException",
+      "when": "Missing issuer, nonce='', or another invalid input; raised before any request.",
+      "go": {
+        "status": "missing",
+        "note": "No configuration error for a missing issuer or nonce.",
+        "issues": [
+          1218,
+          1151
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No configuration error for a missing issuer or nonce.",
+        "issues": [
+          1218,
+          1151
+        ]
+      }
+    },
+    {
+      "kind": "azp_requires_client_id",
+      "python": "AzpRequiresClientIdError",
+      "when": "validate_azp without client_id; raised before any request.",
+      "go": {
+        "name": "ErrAZPRequiresClientID",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::IdTokenAzpRequiresClientId",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "untrusted_audience",
+      "python": "UntrustedAudienceException",
+      "when": "aud carries an untrusted value.",
+      "go": {
+        "name": "*ProfileError (untrusted_audience reason)",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::IdTokenUntrustedAudience",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "missing_claim",
+      "python": "IdTokenMissingClaimError (IdTokenRequiredClaim)",
+      "when": "exp or iat is absent.",
+      "go": {
+        "name": "*ClaimValidationError{Claim}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "nonce",
+      "python": "IdTokenNonceError (TokenValidationErrorKind.NONCE)",
+      "when": "nonce is missing, unexpected or different.",
+      "go": {
+        "name": "*ProfileError (nonce reason)",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::IdTokenValidation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "at_hash",
+      "python": "IdTokenValidationException (TokenValidationErrorKind.AT_HASH)",
+      "when": "at_hash is missing or wrong.",
+      "go": {
+        "name": "*ProfileError (at_hash reason)",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::IdTokenValidation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "c_hash",
+      "python": "IdTokenValidationException (TokenValidationErrorKind.C_HASH)",
+      "when": "c_hash is missing or wrong.",
+      "go": {
+        "name": "*ProfileError (c_hash reason)",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::IdTokenValidation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "subject",
+      "python": "IdTokenValidationException (TokenValidationErrorKind.SUBJECT)",
+      "when": "sub is missing or empty.",
+      "go": {
+        "name": "*ProfileError (sub reason)",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::IdTokenValidation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "issuer",
+      "python": "InvalidIssuerException",
+      "when": "iss does not match.",
+      "go": {
+        "name": "*ClaimValidationError{Claim: iss}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "audience",
+      "python": "InvalidAudienceException",
+      "when": "aud lacks client_id.",
+      "go": {
+        "name": "*ClaimValidationError{Claim: aud}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    }
+  ],
+  "todo": [
+    {
+      "topic": "Refreshed ID Token continuity",
+      "note": "OIDC Core §12.2: a refreshed ID Token keeps the original iss and sub. Python 5.0 adds the check; re-diff the manifest when it lands.",
+      "issues": [
+        1144
+      ]
+    }
+  ]
+}

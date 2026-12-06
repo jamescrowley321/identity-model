@@ -1,0 +1,153 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "revocation",
+  "title": "Token revocation",
+  "spec": [
+    {
+      "ref": "RFC 7009 §2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
+    },
+    {
+      "ref": "RFC 7009 §2.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.2.1"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/revocation.json"
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.revoke_token",
+        "aio": "py_identity_model.aio.revoke_token",
+        "signature": "revoke_token(request: TokenRevocationRequest, http_client: HTTPClient | None = None) -> TokenRevocationResponse",
+        "returns": "TokenRevocationResponse",
+        "failure": "response"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/revocation",
+    "entry_points": [
+      {
+        "name": "revocation.Revoke(ctx, revocationEndpoint, clientID, clientSecret, token, ...Option)",
+        "status": "matches"
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/revocation",
+    "entry_points": [
+      {
+        "name": "RevocationClient::revoke(token, token_type_hint)",
+        "status": "matches"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "token",
+      "python": "TokenRevocationRequest.token",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "Contract: a typed configuration error before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 7009 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "'' is sent as token=.",
+        "issues": [
+          1229
+        ]
+      },
+      "go": {
+        "name": "token",
+        "status": "diverges",
+        "note": "'' is refused before any request, but with *RequestError, the type also used for transport and response failures; no typed configuration error.",
+        "issues": [1240]
+      },
+      "rust": {
+        "name": "token",
+        "status": "matches",
+        "note": "'' is IdentityError::Configuration before any request."
+      }
+    },
+    {
+      "name": "token_type_hint",
+      "python": "TokenRevocationRequest.token_type_hint",
+      "required": "optional",
+      "default": null,
+      "missing": "No hint is sent.",
+      "spec": [
+        {
+          "ref": "RFC 7009 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
+        }
+      ],
+      "go": {
+        "name": "WithTokenTypeHint",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "token_type_hint: Option<&str>",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "client_secret",
+      "python": "TokenRevocationRequest.client_secret (or another method, see client-authentication.json)",
+      "required": "optional",
+      "default": null,
+      "missing": "A public request with client_id in the body.",
+      "spec": [
+        {
+          "ref": "RFC 7009 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
+        }
+      ],
+      "go": {
+        "name": "clientSecret",
+        "status": "diverges",
+        "note": "Required: '' is *RequestError before any request.",
+        "issues": [
+          1000
+        ]
+      },
+      "rust": {
+        "name": "RevocationClientBuilder::client_secret",
+        "status": "diverges",
+        "note": "Required: missing or '' is IdentityError::Configuration at build().",
+        "issues": [
+          1000
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "oauth_error",
+      "python": "error and error_description on the failed response",
+      "when": "The endpoint returned an OAuth error.",
+      "python_status": {
+        "status": "diverges",
+        "note": "The OAuth error body is not parsed into a typed error.",
+        "issues": [
+          791
+        ]
+      },
+      "go": {
+        "name": "*RevocationError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::TokenEndpoint",
+        "status": "matches"
+      }
+    }
+  ]
+}

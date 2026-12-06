@@ -80,6 +80,7 @@ See [`vectors/validation.json`](vectors/validation.json) for the full set.
 | Client Credentials | `vectors/client-credentials.json` (CC-001..006) — **executable vectors** | `test-fixtures/token/` |
 | Authorization Code + PKCE | `vectors/authorization-code.json` (ACG-001..005) — **executable vectors** | `test-fixtures/authorization-code/` |
 | DPoP | `vectors/dpop.json` (DPOP-001..008) — **executable vectors** | `test-fixtures/dpop/` |
+| Configuration errors (contract rule 3) | `vectors/configuration-errors.json` (CFG-001..016) — **executable vectors**, one case per `must` input in [`contract/`](contract/) | — |
 
 These capabilities carry executable vectors and a runner in **every language
 that implements them**:
@@ -97,6 +98,7 @@ that implements them**:
 | client-credentials | 6 | 8 | `go/internal/spectest/httpvector_test.go` (adapter: `client_credentials_test.go`) | `py/src/tests/spec_vectors/test_spec_http_vectors.py` | `rust/tests/it/live/spec_http_vectors.rs` |
 | authorization-code | 5 | 6 | `go/internal/spectest/httpvector_test.go` (adapter: `authorization_code_test.go`), `logic_test.go` | `py/src/tests/spec_vectors/test_spec_http_vectors.py`, `py/src/tests/unit/test_spec_logic_vectors.py` | `rust/tests/it/live/spec_http_vectors.rs`, `rust/tests/it/internal/spec_logic_vectors.rs` |
 | dpop | 8 | 27 | `go/internal/spectest/httpvector_test.go` (adapter: `dpop_test.go`), `logic_test.go` (operations: `dpop_logic_test.go`) | `py/src/tests/spec_vectors/test_spec_http_vectors.py`, `py/src/tests/unit/test_spec_logic_vectors.py` | — (no Rust DPoP, [#675](https://github.com/jamescrowley321/identity-model/pull/675)) |
+| configuration-errors | 16 | 30 | `go/internal/contract/vectors_test.go` | `py/src/tests/unit/test_contract_vectors.py` | `rust/tests/it/local/contract.rs` |
 
 Token vector runners run in their language's ordinary unit suite. HTTP vector
 runners need the node-oidc fixture (see [HTTP vectors](#http-vectors)) and run

@@ -1,0 +1,536 @@
+{
+  "capability": "configuration-errors",
+  "spec": "identity-model public contract, rule 3 (spec/contract/README.md)",
+  "spec_url": "https://github.com/jamescrowley321/identity-model/blob/main/spec/contract/README.md",
+  "notes": "One case per contract input that a spec MUST depends on (`must: true` in spec/contract/*.json); `contract` names the manifest capability and input. Each vector calls that input's public entry point with the input left out (`mode: omitted`) or passed empty (`mode: empty`: '' for a string, an empty list for a list) and every other input valid, and expects a typed configuration error with no request sent. Where a language cannot express the omitted call (a required positional argument, or a required constructor field that raises TypeError when left out), the call that cannot be made meets the `omitted` vector. A runner reads its expected result from its own column of the manifest input (`python_status`, absent meaning matches, for Python; `go`; `rust`): `matches` means every vector of the case passes; `diverges` or `missing` makes the case a strict expected failure linked to the item's issues, so the runner fails once the language meets every vector and the manifest must then read `matches`. A runner also fails when a `must` input in the manifest has no case here, or a case names an input that is not `must`. These vectors carry no `operation` and no `http` member, so the pure-logic and HTTP runners skip them; the contract runners are py/src/tests/unit/test_contract_vectors.py, go/internal/contract and rust/tests/it/local/contract.rs.",
+  "tests": [
+    {
+      "id": "CFG-001",
+      "title": "Discovery refuses a missing or empty issuer",
+      "given": "The `issuer` input of the discovery capability (spec/contract/discovery.json), which a spec MUST depends on",
+      "when": "The discovery entry point is called with no issuer, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. The issuer is the value every later check compares against (§4.3); without it no discovery request can be formed.",
+      "references": [
+        "OIDC Discovery 1.0 §4.1, §4.3"
+      ],
+      "contract": {
+        "capability": "discovery",
+        "input": "issuer"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-002",
+      "title": "Authorization code exchange refuses a missing or empty code",
+      "given": "The `code` input of the authorization-code capability (spec/contract/authorization-code.json), which a spec MUST depends on",
+      "when": "The code exchange is called with no code, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. code is REQUIRED in the token request (RFC 6749 §4.1.3).",
+      "references": [
+        "RFC 6749 §4.1.3"
+      ],
+      "contract": {
+        "capability": "authorization-code",
+        "input": "code"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-003",
+      "title": "A public client's code exchange refuses a missing or empty code_verifier",
+      "given": "The `code_verifier` input of the authorization-code capability (spec/contract/authorization-code.json), which a spec MUST depends on",
+      "when": "A public client (no client authentication) calls the code exchange with no code_verifier, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. A public client MUST use PKCE, so the verifier is required.",
+      "references": [
+        "RFC 7636 §4.5",
+        "RFC 9700 §2.1.1"
+      ],
+      "contract": {
+        "capability": "authorization-code",
+        "input": "code_verifier"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-004",
+      "title": "The authorization URL builder refuses a missing or empty redirect_uri",
+      "given": "The `redirect_uri` input of the authorization-url capability (spec/contract/authorization-url.json), which a spec MUST depends on",
+      "when": "The authorization URL is built with no redirect_uri, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. redirect_uri is REQUIRED in an OIDC authentication request and MUST be an absolute URI.",
+      "references": [
+        "OIDC Core 1.0 §3.1.2.1",
+        "RFC 6749 §3.1.2"
+      ],
+      "contract": {
+        "capability": "authorization-url",
+        "input": "redirect_uri"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-005",
+      "title": "Token endpoint client authentication refuses a missing or empty client_id",
+      "given": "The `client_id` input of the client-authentication capability (spec/contract/client-authentication.json), which a spec MUST depends on",
+      "when": "A token endpoint request is made with no client_id, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. The client identifier is the user name of client_secret_basic and the client_id of client_secret_post; an empty one authenticates no client.",
+      "references": [
+        "RFC 6749 §2.3.1, §3.2.1"
+      ],
+      "contract": {
+        "capability": "client-authentication",
+        "input": "client_id"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-006",
+      "title": "The client credentials grant refuses a missing or empty client credential",
+      "given": "The `client credential` input of the client-credentials capability (spec/contract/client-credentials.json), which a spec MUST depends on",
+      "when": "The client credentials grant is called with no client credential, or an empty secret",
+      "then": "The call fails with a typed configuration error before any network request is sent. The grant is for confidential clients only and the client MUST authenticate.",
+      "references": [
+        "RFC 6749 §4.4.2, §3.2.1"
+      ],
+      "contract": {
+        "capability": "client-credentials",
+        "input": "client credential"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-007",
+      "title": "ID Token validation refuses a missing or empty expected issuer",
+      "given": "The `issuer` input of the id-token-validation capability (spec/contract/id-token-validation.json), which a spec MUST depends on",
+      "when": "ID Token validation is configured with no expected issuer, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. The iss claim MUST exactly match the OP's issuer identifier, so the expected issuer is required.",
+      "references": [
+        "OIDC Core 1.0 §3.1.3.7 step 2"
+      ],
+      "contract": {
+        "capability": "id-token-validation",
+        "input": "issuer"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-008",
+      "title": "ID Token validation refuses a missing client_id",
+      "given": "The `client_id` input of the id-token-validation capability (spec/contract/id-token-validation.json), which a spec MUST depends on",
+      "when": "ID Token validation is configured with no client_id",
+      "then": "The call fails with a typed configuration error before any network request is sent. The aud claim MUST contain the client_id, so the client_id is required.",
+      "references": [
+        "OIDC Core 1.0 §3.1.3.7 step 3"
+      ],
+      "contract": {
+        "capability": "id-token-validation",
+        "input": "client_id"
+      },
+      "vectors": [
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-009",
+      "title": "ID Token validation refuses an empty client_id",
+      "given": "The `client_id empty value` input of the id-token-validation capability (spec/contract/id-token-validation.json), which a spec MUST depends on",
+      "when": "ID Token validation is configured with client_id ''",
+      "then": "The call fails with a typed configuration error before any network request is sent. '' identifies no client, so it cannot satisfy the aud check; it is refused, never read as unset or as a trusted audience.",
+      "references": [
+        "OIDC Core 1.0 §3.1.3.7 step 3"
+      ],
+      "contract": {
+        "capability": "id-token-validation",
+        "input": "client_id empty value"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-010",
+      "title": "ID Token validation refuses a missing or empty nonce argument",
+      "given": "The `nonce` input of the id-token-validation capability (spec/contract/id-token-validation.json), which a spec MUST depends on",
+      "when": "ID Token validation is called with no nonce argument, or nonce ''",
+      "then": "The call fails with a typed configuration error before any network request is sent. The client MUST check the nonce it sent; the caller states the nonce (or that none was sent) on every call, and '' is not a nonce that was sent.",
+      "references": [
+        "OIDC Core 1.0 §3.1.3.7 step 11"
+      ],
+      "contract": {
+        "capability": "id-token-validation",
+        "input": "nonce"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-011",
+      "title": "Introspection refuses a missing or empty token",
+      "given": "The `token` input of the introspection capability (spec/contract/introspection.json), which a spec MUST depends on",
+      "when": "Introspection is called with no token, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. token is REQUIRED in the introspection request.",
+      "references": [
+        "RFC 7662 §2.1"
+      ],
+      "contract": {
+        "capability": "introspection",
+        "input": "token"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-012",
+      "title": "Revocation refuses a missing or empty token",
+      "given": "The `token` input of the revocation capability (spec/contract/revocation.json), which a spec MUST depends on",
+      "when": "Revocation is called with no token, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. token is REQUIRED in the revocation request.",
+      "references": [
+        "RFC 7009 §2.1"
+      ],
+      "contract": {
+        "capability": "revocation",
+        "input": "token"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-013",
+      "title": "Token exchange refuses a missing or empty subject_token",
+      "given": "The `subject_token` input of the token-exchange capability (spec/contract/token-exchange.json), which a spec MUST depends on",
+      "when": "Token exchange is called with no subject_token, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. subject_token is REQUIRED in the token exchange request.",
+      "references": [
+        "RFC 8693 §2.1"
+      ],
+      "contract": {
+        "capability": "token-exchange",
+        "input": "subject_token"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-014",
+      "title": "Token exchange refuses a missing or empty subject_token_type",
+      "given": "The `subject_token_type` input of the token-exchange capability (spec/contract/token-exchange.json), which a spec MUST depends on",
+      "when": "Token exchange is called with no subject_token_type, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. subject_token_type is REQUIRED in the token exchange request.",
+      "references": [
+        "RFC 8693 §2.1"
+      ],
+      "contract": {
+        "capability": "token-exchange",
+        "input": "subject_token_type"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-015",
+      "title": "Token exchange with an actor_token refuses a missing or empty actor_token_type",
+      "given": "The `actor_token_type` input of the token-exchange capability (spec/contract/token-exchange.json), which a spec MUST depends on",
+      "when": "Token exchange is called with an actor_token and no actor_token_type, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. actor_token_type is REQUIRED when actor_token is present.",
+      "references": [
+        "RFC 8693 §2.1"
+      ],
+      "contract": {
+        "capability": "token-exchange",
+        "input": "actor_token_type"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "CFG-016",
+      "title": "UserInfo refuses a missing or empty expected subject",
+      "given": "The `expected_sub` input of the userinfo capability (spec/contract/userinfo.json), which a spec MUST depends on",
+      "when": "UserInfo is called with no expected subject, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. The sub in the UserInfo response MUST be verified to exactly match the sub of the ID Token, so the expected subject is required.",
+      "references": [
+        "OIDC Core 1.0 §5.3.2"
+      ],
+      "contract": {
+        "capability": "userinfo",
+        "input": "expected_sub"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
+    }
+  ]
+}
