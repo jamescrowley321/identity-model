@@ -6,7 +6,13 @@
 //	go run ./examples/userinfo \
 //	  -issuer https://accounts.example.com \
 //	  -access-token "$ACCESS_TOKEN" \
-//	  -expected-sub 248289761001
+//	  -expected-sub 248289761001 \
+//	  -client-id my-client
+//
+// -expected-sub is the sub of the ID token issued with the access token; the
+// UserInfo sub MUST match it (OIDC Core 1.0 §5.3.2). A signed (application/jwt)
+// response is verified with jwt.Validate against the issuer's JWKS, with
+// -client-id as the expected audience, before its sub is compared.
 //
 // With no -access-token, the example runs a self-contained demo: it serves a
 // tiny UserInfo endpoint locally and fetches claims from it.
@@ -24,6 +30,8 @@ import (
 	"time"
 
 	"github.com/jamescrowley321/identity-model/go/pkg/discovery"
+	"github.com/jamescrowley321/identity-model/go/pkg/jwks"
+	"github.com/jamescrowley321/identity-model/go/pkg/jwt"
 	"github.com/jamescrowley321/identity-model/go/pkg/userinfo"
 )
 
@@ -31,7 +39,8 @@ func main() {
 	issuer := flag.String("issuer", "", "OIDC issuer to discover the userinfo endpoint")
 	endpoint := flag.String("userinfo-endpoint", "", "userinfo endpoint (overrides discovery)")
 	accessToken := flag.String("access-token", "", "access token (empty runs the self-contained demo)")
-	expectedSub := flag.String("expected-sub", "", "require the userinfo sub to equal this value")
+	expectedSub := flag.String("expected-sub", "", "the ID token sub; the userinfo sub must equal it (required with -access-token)")
+	clientID := flag.String("client-id", "", "client_id, the expected audience of a signed userinfo response")
 	insecureHTTP := flag.Bool("insecure-http", false, "allow http:// endpoints (development only)")
 	timeout := flag.Duration("timeout", 15*time.Second, "request timeout")
 	flag.Parse()
@@ -46,28 +55,35 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
+	if *expectedSub == "" {
+		fmt.Fprintln(os.Stderr, "-expected-sub (the ID token sub) is required")
+		os.Exit(2)
+	}
+
 	opts := []userinfo.Option{}
 	if *insecureHTTP {
 		opts = append(opts, userinfo.WithInsecureAllowHTTP())
 	}
-	if *expectedSub != "" {
-		opts = append(opts, userinfo.WithSubjectValidation(*expectedSub))
-	}
 
-	target := *endpoint
-	if target == "" {
-		if *issuer == "" {
-			fmt.Fprintln(os.Stderr, "either -issuer or -userinfo-endpoint is required")
-			os.Exit(2)
-		}
+	var cfg *discovery.ProviderConfiguration
+	if *issuer != "" {
 		dopts := []discovery.Option{}
 		if *insecureHTTP {
 			dopts = append(dopts, discovery.WithInsecureAllowHTTP())
 		}
-		cfg, err := discovery.FetchConfiguration(ctx, *issuer, dopts...)
+		var err error
+		cfg, err = discovery.FetchConfiguration(ctx, *issuer, dopts...)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "discovery failed: %v\n", err)
 			os.Exit(1)
+		}
+	}
+
+	target := *endpoint
+	if target == "" {
+		if cfg == nil {
+			fmt.Fprintln(os.Stderr, "either -issuer or -userinfo-endpoint is required")
+			os.Exit(2)
 		}
 		target = cfg.UserInfoEndpoint
 		if target == "" {
@@ -76,7 +92,12 @@ func main() {
 		}
 	}
 
-	resp, err := userinfo.Fetch(ctx, target, *accessToken, opts...)
+	resp, err := userinfo.Fetch(ctx, target, *accessToken, *expectedSub, opts...)
+	var se *userinfo.SubjectError
+	if errors.As(err, &se) && se.Kind == userinfo.SubjectUnverifiable {
+		verifySigned(ctx, cfg, *clientID, *expectedSub, *insecureHTTP, se.UnverifiedJWT)
+		return
+	}
 	if err != nil {
 		var ue *userinfo.UserInfoError
 		if errors.As(err, &ue) {
@@ -113,15 +134,45 @@ func runDemo() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	resp, err := userinfo.Fetch(ctx, srv.URL, "demo-token",
-		userinfo.WithInsecureAllowHTTP(),
-		userinfo.WithSubjectValidation("248289761001"))
+	resp, err := userinfo.Fetch(ctx, srv.URL, "demo-token", "248289761001",
+		userinfo.WithInsecureAllowHTTP())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "demo fetch failed: %v\n", err)
 		os.Exit(1)
 	}
 	fmt.Println("Self-contained demo — subject validation passed.")
 	printClaims(resp)
+}
+
+// verifySigned handles a signed (application/jwt) UserInfo response: Fetch
+// cannot compare the sub of an unverified JWT, so the example verifies it with
+// jwt.Validate against the issuer's JWKS (aud = client_id, iss = the OP
+// issuer) and only then compares its sub with the ID token's (§5.3.2).
+func verifySigned(ctx context.Context, cfg *discovery.ProviderConfiguration, clientID, expectedSub string, insecureHTTP bool, signed string) {
+	if cfg == nil || clientID == "" {
+		fmt.Fprintln(os.Stderr, "signed userinfo response: -issuer and -client-id are needed to verify it")
+		os.Exit(1)
+	}
+	kopts := []jwks.Option{}
+	if insecureHTTP {
+		kopts = append(kopts, jwks.WithInsecureAllowHTTP())
+	}
+	keySet, err := jwks.FetchKeySet(ctx, cfg.JWKSURI, kopts...)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fetch JWKS: %v\n", err)
+		os.Exit(1)
+	}
+	claims, err := jwt.Validate(ctx, signed, keySet,
+		jwt.WithExpectedIssuer(cfg.Issuer), jwt.WithExpectedAudience(clientID))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "signed userinfo response did not verify: %v\n", err)
+		os.Exit(1)
+	}
+	if claims.Subject != expectedSub {
+		fmt.Fprintf(os.Stderr, "userinfo sub %q does not match the ID token sub %q\n", claims.Subject, expectedSub)
+		os.Exit(1)
+	}
+	fmt.Printf("sub:   %s (signed response, verified)\n", claims.Subject)
 }
 
 func printClaims(resp *userinfo.UserInfoResponse) {

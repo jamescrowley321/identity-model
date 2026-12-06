@@ -1,5 +1,6 @@
 //! Crate-wide error type for identity-model.
 
+use crate::userinfo::UserInfoSubjectError;
 use thiserror::Error;
 
 /// The unified error type returned by all fallible identity-model operations.
@@ -28,8 +29,9 @@ pub enum IdentityError {
     Deserialization(String),
 
     /// A document or request failed a validation rule outside JWT validation
-    /// (a JWK, a JWKS or endpoint URI, a UserInfo response). JWT and ID Token
-    /// validation never report this variant; they use the typed variants below.
+    /// (a JWK, a JWKS or endpoint URI). JWT and ID Token validation never
+    /// report this variant; they use the typed variants below, and a UserInfo
+    /// `sub` check reports [`IdentityError::UserInfoSubject`].
     #[error("validation error: {0}")]
     Validation(String),
 
@@ -341,6 +343,13 @@ pub enum IdentityError {
         /// A short snippet of the response body for diagnostics.
         body: String,
     },
+
+    /// A 2xx UserInfo response whose `sub` could not be verified against the
+    /// expected (ID Token) `sub` (OIDC Core 1.0 §5.3.2): missing, mismatched,
+    /// or unverifiable because the response is an `application/jwt`. Neither
+    /// its `Debug` nor its `Display` prints the unverified JWT.
+    #[error("userinfo subject error: {0}")]
+    UserInfoSubject(UserInfoSubjectError),
 }
 
 #[cfg(test)]

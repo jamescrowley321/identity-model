@@ -110,8 +110,8 @@ func TestContractBaselines(t *testing.T) {
 	t.Run("userinfo", func(t *testing.T) {
 		rec := newRecorder(t)
 		rec.body = []byte(`{"sub":"` + idSubject + `"}`)
-		_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "access-token",
-			userinfo.WithSubjectValidation(idSubject), userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
+		_, err := userinfo.Fetch(ctx(t), rec.url("/userinfo"), "access-token", idSubject,
+			userinfo.WithInsecureAllowHTTP(), userinfo.WithHTTPClient(rec.client()))
 		if err != nil {
 			t.Fatalf("userinfo: %v", err)
 		}

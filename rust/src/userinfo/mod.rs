@@ -1,29 +1,87 @@
-//! UserInfo endpoint client: fetch profile claims, verify `sub` consistency.
+//! UserInfo endpoint client: fetch profile claims, verify the `sub`.
 //!
 //! [`UserInfoClient`] GETs the OIDC UserInfo endpoint (OIDC Core 1.0 §5.3) with
 //! an `Authorization: Bearer {access_token}` header (RFC 6750 §2.1) and decodes
 //! the JSON reply into a typed [`UserInfoResponse`] (§5.1), preserving any
 //! non-standard claims in the response's overflow map. A non-2xx reply becomes
 //! an [`IdentityError::UserInfo`] carrying the status and any `WWW-Authenticate`
-//! challenge; [`UserInfoClient::fetch_with_subject`] additionally rejects a
-//! `sub` that does not match the ID token's `sub` (§5.3.2).
+//! challenge.
+//!
+//! [`UserInfoClient::fetch`] always requires the `sub` of the ID Token the
+//! access token was issued alongside: OIDC Core 1.0 §5.3.2 says the UserInfo
+//! `sub` MUST exactly match it, or the response MUST NOT be used. A response
+//! with no `sub`, a different `sub`, or a signed/encrypted body whose `sub`
+//! cannot be checked is an [`IdentityError::UserInfoSubject`].
 //!
 //! Behavioural contract: `spec/vectors/userinfo.json` (`UI-001`..`UI-007`);
 //! see also `spec/capabilities.md`.
 //!
 //! ```no_run
-//! # async fn run() -> rs_identity_model::Result<()> {
+//! # async fn run(id_token_sub: String) -> rs_identity_model::Result<()> {
 //! use rs_identity_model::UserInfoClient;
 //!
 //! let client = UserInfoClient::builder()
 //!     .userinfo_endpoint("https://issuer.example.com/userinfo")
 //!     .build()?;
-//! let claims = client.fetch("the-access-token").await?;
-//! println!("sub = {}", claims.sub);
+//! // `id_token_sub` is the `sub` of the validated ID Token.
+//! let claims = client.fetch("the-access-token", &id_token_sub).await?;
+//! assert_eq!(claims.sub, id_token_sub);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Signed or encrypted responses
+//!
+//! An OP may serve UserInfo as an `application/jwt` (§5.3.2). This client does
+//! not verify that JWT, so it cannot vouch for its `sub`; it returns
+//! [`UserInfoSubjectError::Unverifiable`] carrying the body as received. To use
+//! such a response, verify the JWT yourself — signature against the issuer's
+//! JWKS, `iss` = the OP issuer, `aud` = your `client_id` — and compare its `sub`
+//! with the ID Token `sub` before trusting any claim. (An encrypted response
+//! must be decrypted first; this crate has no JWE support.)
+//!
+//! ```no_run
+//! # async fn run(id_token_sub: String) -> rs_identity_model::Result<()> {
+//! use rs_identity_model::{
+//!     IdentityError, JwksClient, UserInfoClient, UserInfoSubjectError, ValidationOptions,
+//!     validate_token_with_jwks,
+//! };
+//!
+//! let client = UserInfoClient::builder()
+//!     .userinfo_endpoint("https://issuer.example.com/userinfo")
+//!     .build()?;
+//! match client.fetch("the-access-token", &id_token_sub).await {
+//!     Ok(claims) => println!("verified sub = {}", claims.sub),
+//!     Err(IdentityError::UserInfoSubject(UserInfoSubjectError::Unverifiable {
+//!         unverified_jwt,
+//!     })) => {
+//!         let options = ValidationOptions::builder()
+//!             .issuer("https://issuer.example.com")
+//!             .audience("my-client-id")
+//!             .build();
+//!         let jwks = JwksClient::builder().build();
+//!         let claims = validate_token_with_jwks(
+//!             &unverified_jwt,
+//!             &jwks,
+//!             "https://issuer.example.com/jwks",
+//!             &options,
+//!         )
+//!         .await?;
+//!         if claims.subject.as_deref() != Some(id_token_sub.as_str()) {
+//!             return Err(IdentityError::UserInfoSubject(UserInfoSubjectError::Mismatch {
+//!                 expected: id_token_sub,
+//!                 actual: claims.subject.unwrap_or_default(),
+//!             }));
+//!         }
+//!         // Only now are the JWT's claims safe to use.
+//!     }
+//!     Err(other) => return Err(other),
+//! }
 //! # Ok(())
 //! # }
 //! ```
 
+mod error;
 mod response;
 
 use std::time::Duration;
@@ -33,6 +91,7 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
 
 use crate::{IdentityError, Result};
 
+pub use error::UserInfoSubjectError;
 pub use response::{Address, UserInfoResponse};
 
 /// Default per-request timeout so a hung endpoint cannot block indefinitely.
@@ -59,46 +118,31 @@ impl UserInfoClient {
         UserInfoClientBuilder::new()
     }
 
-    /// Fetches the end-user's claims from the UserInfo endpoint (UI-001): GETs
-    /// the endpoint with an `Authorization: Bearer {access_token}` header and
-    /// returns the typed [`UserInfoResponse`], including any custom claims in
-    /// its overflow map (UI-007).
+    /// Fetches the end-user's claims from the UserInfo endpoint (UI-001) and
+    /// verifies that their `sub` equals `expected_sub` (OIDC Core 1.0 §5.3.2,
+    /// UI-002/UI-003): GETs the endpoint with an
+    /// `Authorization: Bearer {access_token}` header and returns the typed
+    /// [`UserInfoResponse`], including any custom claims in its overflow map
+    /// (UI-007).
+    ///
+    /// `expected_sub` is the `sub` of the validated ID Token the access token
+    /// was issued alongside. It is required: §5.3.2 forbids using a UserInfo
+    /// response whose `sub` has not been checked against it.
     ///
     /// # Errors
     ///
+    /// - [`IdentityError::Configuration`] — an empty `access_token` or
+    ///   `expected_sub`, or a non-https endpoint; no request is sent.
     /// - [`IdentityError::UserInfo`] — a non-2xx response (UI-004/005/006).
     /// - [`IdentityError::Http`] — a transport failure or over-large body.
     /// - [`IdentityError::Deserialization`] — a 2xx body that is not valid JSON.
-    /// - [`IdentityError::Validation`] — a response with no `sub`, or a signed
-    ///   `application/jwt` response (unsupported).
-    /// - [`IdentityError::Configuration`] — an empty token or non-https endpoint.
-    pub async fn fetch(&self, access_token: &str) -> Result<UserInfoResponse> {
-        self.fetch_inner(access_token, None).await
-    }
-
-    /// Like [`fetch`](UserInfoClient::fetch) but additionally requires that the
-    /// UserInfo `sub` equals `expected_sub` — the `sub` of the ID token the
-    /// access token was issued alongside (OIDC Core 1.0 §5.3.2, UI-002/UI-003).
-    ///
-    /// A mismatch is a token-substitution risk and returns
-    /// [`IdentityError::Validation`] with the message
-    /// `"sub mismatch between ID token and UserInfo"`.
-    pub async fn fetch_with_subject(
-        &self,
-        access_token: &str,
-        expected_sub: &str,
-    ) -> Result<UserInfoResponse> {
-        self.fetch_inner(access_token, Some(expected_sub)).await
-    }
-
-    /// Shared fetch: validates the endpoint and token, issues the GET, checks
-    /// the status before decoding, and enforces subject consistency when
-    /// `expected_sub` is supplied.
-    async fn fetch_inner(
-        &self,
-        access_token: &str,
-        expected_sub: Option<&str>,
-    ) -> Result<UserInfoResponse> {
+    /// - [`IdentityError::UserInfoSubject`] — the `sub` could not be verified:
+    ///   [`UserInfoSubjectError::Missing`] (no non-empty `sub`),
+    ///   [`UserInfoSubjectError::Mismatch`] (a different `sub`, a token
+    ///   substitution risk), or [`UserInfoSubjectError::Unverifiable`] (a signed
+    ///   or encrypted `application/jwt` response; see the
+    ///   [module docs](self#signed-or-encrypted-responses)).
+    pub async fn fetch(&self, access_token: &str, expected_sub: &str) -> Result<UserInfoResponse> {
         // Require an https endpoint unless http was explicitly allowed.
         let scheme = self.userinfo_endpoint.to_ascii_lowercase();
         let scheme_ok =
@@ -112,6 +156,11 @@ impl UserInfoClient {
         if access_token.is_empty() {
             return Err(IdentityError::Configuration(
                 "access token is required".to_string(),
+            ));
+        }
+        if expected_sub.is_empty() {
+            return Err(IdentityError::Configuration(
+                "expected_sub (the ID Token sub) is required".to_string(),
             ));
         }
 
@@ -151,35 +200,45 @@ impl UserInfoClient {
         }
 
         // A signed or encrypted UserInfo response is served as application/jwt
-        // (§5.3.2). This client handles only the JSON serialization; surface a
-        // descriptive error rather than parsing opaque JWT bytes as JSON.
+        // (§5.3.2). This client does not verify it, so its sub cannot be
+        // checked: hand the body back, as received, for the caller to verify.
         if let Some(ct) = content_type.as_deref()
             && media_type_is_jwt(ct)
         {
-            return Err(IdentityError::Validation(
-                "signed/encrypted UserInfo (application/jwt) is not supported".to_string(),
+            return Err(IdentityError::UserInfoSubject(
+                UserInfoSubjectError::Unverifiable {
+                    unverified_jwt: String::from_utf8_lossy(&body).into_owned(),
+                },
             ));
         }
 
-        let userinfo: UserInfoResponse = serde_json::from_slice(&body).map_err(|e| {
+        let parse_error = |e: serde_json::Error| {
             IdentityError::Deserialization(format!(
                 "parse userinfo response from {}: {e}",
                 self.userinfo_endpoint
             ))
-        })?;
-        if userinfo.sub.is_empty() {
-            return Err(IdentityError::Validation(
-                "userinfo response is missing the sub claim".to_string(),
+        };
+        // The sub check runs on the raw claim, before the typed decode: an
+        // absent, null, non-string or empty sub is Missing (§5.3.2), never a
+        // Deserialization error, and a numeric sub is never coerced to a match.
+        let claims: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(&body).map_err(parse_error)?;
+        if !matches!(claims.get("sub"), Some(serde_json::Value::String(sub)) if !sub.is_empty()) {
+            return Err(IdentityError::UserInfoSubject(
+                UserInfoSubjectError::Missing,
             ));
         }
+        let userinfo: UserInfoResponse =
+            serde_json::from_value(serde_json::Value::Object(claims)).map_err(parse_error)?;
 
         // Subject consistency (OIDC Core 1.0 §5.3.2): the UserInfo sub MUST
         // match the ID token sub to defend against token substitution.
-        if let Some(expected) = expected_sub
-            && userinfo.sub != expected
-        {
-            return Err(IdentityError::Validation(
-                "sub mismatch between ID token and UserInfo".to_string(),
+        if userinfo.sub != expected_sub {
+            return Err(IdentityError::UserInfoSubject(
+                UserInfoSubjectError::Mismatch {
+                    expected: expected_sub.to_string(),
+                    actual: userinfo.sub,
+                },
             ));
         }
 
@@ -334,7 +393,7 @@ mod tests {
             .await;
 
         let resp = client(&format!("{}/userinfo", server.uri()))
-            .fetch("at-xyz")
+            .fetch("at-xyz", "248289761001")
             .await
             .expect("fetch succeeds");
 
@@ -357,7 +416,7 @@ mod tests {
             .await;
 
         let resp = client(&format!("{}/userinfo", server.uri()))
-            .fetch("tok")
+            .fetch("tok", "248289761001")
             .await
             .expect("fetch succeeds");
 
@@ -370,7 +429,7 @@ mod tests {
 
     // UI-002: subject validation passes when the sub matches.
     #[tokio::test]
-    async fn fetch_with_matching_subject_succeeds() {
+    async fn matching_subject_succeeds() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/userinfo"))
@@ -379,15 +438,15 @@ mod tests {
             .await;
 
         let resp = client(&format!("{}/userinfo", server.uri()))
-            .fetch_with_subject("tok", "248289761001")
+            .fetch("tok", "248289761001")
             .await
             .expect("matching sub succeeds");
         assert_eq!(resp.sub, "248289761001");
     }
 
-    // UI-003: a subject mismatch is a Validation error with the exact message.
+    // UI-003: a subject mismatch is a typed Mismatch carrying both subs.
     #[tokio::test]
-    async fn fetch_with_mismatched_subject_errors() {
+    async fn mismatched_subject_errors() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/userinfo"))
@@ -396,15 +455,16 @@ mod tests {
             .await;
 
         let err = client(&format!("{}/userinfo", server.uri()))
-            .fetch_with_subject("tok", "someone-else")
+            .fetch("tok", "someone-else")
             .await
             .expect_err("mismatch must error");
-        match err {
-            IdentityError::Validation(msg) => {
-                assert_eq!(msg, "sub mismatch between ID token and UserInfo");
-            }
-            other => panic!("expected Validation, got {other:?}"),
-        }
+        assert_eq!(
+            err,
+            IdentityError::UserInfoSubject(UserInfoSubjectError::Mismatch {
+                expected: "someone-else".to_string(),
+                actual: "248289761001".to_string(),
+            })
+        );
     }
 
     // UI-004: a 401 with a WWW-Authenticate challenge maps to a typed error
@@ -423,7 +483,7 @@ mod tests {
             .await;
 
         let err = client(&format!("{}/userinfo", server.uri()))
-            .fetch("bogus")
+            .fetch("bogus", "248289761001")
             .await
             .expect_err("401 must fail");
         match err {
@@ -453,7 +513,7 @@ mod tests {
             .await;
 
         let err = client(&format!("{}/userinfo", server.uri()))
-            .fetch("tok")
+            .fetch("tok", "248289761001")
             .await
             .expect_err("403 must fail");
         match err {
@@ -474,7 +534,7 @@ mod tests {
             .await;
 
         let err = client(&format!("{}/userinfo", server.uri()))
-            .fetch("tok")
+            .fetch("tok", "248289761001")
             .await
             .expect_err("500 must fail");
         match err {
@@ -486,41 +546,143 @@ mod tests {
         }
     }
 
-    // A 200 body missing sub is a Validation error.
+    // A 200 body without a non-empty string sub (absent, empty, null or any
+    // non-string) is a typed Missing, never a Deserialization error. The number
+    // is the expected sub's digits: it must not be coerced into a match.
     #[tokio::test]
-    async fn missing_sub_is_validation_error() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/userinfo"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"name":"No Sub"}"#))
-            .mount(&server)
-            .await;
+    async fn missing_or_non_string_sub_is_missing() {
+        for body in [
+            r#"{"name":"No Sub"}"#,
+            r#"{"sub":"","name":"Empty Sub"}"#,
+            r#"{"sub":null,"name":"Null Sub"}"#,
+            r#"{"sub":248289761001,"name":"Number Sub"}"#,
+            r#"{"sub":true,"name":"Bool Sub"}"#,
+            r#"{"sub":["248289761001"],"name":"Array Sub"}"#,
+            r#"{"sub":{"id":"248289761001"},"name":"Object Sub"}"#,
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/userinfo"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
 
-        let err = client(&format!("{}/userinfo", server.uri()))
-            .fetch("tok")
-            .await
-            .expect_err("missing sub must fail");
-        assert!(matches!(err, IdentityError::Validation(_)), "{err:?}");
+            let err = client(&format!("{}/userinfo", server.uri()))
+                .fetch("tok", "248289761001")
+                .await
+                .expect_err("missing sub must fail");
+            assert_eq!(
+                err,
+                IdentityError::UserInfoSubject(UserInfoSubjectError::Missing),
+                "body {body}"
+            );
+        }
     }
 
-    // A signed (application/jwt) UserInfo response is rejected as unsupported.
+    // A signed (application/jwt) UserInfo response is Unverifiable: the body is
+    // handed back exactly as received, and never printed by Debug or Display.
     #[tokio::test]
-    async fn rejects_application_jwt_response() {
+    async fn application_jwt_response_is_unverifiable() {
+        const JWT: &str = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIyNDgyODk3NjEwMDEifQ.c2lnbmF0dXJl";
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/userinfo"))
             .respond_with(
                 ResponseTemplate::new(200)
-                    .set_body_raw("eyJ.signed.jwt".as_bytes(), "application/jwt"),
+                    .set_body_raw(JWT.as_bytes(), "application/jwt; charset=utf-8"),
             )
             .mount(&server)
             .await;
 
         let err = client(&format!("{}/userinfo", server.uri()))
-            .fetch("tok")
+            .fetch("tok", "248289761001")
             .await
-            .expect_err("application/jwt must be rejected");
-        assert!(matches!(err, IdentityError::Validation(_)), "{err:?}");
+            .expect_err("application/jwt must be refused");
+        assert_eq!(
+            err,
+            IdentityError::UserInfoSubject(UserInfoSubjectError::Unverifiable {
+                unverified_jwt: JWT.to_string(),
+            })
+        );
+        let IdentityError::UserInfoSubject(subject) = &err else {
+            panic!("expected UserInfoSubject, got {err:?}");
+        };
+        assert_eq!(subject.unverified_jwt(), Some(JWT));
+        for rendered in [
+            format!("{err:?}"),
+            format!("{err}"),
+            format!("{subject:?}"),
+            format!("{subject}"),
+        ] {
+            assert!(!rendered.contains(JWT), "JWT leaked: {rendered}");
+            assert!(!rendered.contains("eyJ"), "JWT leaked: {rendered}");
+        }
+        assert_eq!(
+            format!("{subject:?}"),
+            r#"Unverifiable { unverified_jwt: "<redacted>" }"#
+        );
+    }
+
+    // Only Unverifiable carries a JWT.
+    #[test]
+    fn unverified_jwt_is_none_for_other_variants() {
+        assert_eq!(UserInfoSubjectError::Missing.unverified_jwt(), None);
+        let mismatch = UserInfoSubjectError::Mismatch {
+            expected: "a".to_string(),
+            actual: "b".to_string(),
+        };
+        assert_eq!(mismatch.unverified_jwt(), None);
+    }
+
+    // Each variant's Display text is pinned exactly, both bare and wrapped in
+    // IdentityError; the Unverifiable text never carries the JWT.
+    #[test]
+    fn subject_error_display_text_per_variant() {
+        let cases = [
+            (
+                UserInfoSubjectError::Missing,
+                "UserInfo response has no sub claim",
+            ),
+            (
+                UserInfoSubjectError::Mismatch {
+                    expected: "victim".to_string(),
+                    actual: "attacker".to_string(),
+                },
+                r#"UserInfo sub mismatch: expected "victim", got "attacker""#,
+            ),
+            (
+                UserInfoSubjectError::Unverifiable {
+                    unverified_jwt: "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.".to_string(),
+                },
+                "UserInfo sub cannot be verified: the response is a signed or encrypted JWT (application/jwt)",
+            ),
+        ];
+        for (subject, want) in cases {
+            assert_eq!(subject.to_string(), want);
+            assert_eq!(
+                IdentityError::UserInfoSubject(subject).to_string(),
+                format!("userinfo subject error: {want}")
+            );
+        }
+    }
+
+    // An empty expected_sub is refused before any request is sent.
+    #[tokio::test]
+    async fn empty_expected_sub_is_rejected_before_request() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/userinfo"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(STANDARD_CLAIMS))
+            .mount(&server)
+            .await;
+
+        let err = client(&format!("{}/userinfo", server.uri()))
+            .fetch("tok", "")
+            .await
+            .expect_err("empty expected_sub must fail");
+        assert!(matches!(err, IdentityError::Configuration(_)), "{err:?}");
+        let received = server.received_requests().await.unwrap_or_default();
+        assert_eq!(received.len(), 0, "no request may be sent");
     }
 
     // spec/capabilities.md (UserInfo): a custom http client is used and a
@@ -548,7 +710,7 @@ mod tests {
             .unwrap();
 
         let err = client
-            .fetch("tok")
+            .fetch("tok", "248289761001")
             .await
             .expect_err("slow endpoint times out");
         assert!(matches!(err, IdentityError::Http(_)), "{err:?}");
@@ -570,7 +732,7 @@ mod tests {
             .userinfo_endpoint("https://issuer.example/userinfo")
             .build()
             .unwrap()
-            .fetch("")
+            .fetch("", "248289761001")
             .await
             .expect_err("empty token must fail");
         assert!(matches!(err, IdentityError::Configuration(_)), "{err:?}");
@@ -583,7 +745,7 @@ mod tests {
             .userinfo_endpoint("http://insecure.example/userinfo")
             .build()
             .unwrap()
-            .fetch("tok")
+            .fetch("tok", "248289761001")
             .await
             .expect_err("http endpoint must be rejected");
         assert!(matches!(err, IdentityError::Configuration(_)), "{err:?}");
