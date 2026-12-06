@@ -370,6 +370,35 @@ list), raises
 `ConfigurationException` when the `PrivateKeyJwt` is built. 4.x signed a
 list into the assertion as a JSON array.
 
+### FastAPI: `rp` is now `login`, `ws` is now `websocket` ([#1146](https://github.com/jamescrowley321/identity-model/issues/1146))
+
+Two modules have new names. The old names are gone, with no alias.
+
+| 4.x module | 5.0 module | Holds |
+|---|---|---|
+| `fastapi_identity_model.rp` | `fastapi_identity_model.login` | `build_oidc_router`, `oidc_public_paths` |
+| `fastapi_identity_model.ws` | `fastapi_identity_model.websocket` | `build_ws_authenticator` |
+
+Imports from the package root are unchanged. Change only imports, or patch
+targets, that name a module.
+
+Before:
+
+```python
+from fastapi_identity_model.rp import build_oidc_router
+from fastapi_identity_model.ws import build_ws_authenticator
+```
+
+After:
+
+```python
+from fastapi_identity_model.login import build_oidc_router
+from fastapi_identity_model.websocket import build_ws_authenticator
+
+# or, unchanged:
+from fastapi_identity_model import build_oidc_router, build_ws_authenticator
+```
+
 ### FastAPI: `OIDCSettings.from_env` is a separate helper ([#899](https://github.com/jamescrowley321/identity-model/pull/899))
 
 The FastAPI package reads no environment variables either. Use the helper,
