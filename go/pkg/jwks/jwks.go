@@ -89,6 +89,10 @@ type JSONWebKeySet struct {
 	uri   string
 	cfg   *config
 	cache *cache
+
+	// bindings holds the algorithm each key with no alg is bound to; it is
+	// shared with the cache entry the keys came from (see BindAlgorithm).
+	bindings *algBindings
 }
 
 // FetchKeySet fetches, parses and caches the JWK Set at jwksURI (typically the
@@ -101,11 +105,11 @@ type JSONWebKeySet struct {
 // (singleflight).
 func FetchKeySet(ctx context.Context, jwksURI string, opts ...Option) (*JSONWebKeySet, error) {
 	cfg := newConfig(opts...)
-	keys, err := globalCache.fetch(ctx, jwksURI, cfg)
+	keys, bindings, err := globalCache.fetch(ctx, jwksURI, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &JSONWebKeySet{Keys: keys, uri: jwksURI, cfg: cfg, cache: globalCache}, nil
+	return &JSONWebKeySet{Keys: keys, uri: jwksURI, cfg: cfg, cache: globalCache, bindings: bindings}, nil
 }
 
 // ClearCache drops every cached JWK Set and refresh-cooldown record from the
@@ -284,20 +288,22 @@ func narrow(keys []*JSONWebKey, keep func(*JSONWebKey) bool) []*JSONWebKey {
 }
 
 // ForceRefresh invalidates the cached set for this URI and re-fetches it,
-// replacing Keys with the fresh set (JWKS-006). Callers invoke it after a
+// replacing Keys with the fresh set (JWKS-006), which starts with no algorithm
+// bindings (see [JSONWebKeySet.BindAlgorithm]). Callers invoke it after a
 // signature verification failure that may indicate the provider has rotated its
 // keys. Unlike the automatic refresh in [JSONWebKeySet.ResolveKeyWithRefresh],
 // an explicit ForceRefresh is never throttled, but it does start the cooldown
 // window that gates subsequent automatic refreshes.
 func (s *JSONWebKeySet) ForceRefresh(ctx context.Context) error {
 	s.cache.invalidate(s.uri)
-	keys, err := s.cache.fetch(ctx, s.uri, s.cfg)
+	keys, bindings, err := s.cache.fetch(ctx, s.uri, s.cfg)
 	if err != nil {
 		return err
 	}
 	s.cache.markRefresh(s.uri, s.cfg.maxEntries)
 	s.mu.Lock()
 	s.Keys = keys
+	s.bindings = bindings
 	s.mu.Unlock()
 	return nil
 }

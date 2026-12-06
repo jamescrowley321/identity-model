@@ -16,11 +16,13 @@ from collections.abc import Callable
 import inspect
 import json
 from pathlib import Path
+import time
 from types import SimpleNamespace
 from typing import Any, NamedTuple
 import uuid
 
 import httpx
+import jwt as pyjwt
 import pytest
 
 from py_identity_model import (
@@ -32,6 +34,7 @@ from py_identity_model import (
     IntrospectionErrorKind,
     JwksResponse,
     SignedIntrospectionOptions,
+    TokenValidationConfig,
     get_discovery_document,
     jwks_from_dict,
 )
@@ -44,6 +47,7 @@ from py_identity_model.exceptions import (
     JwksValidationError,
     KeyAlgorithmMismatchException,
     KeyNotFoundException,
+    TokenExpiredException,
     TokenValidationException,
     ValidationException,
 )
@@ -544,7 +548,8 @@ def _introspection_expect(case_id: str, expect: dict, response: Any) -> None:
 # ``validate_jwks_response``, ``force_refresh`` is ``_refresh_jwks``, and
 # ``resolve`` is ``_discover_and_resolve_key`` with a token header carrying the
 # kid (none when the vector gives neither ``kid`` nor ``kids``) and
-# ``input.alg``. Errors are messages on ``TokenValidationException``, except
+# ``input.alg``, and ``verify`` is ``validate_token`` in discovery mode.
+# Errors are messages on ``TokenValidationException``, except
 # ``key_not_found``, ``ambiguous_key`` and ``key_alg_mismatch``, which have
 # their own types.
 
@@ -560,6 +565,21 @@ _JWKS_TYPED_ERRORS: dict[str, type[ValidationException]] = {
 }
 
 
+_SIGNING_KEY = pyjwt.PyJWK(
+    json.loads((_FIXTURES_DIR / "validation" / "signing-key.jwk.json").read_text())
+).key
+_HOUR = 3600
+
+
+def _signed_token(base: str, kid: str | None, token: dict) -> str:
+    """A token for a ``verify`` step, signed with the validation fixture key."""
+    now = int(time.time())
+    exp = now - _HOUR if token.get("expired") else now + _HOUR
+    claims = {"iss": base, "sub": "jwks-vector", "iat": now, "exp": exp}
+    headers = {"kid": kid} if kid else None
+    return pyjwt.encode(claims, _SIGNING_KEY, algorithm=token["alg"], headers=headers)
+
+
 def _token_with_header(kid: str | None, alg: str | None) -> str:
     def b64(obj: dict) -> str:
         return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
@@ -569,20 +589,21 @@ def _token_with_header(kid: str | None, alg: str | None) -> str:
 
 
 class _JwksStack(NamedTuple):
-    """The transport and the validation cache one JWKS vector runs against."""
+    """The base URL, transport and validation cache one JWKS vector runs against."""
 
+    base: str
     client: HTTPClient
     cache: ValidationCache
 
 
 def _jwks_step(
     stack: _JwksStack,
-    base: str,
     step: str,
     kid: str | None,
     alg: str | None = None,
+    token: dict | None = None,
 ) -> list[dict]:
-    client, cache = stack
+    base, client, cache = stack
     jwks_uri = base + "/jwks"
     if step == "fetch":
         response = _get_cached_jwks(jwks_uri, http_client=client, cache=cache)
@@ -601,6 +622,21 @@ def _jwks_step(
             cache,
         )
         return [key]
+    if step == "verify":
+        assert token is not None, "verify step without a token"
+        token_validation.validate_token(
+            _signed_token(base, kid, token),
+            TokenValidationConfig(
+                perform_disco=True,
+                algorithms=["RS256", "PS256"],
+                discovery_policy=DiscoveryPolicy(),
+            ),
+            base,
+            http_client=client,
+            cache=cache,
+        )
+        response = _get_cached_jwks(jwks_uri, http_client=client, cache=cache)
+        return [k.as_dict() for k in response.keys or []]
     pytest.fail(f"unknown jwks step {step!r}")
 
 
@@ -608,18 +644,31 @@ def _jwks_call(base: str, inp: dict) -> list[dict] | ValidationException:
     # A fresh cache per vector: empty discovery/JWKS caches and no kid-miss
     # cooldown carried over from another vector.
     with HTTPClient(config=HTTPConfig(http_retry_base_delay=0)) as client:
-        stack = _JwksStack(client, ValidationCache())
-        # Each resolve takes the next of input.kids when given, else input.kid.
+        stack = _JwksStack(base, client, ValidationCache())
+        # Each resolve takes the next of input.kids when given, else input.kid;
+        # each verify takes the next of input.tokens.
         kids = iter(inp.get("kids", []))
+        tokens = iter(inp.get("tokens", []))
         steps = inp["steps"]
         keys: list[dict] = []
         for n, step in enumerate(steps, 1):
-            kid = next(kids, inp.get("kid")) if step == "resolve" else None
+            kid = inp.get("kid")
+            token = None
+            if step == "resolve":
+                kid = next(kids, kid)
+            elif step == "verify":
+                token = next(tokens)
             try:
-                keys = _jwks_step(stack, base, step, kid, inp.get("alg"))
+                keys = _jwks_step(stack, step, kid, inp.get("alg"), token)
             except (TokenValidationException, JwksValidationError) as exc:
-                # A key-not-found miss before the last step does not end the run.
-                if n == len(steps) or not isinstance(exc, KeyNotFoundException):
+                # A key-not-found miss, or an expired token's rejection, before
+                # the last step does not end the run.
+                expected_miss = isinstance(exc, KeyNotFoundException) or (
+                    isinstance(exc, TokenExpiredException)
+                    and token is not None
+                    and token.get("expired")
+                )
+                if n == len(steps) or not expected_miss:
                     return exc
                 keys = []
     return [{m: k[m] for m in _JWK_MEMBERS if k.get(m)} for k in keys]

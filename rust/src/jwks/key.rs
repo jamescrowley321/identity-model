@@ -313,6 +313,7 @@ pub(crate) fn check_declared_alg(key: &JsonWebKey, alg: &str) -> Result<()> {
         kid: key.kid.clone(),
         key_alg: key.alg.clone(),
         alg: alg.to_string(),
+        bound: false,
     })
 }
 
@@ -638,6 +639,7 @@ mod tests {
                     kid: got,
                     key_alg,
                     alg,
+                    bound: false,
                 } => {
                     assert_eq!(
                         (got.as_str(), key_alg.as_str(), alg.as_str()),
