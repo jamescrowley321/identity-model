@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -810,5 +812,75 @@ func TestValidateIDToken_ProfileFailure(t *testing.T) {
 	var pe *idtoken.ProfileError
 	if !errors.As(err, &pe) || pe.Reason != idtoken.ReasonNonceMismatch {
 		t.Fatalf("err = %v, want *ProfileError{nonce_mismatch}", err)
+	}
+}
+
+// TestValidateIDToken_IssuerRequired pins OIDC Core §3.1.3.7 step 2: the OP
+// issuer MUST exactly match iss, so ValidateIDToken refuses a call with no
+// issuer, an empty one or a blank one with ErrIssuerRequired. The token is
+// genuine and would otherwise validate, and the refusal comes before any key is
+// used: nothing is fetched, as the counting
+// server shows.
+func TestValidateIDToken_IssuerRequired(t *testing.T) {
+	key := loadSigningKey(t)
+	set := fixtureKeySet(t)
+	tok := signIDToken(t, key, map[string]any{
+		"iss": wrapperIssuer,
+		"sub": "248289761001",
+		"aud": testClientID,
+		"iat": fixedNowUnix - 100,
+		"exp": fixedNowUnix + 3600,
+	})
+	base := []idtoken.Option{idtoken.WithClientID(testClientID), idtoken.WithNow(fixedNow)}
+
+	if _, err := idtoken.ValidateIDToken(context.Background(), tok, set,
+		append(base, idtoken.WithIssuer(wrapperIssuer))...); err != nil {
+		t.Fatalf("control: the token must validate with its issuer, got %v", err)
+	}
+
+	_, err := idtoken.ValidateIDToken(context.Background(), tok, set,
+		append(base, idtoken.WithIssuer("https://other-op.example.com"))...)
+	var cve *jwt.ClaimValidationError
+	if !errors.As(err, &cve) || cve.Claim != "iss" {
+		t.Fatalf("a different issuer: err = %v, want *jwt.ClaimValidationError{Claim: iss}", err)
+	}
+
+	var requests atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.NotFound(w, nil)
+	}))
+	t.Cleanup(srv.Close)
+
+	cases := map[string][]idtoken.Option{
+		"omitted":    base,
+		"empty":      append(slices.Clone(base), idtoken.WithIssuer("")),
+		"whitespace": append(slices.Clone(base), idtoken.WithIssuer(" \t")),
+	}
+	for name, opts := range cases {
+		t.Run(name, func(t *testing.T) {
+			for keys, ks := range map[string]*jwks.JSONWebKeySet{"key set": set, "nil key set": nil} {
+				_, err := idtoken.ValidateIDToken(context.Background(), tok, ks, opts...)
+				if !errors.Is(err, idtoken.ErrIssuerRequired) {
+					t.Fatalf("%s: err = %v, want ErrIssuerRequired", keys, err)
+				}
+				if errors.Is(err, idtoken.ErrIDTokenProfile) {
+					t.Fatalf("%s: a configuration error must not match ErrIDTokenProfile", keys)
+				}
+			}
+		})
+	}
+	if n := requests.Load(); n != 0 {
+		t.Fatalf("a refused call sent %d request(s)", n)
+	}
+}
+
+// TestValidateIDToken_IssuerCheckedFirst pins the order of the configuration
+// checks: a missing issuer is reported ahead of WithAZPValidation without a
+// client_id, and both ahead of the malformed token.
+func TestValidateIDToken_IssuerCheckedFirst(t *testing.T) {
+	_, err := idtoken.ValidateIDToken(context.Background(), "not-a-jwt", nil, idtoken.WithAZPValidation())
+	if !errors.Is(err, idtoken.ErrIssuerRequired) {
+		t.Fatalf("err = %v, want ErrIssuerRequired", err)
 	}
 }

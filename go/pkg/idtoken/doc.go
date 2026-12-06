@@ -28,7 +28,9 @@
 //     false, §3.1.3.6 / §3.2.2.10 / §3.3.2.11).
 //
 // [ValidateIDToken] is the full network entry point: it runs the base JWT
-// validation via [jwt.Validate] and then applies the profile. [ValidateClaims]
+// validation via [jwt.Validate] and then applies the profile. It requires the
+// OP issuer ([WithIssuer]); without one it returns [ErrIssuerRequired] before
+// the token is parsed (§3.1.3.7 step 2). [ValidateClaims]
 // is the pure, network-free claim validator (the analog of the reference
 // validate_id_token_claims) that the cross-language spec vectors drive.
 //

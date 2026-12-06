@@ -17,6 +17,7 @@ import (
 	"github.com/jamescrowley321/identity-model/go/pkg/discovery"
 	"github.com/jamescrowley321/identity-model/go/pkg/idtoken"
 	"github.com/jamescrowley321/identity-model/go/pkg/jwks"
+	"github.com/jamescrowley321/identity-model/go/pkg/jwt"
 	"github.com/jamescrowley321/identity-model/go/pkg/token"
 )
 
@@ -169,6 +170,36 @@ func TestIntegration_ValidateIDToken_BaseProfile(t *testing.T) {
 	}
 	if claims.Expiry == nil || claims.IssuedAt == nil || !claims.Expiry.After(claims.IssuedAt.Time) {
 		t.Errorf("expected exp after iat, got exp=%v iat=%v", claims.Expiry, claims.IssuedAt)
+	}
+}
+
+// TestIntegration_ValidateIDToken_IssuerRequired confirms §3.1.3.7 step 2 on a
+// real ID Token: with no OP issuer configured (omitted, empty or blank) the call
+// is refused with ErrIssuerRequired instead of accepting any iss, and a
+// different issuer is rejected by the iss check.
+func TestIntegration_ValidateIDToken_IssuerRequired(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+
+	for name, opts := range map[string][]idtoken.Option{
+		"omitted": {idtoken.WithClientID(live.clientID)},
+		"empty":   {idtoken.WithIssuer(""), idtoken.WithClientID(live.clientID)},
+		"blank":   {idtoken.WithIssuer("  "), idtoken.WithClientID(live.clientID)},
+	} {
+		if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, opts...); !errors.Is(err, idtoken.ErrIssuerRequired) {
+			t.Errorf("%s issuer: err = %v, want ErrIssuerRequired", name, err)
+		}
+	}
+
+	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+		idtoken.WithIssuer(live.issuer+"/other"),
+		idtoken.WithClientID(live.clientID),
+	)
+	var cve *jwt.ClaimValidationError
+	if !errors.As(err, &cve) || cve.Claim != "iss" {
+		t.Fatalf("a different issuer: err = %v, want *jwt.ClaimValidationError{Claim: iss}", err)
 	}
 }
 

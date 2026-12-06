@@ -2247,9 +2247,16 @@ Token rules in their own major releases:
 | Keep the `azp` rules | `WithAZPValidation()` | `.validate_azp(true)` |
 | Token without `aud` | rejected (`missing_aud`) | rejected (`IdentityError::IdTokenValidation`) |
 | `azp` rules without a client id | `ErrAZPRequiresClientID` | `IdentityError::IdTokenAzpRequiresClientId` |
+| No OP issuer (unset, empty or blank) | `ErrIssuerRequired`, before the token is parsed | `IdentityError::IdTokenIssuerRequired` (base `ValidationOptions::issuer`), before the JWKS fetch |
+
+The OP issuer is required (OIDC Core §3.1.3.7 step 2, [#1218](https://github.com/jamescrowley321/identity-model/issues/1218)):
+an ID Token's `iss` must exactly match it, so validation without one is refused
+instead of accepting any `iss`. Pass `idtoken.WithIssuer(issuer)` in Go and
+`ValidationOptions::builder().issuer(issuer)` as the `base` options in Rust.
 
 ```go
 claims, err := idtoken.ValidateIDToken(ctx, rawToken, keySet,
+    idtoken.WithIssuer(issuer),
     idtoken.WithClientID(clientID),
     idtoken.WithTrustedAudiences("https://api.example.com"),
     idtoken.WithAZPValidation(),
@@ -2257,11 +2264,13 @@ claims, err := idtoken.ValidateIDToken(ctx, rawToken, keySet,
 ```
 
 ```rust
+let base = ValidationOptions::builder().issuer(issuer).build();
 let options = IdTokenValidationOptions::builder()
     .client_id(client_id)
     .trusted_audiences(["https://api.example.com"])
     .validate_azp(true)
     .build();
+let claims = validate_id_token(raw_token, &jwks, jwks_uri, &base, &options).await?;
 ```
 
 Signature key resolution also skips `use: "enc"` keys

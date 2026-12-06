@@ -730,6 +730,10 @@ fn configuration(e: &IdentityError) -> bool {
     matches!(e, IdentityError::Configuration(_))
 }
 
+fn id_token_issuer_required(e: &IdentityError) -> bool {
+    matches!(e, IdentityError::IdTokenIssuerRequired)
+}
+
 fn id_token_client_id_required(e: &IdentityError) -> bool {
     matches!(e, IdentityError::IdTokenClientIdRequired)
 }
@@ -1540,7 +1544,7 @@ fn cfg_id_token_issuer_empty() -> ProbeFuture {
         "issuer = \"\"",
         ValidationOptions::builder().issuer("").build(),
         id_token_profile().build(),
-        untyped,
+        id_token_issuer_required,
     ))
 }
 
@@ -1550,7 +1554,7 @@ fn cfg_id_token_issuer_omitted() -> ProbeFuture {
         "issuer omitted",
         ValidationOptions::builder().build(),
         id_token_profile().build(),
-        untyped,
+        id_token_issuer_required,
     ))
 }
 
