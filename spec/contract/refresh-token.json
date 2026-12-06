@@ -1,0 +1,240 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "refresh-token",
+  "title": "Refresh token grant",
+  "spec": [
+    {
+      "ref": "RFC 6749 §6",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-6"
+    },
+    {
+      "ref": "OIDC Core 1.0 §12.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse"
+    }
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.refresh_token",
+        "aio": "py_identity_model.aio.refresh_token",
+        "signature": "refresh_token(request: RefreshTokenRequest, http_client: HTTPClient | None = None) -> RefreshTokenResponse",
+        "returns": "RefreshTokenResponse",
+        "failure": "response"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/token",
+    "entry_points": [
+      {
+        "status": "missing",
+        "note": "No refresh token grant.",
+        "issues": [
+          1001
+        ]
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/token",
+    "entry_points": [
+      {
+        "status": "missing",
+        "note": "No refresh token grant.",
+        "issues": [
+          1001
+        ]
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "address",
+      "python": "RefreshTokenRequest.address",
+      "required": "always",
+      "missing": "TypeError.",
+      "spec": [],
+      "go": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      }
+    },
+    {
+      "name": "refresh_token",
+      "python": "RefreshTokenRequest.refresh_token",
+      "required": "always",
+      "missing": "TypeError.",
+      "spec": [
+        {
+          "ref": "RFC 6749 §6",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-6"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      }
+    },
+    {
+      "name": "scope",
+      "python": "RefreshTokenRequest.scope",
+      "required": "optional",
+      "default": null,
+      "missing": "No scope parameter (the original grant's scope).",
+      "spec": [
+        {
+          "ref": "RFC 6749 §6",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-6"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      }
+    },
+    {
+      "name": "dpop_key",
+      "python": "RefreshTokenRequest.dpop_key",
+      "required": "optional",
+      "default": null,
+      "missing": "No DPoP proof.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §5",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001,
+          1003
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001,
+          1003
+        ]
+      }
+    },
+    {
+      "name": "require_dpop_token_type",
+      "python": "RefreshTokenRequest.require_dpop_token_type",
+      "required": "optional",
+      "default": false,
+      "missing": "A non-DPoP token_type is accepted.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §5",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001,
+          1003
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001,
+          1003
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "oauth_error",
+      "python": "error, error_description and error_uri on the failed response",
+      "when": "The token endpoint returned an OAuth error.",
+      "python_status": {
+        "status": "diverges",
+        "note": "The OAuth error body is not parsed into a typed error.",
+        "issues": [
+          791
+        ]
+      },
+      "go": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      }
+    },
+    {
+      "kind": "invalid_token_response",
+      "python": "TokenErrorKind.INVALID_TOKEN_RESPONSE",
+      "when": "A success body without non-empty access_token and token_type.",
+      "go": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No grant.",
+        "issues": [
+          1001
+        ]
+      }
+    }
+  ],
+  "todo": [
+    {
+      "topic": "Refreshed ID Token continuity",
+      "note": "OIDC Core §12.2 iss/sub continuity of a refreshed ID Token.",
+      "issues": [
+        1144
+      ]
+    }
+  ]
+}

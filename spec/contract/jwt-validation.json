@@ -1,0 +1,652 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "jwt-validation",
+  "title": "JWT (access token) validation",
+  "spec": [
+    {
+      "ref": "RFC 7519 §7.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519#section-7.2"
+    },
+    {
+      "ref": "RFC 7519 §4.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519#section-4.1"
+    },
+    {
+      "ref": "RFC 7515 §4.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7515#section-4.1"
+    },
+    {
+      "ref": "RFC 8725 §3.9",
+      "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.9"
+    },
+    {
+      "ref": "RFC 9701 §8.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9701#section-8.1"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/validation.json"
+  ],
+  "notes": [
+    "Python has a discovery mode (perform_disco=True: discovery, JWKS and key selection inside the call) and a manual mode (a key in the config). Go and Rust take a key set or a JWKS client and have no discovery mode.",
+    "ID Tokens and Logout Tokens have their own entry points; validate_token is for access tokens only."
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.validate_token",
+        "aio": "py_identity_model.aio.validate_token",
+        "signature": "validate_token(jwt: str, token_validation_config: TokenValidationConfig, issuer: str | None = None, http_client: HTTPClient | None = None, *, cache: ValidationCache | None = None, presentation: TokenPresentation | None = None) -> dict",
+        "returns": "dict of the validated claims",
+        "failure": "raises"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/jwt",
+    "entry_points": [
+      {
+        "name": "jwt.Validate(ctx, rawToken, keySet, ...Option)",
+        "status": "diverges",
+        "note": "Takes a fetched key set; no discovery mode.",
+        "issues": [
+          998
+        ]
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/jwt",
+    "entry_points": [
+      {
+        "name": "validate_token(token, &JsonWebKey, &ValidationOptions)",
+        "status": "diverges",
+        "note": "Manual mode only: one key."
+      },
+      {
+        "name": "validate_token_with_jwks(token, &JwksClient, jwks_uri, &ValidationOptions)",
+        "status": "diverges",
+        "note": "Takes a JWKS URI; no discovery mode.",
+        "issues": [
+          998
+        ]
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "jwt",
+      "python": "jwt",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "MalformedTokenException.",
+      "spec": [
+        {
+          "ref": "RFC 7519 §7.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc7519#section-7.2"
+        }
+      ],
+      "go": {
+        "name": "rawToken",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "token",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "perform_disco",
+      "python": "TokenValidationConfig.perform_disco",
+      "required": "always",
+      "missing": "TypeError: the config cannot be built.",
+      "spec": [],
+      "go": {
+        "status": "missing",
+        "note": "No discovery mode.",
+        "issues": [
+          998
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No discovery mode.",
+        "issues": [
+          998
+        ]
+      }
+    },
+    {
+      "name": "issuer (discovery mode)",
+      "python": "issuer argument",
+      "required": "conditional",
+      "condition": "perform_disco is True",
+      "missing": "ConfigurationException before any request.",
+      "empty": "ConfigurationException before any request (the issuer is validated as in discovery).",
+      "spec": [
+        {
+          "ref": "OIDC Discovery 1.0 §4.3",
+          "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No discovery mode.",
+        "issues": [
+          998
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No discovery mode.",
+        "issues": [
+          998
+        ]
+      }
+    },
+    {
+      "name": "key (manual mode)",
+      "python": "TokenValidationConfig.key (JsonWebKey or JWK dict)",
+      "required": "conditional",
+      "condition": "perform_disco is False",
+      "missing": "ConfigurationException.",
+      "spec": [],
+      "go": {
+        "name": "keySet *jwks.JSONWebKeySet",
+        "status": "matches",
+        "note": "A nil set returns *MalformedTokenError."
+      },
+      "rust": {
+        "name": "&JsonWebKey / JwksClient + jwks_uri",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "issuer (manual mode)",
+      "python": "TokenValidationConfig.issuer (str or list of str)",
+      "required": "optional",
+      "default": null,
+      "missing": "iss is not checked.",
+      "empty": "An empty list, or a list with a blank entry, is ConfigurationException.",
+      "spec": [
+        {
+          "ref": "RFC 7519 §4.1.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc7519#section-4.1.1"
+        }
+      ],
+      "go": {
+        "name": "WithExpectedIssuer",
+        "status": "diverges",
+        "note": "One issuer only; no list.",
+        "issues": [
+          998
+        ]
+      },
+      "rust": {
+        "name": "ValidationOptionsBuilder::issuer",
+        "status": "diverges",
+        "note": "One issuer only; no list.",
+        "issues": [
+          998
+        ]
+      }
+    },
+    {
+      "name": "audience",
+      "python": "TokenValidationConfig.audience",
+      "required": "optional",
+      "default": null,
+      "missing": "A token that carries aud is rejected (InvalidAudienceException); a token without aud passes the aud check.",
+      "spec": [
+        {
+          "ref": "RFC 7519 §4.1.3",
+          "url": "https://www.rfc-editor.org/rfc/rfc7519#section-4.1.3"
+        },
+        {
+          "ref": "RFC 8725 §3.9",
+          "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.9"
+        }
+      ],
+      "go": {
+        "name": "WithExpectedAudience",
+        "status": "diverges",
+        "note": "Omitted: aud is not checked, so any aud is accepted.",
+        "issues": [
+          1162
+        ]
+      },
+      "rust": {
+        "name": "ValidationOptionsBuilder::audience",
+        "status": "diverges",
+        "note": "Omitted: aud is not checked, so any aud is accepted.",
+        "issues": [
+          1162
+        ]
+      }
+    },
+    {
+      "name": "algorithms",
+      "python": "TokenValidationConfig.algorithms",
+      "required": "optional",
+      "default": null,
+      "missing": "DEFAULT_ALLOWED_ALGORITHMS: RS256/384/512, PS256/384/512, ES256/384/512, EdDSA. No HMAC algorithm.",
+      "spec": [
+        {
+          "ref": "RFC 8725 §3.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.1"
+        }
+      ],
+      "go": {
+        "name": "WithAllowedAlgorithms",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "ValidationOptionsBuilder::allowed_algorithms",
+        "status": "diverges",
+        "note": "Default set lacks ES512.",
+        "issues": [
+          1011
+        ]
+      }
+    },
+    {
+      "name": "leeway",
+      "python": "TokenValidationConfig.leeway",
+      "required": "optional",
+      "default": null,
+      "missing": "No clock skew (0 seconds) for exp and nbf.",
+      "empty": "A negative, infinite, NaN or boolean value is ConfigurationException.",
+      "spec": [],
+      "go": {
+        "name": "WithClockSkew",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "ValidationOptionsBuilder::clock_skew",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "subject",
+      "python": "TokenValidationConfig.subject",
+      "required": "optional",
+      "default": null,
+      "missing": "sub is not compared.",
+      "spec": [],
+      "go": {
+        "status": "missing",
+        "note": "No expected-subject option."
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No expected-subject option."
+      }
+    },
+    {
+      "name": "required claims",
+      "python": "TokenValidationConfig.options['require']",
+      "required": "optional",
+      "default": null,
+      "missing": "No extra claim is required.",
+      "spec": [],
+      "go": {
+        "name": "WithRequiredClaims",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "ValidationOptionsBuilder::required_claims",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "claims_validator",
+      "python": "TokenValidationConfig.claims_validator",
+      "required": "optional",
+      "default": null,
+      "missing": "No custom claims check. See claims-validators.json.",
+      "spec": [],
+      "go": {
+        "name": "WithClaimsValidator",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "ValidationOptionsBuilder::claims_validator",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "presentation / required_binding",
+      "python": "presentation argument and TokenValidationConfig.required_binding",
+      "required": "optional",
+      "default": "TokenBinding.NONE",
+      "missing": "required_binding NONE; a sender-constrained token (cnf) without a presentation is rejected.",
+      "spec": [
+        {
+          "ref": "RFC 9449 §7.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.2"
+        },
+        {
+          "ref": "RFC 8705 §3",
+          "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No sender-constraint (cnf) check on validation.",
+        "issues": [
+          1003,
+          1002
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No sender-constraint (cnf) check on validation.",
+        "issues": [
+          1003,
+          1002
+        ]
+      }
+    },
+    {
+      "name": "allowed_issuers / token_issuers",
+      "python": "TokenValidationConfig.allowed_issuers, TokenValidationConfig.token_issuers",
+      "required": "optional",
+      "default": null,
+      "missing": "The discovery issuer is used as-is and iss must equal it.",
+      "spec": [],
+      "go": {
+        "status": "missing",
+        "note": "No discovery mode, so no issuer allowlist.",
+        "issues": [
+          998
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No discovery mode, so no issuer allowlist.",
+        "issues": [
+          998
+        ]
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "alg_none",
+      "rule": "alg none is rejected unconditionally.",
+      "spec": [
+        {
+          "ref": "RFC 7519 §7.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc7519#section-7.2"
+        }
+      ],
+      "vectors": [
+        "JWT-003"
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    },
+    {
+      "id": "typ_not_access_token",
+      "rule": "A typ header naming another JWT kind (token-introspection+jwt, logout+jwt, secevent+jwt, dpop+jwt, oauth-authz-req+jwt, client-authentication+jwt) is rejected.",
+      "spec": [
+        {
+          "ref": "RFC 9701 §8.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc9701#section-8.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "typ is never read.",
+        "issues": [
+          1193
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "typ is never read.",
+        "issues": [
+          1193
+        ]
+      }
+    },
+    {
+      "id": "crit",
+      "rule": "A crit header naming an unsupported extension is rejected.",
+      "spec": [
+        {
+          "ref": "RFC 7515 §4.1.11",
+          "url": "https://www.rfc-editor.org/rfc/rfc7515#section-4.1.11"
+        }
+      ],
+      "go": {
+        "status": "matches",
+        "note": "go-jose rejects it."
+      },
+      "rust": {
+        "status": "missing",
+        "note": "crit is ignored.",
+        "issues": [
+          1165
+        ]
+      }
+    },
+    {
+      "id": "exp_iat_presence",
+      "rule": "exp and iat are checked when present; neither is required on an access token.",
+      "spec": [
+        {
+          "ref": "RFC 7519 §4.1.4",
+          "url": "https://www.rfc-editor.org/rfc/rfc7519#section-4.1.4"
+        },
+        {
+          "ref": "RFC 7519 §4.1.6",
+          "url": "https://www.rfc-editor.org/rfc/rfc7519#section-4.1.6"
+        }
+      ],
+      "go": {
+        "status": "diverges",
+        "note": "Requires both iat and exp."
+      },
+      "rust": {
+        "status": "diverges",
+        "note": "Requires iat, and exp unless require_exp(false)."
+      }
+    },
+    {
+      "id": "weak_key",
+      "rule": "An RSA verification key under 2048 bits or an EC key under 224 bits is refused.",
+      "spec": [
+        {
+          "ref": "RFC 7518 §3.3",
+          "url": "https://www.rfc-editor.org/rfc/rfc7518#section-3.3"
+        }
+      ],
+      "go": {
+        "name": "*WeakKeyError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::WeakKey",
+        "status": "matches"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "configuration",
+      "python": "ConfigurationException",
+      "when": "The configuration is invalid; raised before any request.",
+      "go": {
+        "status": "missing",
+        "note": "No configuration error type for validation options.",
+        "issues": [
+          994
+        ]
+      },
+      "rust": {
+        "name": "IdentityError::Configuration",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "malformed",
+      "python": "MalformedTokenException",
+      "when": "The token is not a compact JWS.",
+      "go": {
+        "name": "*MalformedTokenError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "alg_none",
+      "python": "TokenValidationException (TokenValidationErrorKind.ALGORITHM_NONE)",
+      "when": "alg is none.",
+      "go": {
+        "name": "*AlgNoneError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "unsupported_alg",
+      "python": "TokenValidationException (TokenValidationErrorKind.ALGORITHM)",
+      "when": "alg is not allowed.",
+      "go": {
+        "name": "*UnsupportedAlgorithmError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "signature",
+      "python": "SignatureVerificationException",
+      "when": "The signature does not verify.",
+      "go": {
+        "name": "*SignatureError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "expired",
+      "python": "TokenExpiredException",
+      "when": "exp is in the past.",
+      "go": {
+        "name": "*ClaimValidationError{Claim: exp}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "issuer",
+      "python": "InvalidIssuerException",
+      "when": "iss does not match.",
+      "go": {
+        "name": "*ClaimValidationError{Claim: iss}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "audience",
+      "python": "InvalidAudienceException",
+      "when": "aud does not match.",
+      "go": {
+        "name": "*ClaimValidationError{Claim: aud}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "token_type",
+      "python": "AccessTokenTypeError (AccessTokenTypeErrorKind)",
+      "when": "typ names another JWT kind.",
+      "go": {
+        "status": "missing",
+        "note": "No typ check.",
+        "issues": [
+          1193
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No typ check.",
+        "issues": [
+          1193
+        ]
+      }
+    },
+    {
+      "kind": "weak_key",
+      "python": "WeakKeyException",
+      "when": "The verification key is too weak.",
+      "go": {
+        "name": "*WeakKeyError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::WeakKey",
+        "status": "matches"
+      }
+    }
+  ]
+}
