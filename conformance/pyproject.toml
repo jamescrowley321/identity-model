@@ -1,0 +1,44 @@
+# The OIDF conformance harness (RP apps, plan runner, and their unit tests) as a
+# uv project with its own lockfile, conformance/uv.lock. Not a package: nothing
+# here is built or published. See README.md ("Dependencies") for why this is a
+# separate lock rather than a member of the py/ workspace.
+[project]
+name = "conformance-harness"
+version = "0.0.0"
+description = "OIDF RP conformance harness for py-identity-model and fastapi-identity-model"
+requires-python = ">=3.12"
+dependencies = [
+    # The code under test, always from this tree (see [tool.uv.sources]).
+    "py-identity-model",
+    "fastapi>=0.141.1",
+    "uvicorn>=0.54.0",
+    "httpx>=0.28.1",
+    "python-multipart>=0.0.32",
+    "cryptography>=50.0.0",
+    # Transitive (httpx, fastapi), floored to keep fixed advisories fixed:
+    # idna>=3.20 remediates CVE-2026-45409 (IDNA DoS via idna.encode());
+    # anyio>=4.14.2 remediates CVE-2026-64847 and CVE-2026-63374;
+    # certifi>=2026.10.18 remediates CVE-2026-144304.
+    "idna>=3.20",
+    "anyio>=4.14.2",
+    "certifi>=2026.10.18",
+]
+
+[dependency-groups]
+# The rp-fastapi image's extra package under test (Dockerfile.fastapi).
+fastapi-rp = ["fastapi-identity-model"]
+# The harness's own tests (conformance/tests) and the token-rotation script.
+dev = [
+    { include-group = "fastapi-rp" },
+    "pytest>=8.3.2",
+    "respx>=0.21.0",
+    "PyJWT>=2.14.0",
+    "playwright>=1.40",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+py-identity-model = { path = "../py", editable = true }
+fastapi-identity-model = { path = "../py/packages/fastapi-identity-model", editable = true }
