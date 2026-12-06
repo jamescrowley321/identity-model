@@ -151,7 +151,7 @@ The manifest is data. These consumers read it:
   expect a typed configuration error with no request sent. Every language runs these against
   its public entry point; a language whose column says `diverges` or `missing` carries the case
   as an expected failure linked to the item's issue. The category is
-  [`../vectors/configuration-errors.json`](../vectors/configuration-errors.json) (CFG-001..016).
+  [`../vectors/configuration-errors.json`](../vectors/configuration-errors.json) (CFG-001..017).
 - **Capability matrix.** [`../capabilities.md`](../capabilities.md) is to be generated from the
   manifest and the runners' expected-failure lists, so the per-language gap list comes from the
   same data the tests enforce.

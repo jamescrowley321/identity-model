@@ -531,6 +531,41 @@
           }
         }
       ]
+    },
+    {
+      "id": "CFG-017",
+      "title": "UserInfo refuses a missing or empty access token",
+      "given": "The `token` input of the userinfo capability (spec/contract/userinfo.json), which a spec MUST depends on",
+      "when": "UserInfo is called with no access token, or an empty one",
+      "then": "The call fails with a typed configuration error before any network request is sent. The access token is sent as a Bearer credential, and a b64token has at least one character, so an empty token is never a valid credential.",
+      "references": [
+        "OIDC Core 1.0 §5.3.1",
+        "RFC 6750 §2.1"
+      ],
+      "contract": {
+        "capability": "userinfo",
+        "input": "token"
+      },
+      "vectors": [
+        {
+          "name": "empty",
+          "mode": "empty",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        },
+        {
+          "name": "omitted",
+          "mode": "omitted",
+          "expect": {
+            "outcome": "reject",
+            "error": "configuration",
+            "request_sent": false
+          }
+        }
+      ]
     }
   ]
 }
