@@ -471,16 +471,6 @@ func refusedExchange(r *recorder, err error) string {
 	return refusedIs(r, err, token.ErrInvalidTokenExchange)
 }
 
-// validateIDToken validates a token minted over claims against the fixture key
-// set. Each ID Token vector passes a token that the configuration, taken at
-// face value, accepts, so only a refusal of the configuration itself rejects
-// it (a token-content rejection would otherwise pass the vector falsely).
-func validateIDToken(t *testing.T, claims map[string]any, nonce idtoken.Nonce, opts ...idtoken.Option) string {
-	set, rec := keySetRecorder(t)
-	_, err := idtoken.ValidateIDToken(ctx(t), signToken(t, claims), set, nonce, opts...)
-	return untyped(rec, err)
-}
-
 // validateIDTokenRefusedIs validates a genuine ID Token (it would otherwise
 // pass) and requires a refusal matching sentinel before any request.
 func validateIDTokenRefusedIs(t *testing.T, sentinel error, nonce idtoken.Nonce, opts ...idtoken.Option) string {
@@ -578,19 +568,18 @@ var contractCases = map[string]contractCase{
 				idtoken.WithIssuer(""), idtoken.WithClientID(idClientID))
 		},
 	}},
-	// Without a client_id the base validation expects no audience, so a
-	// token naming one fails on aud after the key set is used, not with a
-	// typed configuration error up front (the manifest note's divergence).
+	// A genuine ID Token whose aud the trusted list covers: without a client_id
+	// (omitted or empty) the call is refused up front, never accepted.
 	"id-token-validation/inputs/client_id": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(nil), idtoken.SentNonce(idNonce), idtoken.WithIssuer(idIssuer),
-				idtoken.WithTrustedAudiences(idClientID))
+			return validateIDTokenRefusedIs(t, idtoken.ErrClientIDRequired, idtoken.SentNonce(idNonce),
+				idtoken.WithIssuer(idIssuer), idtoken.WithTrustedAudiences(idClientID))
 		},
 	}},
 	"id-token-validation/inputs/client_id empty value": {vectors: map[string]vectorFunc{
 		ModeEmpty: func(t *testing.T) string {
-			return validateIDToken(t, idClaims(nil), idtoken.SentNonce(idNonce), idtoken.WithIssuer(idIssuer),
-				idtoken.WithClientID(""), idtoken.WithTrustedAudiences(idClientID))
+			return validateIDTokenRefusedIs(t, idtoken.ErrClientIDRequired, idtoken.SentNonce(idNonce),
+				idtoken.WithIssuer(idIssuer), idtoken.WithClientID(""), idtoken.WithTrustedAudiences(idClientID))
 		},
 	}},
 	// The nonce is a required positional idtoken.Nonce, so a call without one

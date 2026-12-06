@@ -9,11 +9,15 @@
 //   - exp and iat are REQUIRED (§2), on [ValidateClaims] as on
 //     [ValidateIDToken].
 //   - sub is REQUIRED and must be non-empty (§2 / §3.1.3.7).
+//   - the client_id is REQUIRED ([WithClientID]): without one, or with an
+//     empty one, both entry points return [ErrClientIDRequired] before any
+//     claim is read (§3.1.3.7 step 3).
 //   - aud is REQUIRED (§2): an absent or null aud, or one holding only empty
-//     strings, rejects the token even without a client_id.
+//     strings, rejects the token.
 //   - every aud value MUST be the client_id or an audience listed via
-//     [WithTrustedAudiences]; any other audience rejects the token (§3.1.3.7
-//     step 3).
+//     [WithTrustedAudiences]; any other audience rejects the token, and aud
+//     MUST list the client_id itself: trusted audiences never stand in for it
+//     (§3.1.3.7 step 3).
 //   - azp authorized-party rules, only with [WithAZPValidation]: a token with
 //     multiple audiences must carry an azp, and a present azp must identify
 //     this client (§3.1.3.7 steps 4-5). By default azp is ignored (§2).

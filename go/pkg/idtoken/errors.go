@@ -22,6 +22,9 @@ const (
 	// ReasonUntrustedAudience: aud contains a value that is neither the
 	// client_id nor an audience the client trusts (§3.1.3.7 step 3).
 	ReasonUntrustedAudience = "untrusted_audience"
+	// ReasonClientIDNotInAud: every aud value is trusted, but none is the
+	// client_id; trusted audiences never stand in for it (§3.1.3.7 step 3).
+	ReasonClientIDNotInAud = "client_id_not_in_aud"
 	// ReasonAZPRequiredMultiAud: multiple audiences but no azp, with
 	// [WithAZPValidation] (Core 1.0 (2014) §3.1.3.7 step 4).
 	ReasonAZPRequiredMultiAud = "azp_required_multi_aud"
@@ -69,6 +72,15 @@ var ErrIDTokenProfile = errors.New("idtoken: id-token profile validation failed"
 // caller configuration error, not an ID-Token profile violation: it never
 // matches [ErrIDTokenProfile], and it is returned before any claim is read.
 var ErrAZPRequiresClientID = errors.New("idtoken: azp validation requires a client_id")
+
+// ErrClientIDRequired is returned by [ValidateIDToken] and [ValidateClaims]
+// when no client_id is configured: [WithClientID] is omitted or empty. OIDC
+// Core §3.1.3.7 step 3 requires the ID Token to list the client as an audience,
+// so with no client_id the token cannot be bound to this client, whatever
+// [WithTrustedAudiences] lists. It is a caller configuration error, not an
+// ID-Token profile violation: it never matches [ErrIDTokenProfile], and it is
+// returned before the token is parsed, any key is used or any claim is read.
+var ErrClientIDRequired = errors.New("idtoken: ID token validation requires a client_id (WithClientID)")
 
 // ErrIssuerRequired is returned by [ValidateIDToken] when no OP issuer is
 // configured: [WithIssuer] is omitted, empty or blank. OIDC Core §3.1.3.7 step
