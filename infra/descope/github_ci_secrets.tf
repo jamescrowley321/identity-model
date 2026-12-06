@@ -35,8 +35,8 @@ locals {
   descope_ci_secrets = {
     DESCOPE_DISCO_ADDRESS = "https://api.descope.com/${var.project_id}/.well-known/openid-configuration"
     DESCOPE_JWKS_ADDRESS  = "https://api.descope.com/${var.project_id}/.well-known/jwks.json"
-    DESCOPE_CLIENT_ID     = descope_access_key.m2m.client_id
-    DESCOPE_CLIENT_SECRET = descope_access_key.m2m.cleartext
+    DESCOPE_CLIENT_ID     = descope_access_key.ci.client_id
+    DESCOPE_CLIENT_SECRET = descope_access_key.ci.cleartext
     DESCOPE_SCOPE         = "openid"
     DESCOPE_AUDIENCE      = var.project_id
     DESCOPE_EXPIRED_TOKEN = var.descope_expired_token
@@ -67,7 +67,7 @@ resource "github_actions_secret" "ory_test" {
 # --------------------------------------------------------------------------
 
 # nonsensitive() is required because the merged map contains values derived
-# from descope_access_key.m2m.cleartext (marked sensitive by the Descope
+# from descope_access_key.ci.cleartext (marked sensitive by the Descope
 # provider). Terraform refuses sensitive values in for_each even though
 # only the keys (secret names) appear in the plan — the values are still
 # write-only in the GitHub provider schema and never shown in output.
