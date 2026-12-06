@@ -178,11 +178,9 @@ def _execute(vector: dict) -> dict:
     # exp and iat presence (JWT-013, JWT-018) is the library's own access-token
     # rule (access_token=True below), not an option. Vector required_claims
     # add to it.
+    # No expected_audience leaves audience=None, under which the library
+    # rejects a token that names an audience (JWT-019).
     pyjwt_options: dict = {"require": list(options.get("required_claims", []))}
-    if audience is None:
-        # PyJWT hard-fails an aud-bearing token when no audience is expected;
-        # the capability treats an unexpected aud as ignorable (JWT-001).
-        pyjwt_options["verify_aud"] = False
 
     reject_non_access_token_type(token)
     # No allowed_algorithms leaves algorithms=None: the library default allowlist.

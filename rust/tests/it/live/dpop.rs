@@ -55,7 +55,9 @@ use rs_identity_model::{
     ProviderMetadata, TokenClient, ValidationOptions, verify_bound_proof, verify_proof,
 };
 
-use crate::common::env::{env_nonempty, fail_live_prerequisite, issuer_from_env};
+use crate::common::env::{
+    access_token_audience, env_nonempty, fail_live_prerequisite, issuer_from_env,
+};
 use crate::common::live::discover_or_fail;
 
 /// The discovery member whose presence means the provider has DPoP enabled.
@@ -187,6 +189,7 @@ async fn validated_claims(live: &Live, token: &str) -> rs_identity_model::Claims
         .build();
     let options = ValidationOptions::builder()
         .issuer(live.meta.issuer.as_str())
+        .audience(access_token_audience())
         .build();
     rs_identity_model::validate_token_with_jwks(token, &jwks, &live.meta.jwks_uri, &options)
         .await

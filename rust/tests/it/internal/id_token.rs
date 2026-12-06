@@ -138,7 +138,7 @@ fn matches_reason(reason: &str, err: &IdentityError) -> bool {
             matches!(err, IdentityError::IdTokenUntrustedAudience(untrusted) if !untrusted.is_empty())
         }
         "client_id_not_in_aud" => {
-            matches!(err, IdentityError::AudienceMismatch { expected, actual } if !actual.contains(expected))
+            matches!(err, IdentityError::AudienceMismatch { expected: Some(expected), actual } if !actual.contains(expected))
         }
         "missing_sub" => missing("sub"),
         "missing_aud" => missing("aud"),

@@ -45,7 +45,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rs_identity_model::{
     DiscoveryClient, IdTokenNonce, IdTokenValidationOptions, IdentityError, JwksClient,
     PkceChallenge, StateError, TokenClient, ValidationOptions, authorization_url,
-    validate_id_token, validate_state,
+    validate_id_token, validate_state, validate_token_with_jwks,
 };
 use serde_json::Value;
 
@@ -365,9 +365,41 @@ async fn validate_id_token_end_to_end() {
     .await
     .expect_err("ID Token must be rejected for a different audience");
     assert!(
-        matches!(&err, IdentityError::AudienceMismatch { expected, .. } if expected == "some-other-audience"),
+        matches!(&err, IdentityError::AudienceMismatch { expected: Some(expected), .. } if expected == "some-other-audience"),
         "err = {err:?}, want AudienceMismatch"
     );
+
+    // --- RFC 7519 §4.1.3 (JWT-019): base validation with no expected
+    //     audience rejects the real token, whose aud names the RP, instead of
+    //     skipping the check; it passes once the audience is named. ID Token
+    //     validation with the client_id on the profile only still passes: the
+    //     client_id becomes the base audience. ---
+    let no_aud_base = ValidationOptions::builder()
+        .issuer(meta.issuer.as_str())
+        .build();
+    let err = validate_token_with_jwks(id_token, &jwks, &meta.jwks_uri, &no_aud_base)
+        .await
+        .expect_err("a token naming an audience is rejected when none is expected");
+    assert_eq!(
+        err,
+        IdentityError::AudienceMismatch {
+            expected: None,
+            actual: claims.audience.values().to_vec(),
+        }
+    );
+    validate_token_with_jwks(id_token, &jwks, &meta.jwks_uri, &base)
+        .await
+        .unwrap_or_else(|e| panic!("validate with the RP as audience: {e}"));
+    validate_id_token(
+        id_token,
+        &jwks,
+        &meta.jwks_uri,
+        &no_aud_base,
+        &profile,
+        &live_nonce,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("validate live ID Token, client_id on the profile only: {e}"));
 
     // --- nonce binding, the three cases (only if the OP echoed the
     //     requested nonce): sent (§3.1.3.7 step 11), none sent (§2) and a

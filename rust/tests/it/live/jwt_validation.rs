@@ -42,7 +42,9 @@ use rs_identity_model::{IdentityError, JwksClient, ValidationOptions};
 use serde_json::json;
 use std::time::Duration;
 
-use crate::common::env::{env_nonempty, fail_live_prerequisite, issuer_from_env};
+use crate::common::env::{
+    access_token_audience, env_nonempty, fail_live_prerequisite, issuer_from_env,
+};
 use crate::common::fixtures::{FIXTURE_KID, signing_key};
 use crate::common::live::{client_credentials_token, discover_or_fail};
 
@@ -86,11 +88,12 @@ async fn client_credentials_validate_and_tamper() {
         .build();
 
     // Happy path: the provider-signed access token verifies against the live
-    // JWKS and passes issuer/exp/iat validation. The audience is the provider's
-    // resource indicator (urn:test:api), which is infra-specific, so we assert
-    // only the discovered issuer to avoid coupling to that value.
+    // JWKS and passes issuer/aud/exp/iat validation. The audience is the
+    // provider's resource indicator (access_token_audience); base validation
+    // rejects a token naming an audience when none is expected (JWT-019).
     let options = ValidationOptions::builder()
         .issuer(meta.issuer.as_str())
+        .audience(access_token_audience())
         .build();
     let claims =
         rs_identity_model::validate_token_with_jwks(&token, &jwks, &meta.jwks_uri, &options)
