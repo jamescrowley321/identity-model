@@ -6,10 +6,12 @@
 //! the node-oidc fixture.
 //! The Python and Go runners execute the same vectors.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
-use rs_identity_model::PkceChallenge;
 use rs_identity_model::token::s256_challenge;
+use rs_identity_model::{
+    IdentityError, PkceChallenge, StateError, authorization_url, validate_state,
+};
 use serde_json::{Value, json};
 
 const VECTORS_DIR: &str = "../spec/vectors";
@@ -17,12 +19,18 @@ const VECTORS_DIR: &str = "../spec/vectors";
 /// skipped rather than failing as "no runner".
 const NOT_IMPLEMENTED: &[&str] = &["dpop"]; // #675
 
+/// A runner gets the vector label, its `input` and its `expect`.
 type OperationRunner = fn(&str, &Value, &Value);
+
+/// Operations that check a reject outcome themselves; every other operation
+/// must expect accept.
+const REJECTING: &[&str] = &["authorization_url", "validate_state"];
 
 /// The dispatch table is also the source of truth for the skip guard.
 fn operation_runner(operation: &str) -> Option<OperationRunner> {
     match operation {
-        "generate_code_verifier" => Some(|label, _input, result| {
+        "generate_code_verifier" => Some(|label, _input, expect| {
+            let result = &expect["result"];
             let min = result["min_length"].as_u64().expect("min_length");
             let max = result["max_length"].as_u64().expect("max_length");
             let alphabet = result["alphabet"].as_str().expect("alphabet");
@@ -45,7 +53,8 @@ fn operation_runner(operation: &str) -> Option<OperationRunner> {
                 );
             }
         }),
-        "s256_challenge" => Some(|label, input, result| {
+        "s256_challenge" => Some(|label, input, expect| {
+            let result = &expect["result"];
             let verifier = input["code_verifier"].as_str().expect("code_verifier");
             assert_eq!(
                 Some(&json!(s256_challenge(verifier))),
@@ -53,8 +62,106 @@ fn operation_runner(operation: &str) -> Option<OperationRunner> {
                 "{label}: code_challenge"
             );
         }),
+        "authorization_url" => Some(run_authorization_url),
+        "validate_state" => Some(run_validate_state),
         _ => None,
     }
+}
+
+/// ACG-007 / ACG-008 against `authorization_url`.
+fn run_authorization_url(label: &str, input: &Value, expect: &Value) {
+    let text = |name: &str| input[name].as_str().map(str::to_string);
+    let mut builder = authorization_url(
+        &text("authorization_endpoint").expect("authorization_endpoint"),
+        &text("client_id").expect("client_id"),
+        &text("redirect_uri").expect("redirect_uri"),
+    );
+    if let Some(scope) = text("scope") {
+        builder = builder.scope(&scope);
+    }
+    if let Some(response_type) = text("response_type") {
+        builder = builder.response_type(&response_type);
+    }
+    if let Some(state) = text("state") {
+        builder = builder.state(&state);
+    }
+    if let Some(nonce) = text("nonce") {
+        builder = builder.nonce(&nonce);
+    }
+    let challenge = text("code_challenge");
+    let method = text("code_challenge_method");
+    if challenge.is_some() || method.is_some() {
+        builder = builder.code_challenge(
+            challenge.as_deref().unwrap_or_default(),
+            method.as_deref().unwrap_or_default(),
+        );
+    }
+    for (name, value) in input["extra_params"].as_object().into_iter().flatten() {
+        let value = value
+            .as_str()
+            .unwrap_or_else(|| panic!("{label}: extra_params.{name} is not a string"));
+        builder = builder.extra_param(name, value);
+    }
+    let result = builder.build();
+
+    if expect["outcome"] == "reject" {
+        let err = result.expect_err(&format!("{label}: built a URL, want a refusal"));
+        match expect["error"].as_str() {
+            Some("protocol_parameter") => {
+                let IdentityError::ProtocolParameter { reason, parameter } = &err else {
+                    panic!("{label}: {err:?}, want IdentityError::ProtocolParameter");
+                };
+                assert_eq!(
+                    (reason.to_string(), parameter.as_str()),
+                    (
+                        expect["reason"].as_str().expect("reason").to_string(),
+                        expect["parameter"].as_str().expect("parameter")
+                    ),
+                    "{label}"
+                );
+            }
+            Some("invalid_argument") => assert!(
+                matches!(err, IdentityError::Configuration(_)),
+                "{label}: {err:?}, want IdentityError::Configuration"
+            ),
+            other => panic!("{label}: unknown expected error {other:?}"),
+        }
+        return;
+    }
+    let url = result.unwrap_or_else(|e| panic!("{label}: {e:?}"));
+    let mut parsed = url::Url::parse(&url).unwrap_or_else(|e| panic!("{label}: {url}: {e}"));
+    let pairs: Vec<(String, String)> = parsed.query_pairs().into_owned().collect();
+    let params: BTreeMap<String, String> = pairs.iter().cloned().collect();
+    assert_eq!(
+        params.len(),
+        pairs.len(),
+        "{label}: repeated parameter in {url}"
+    );
+    parsed.set_query(None);
+    assert_eq!(
+        json!({"endpoint": parsed.to_string(), "params": params}),
+        expect["result"],
+        "{label}"
+    );
+}
+
+/// ACG-009 against `validate_state`. A null received state is `""` in Rust.
+fn run_validate_state(label: &str, input: &Value, expect: &Value) {
+    let received = input["received"].as_str().unwrap_or_default();
+    let expected = input["expected"].as_str().expect("expected");
+    let got = validate_state(received, expected);
+    let want = match expect["error"].as_str() {
+        None => Ok(()),
+        Some("missing_state") => Err(IdentityError::State(StateError::Missing)),
+        Some("state_mismatch") => Err(IdentityError::State(StateError::Mismatch)),
+        Some(other) => panic!("{label}: unknown expected error {other:?}"),
+    };
+    assert_eq!(
+        expect["outcome"] == "accept",
+        want.is_ok(),
+        "{label}: outcome"
+    );
+    assert_eq!(got, want, "{label}");
 }
 
 fn assert_skip_has_no_runner(capability: &str, spec: &Value) {
@@ -120,10 +227,12 @@ fn spec_logic_vectors() {
                     .as_str()
                     .map_or_else(|| idx.to_string(), String::from);
                 let label = format!("{id} ({key})");
-                assert_eq!(v["expect"]["outcome"], "accept", "{label}: outcome");
+                if !REJECTING.contains(&operation) {
+                    assert_eq!(v["expect"]["outcome"], "accept", "{label}: outcome");
+                }
                 let runner = operation_runner(operation)
                     .unwrap_or_else(|| panic!("{label}: no runner for operation {operation:?}"));
-                runner(&label, &v["input"], &v["expect"]["result"]);
+                runner(&label, &v["input"], &v["expect"]);
                 executed += 1;
             }
         }
