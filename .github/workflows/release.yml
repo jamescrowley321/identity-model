@@ -113,11 +113,17 @@ jobs:
         run: |
           git config --global user.name "github-actions"
           git config --global user.email "actions@users.noreply.github.com"
-          before="$(git tag -l 'py-v*' | sort -V | tail -1)"
+          # Detect a release by the tag this run CREATED, not by the highest tag:
+          # a prerelease tag cut from another branch (py-v5.0.0-a.1 from
+          # release/v5) sorts above every stable tag, so "highest before" ==
+          # "highest after" and a real main release reads as no release, which
+          # skipped the uv.lock sync, build and asset upload for 4.1.2.
+          # fetch-depth: 0 means every existing tag is present beforehand.
+          before="$(git tag -l 'py-v*' | sort)"
           uvx --from "python-semantic-release==10.6.2" --with "gitpython>=3.1.59" \
             semantic-release -v version
-          after="$(git tag -l 'py-v*' | sort -V | tail -1)"
-          if [ -n "$after" ] && [ "$before" != "$after" ]; then
+          after="$(comm -13 <(printf '%s\n' "$before") <(git tag -l 'py-v*' | sort) | sort -V | tail -1)"
+          if [ -n "$after" ]; then
             {
               echo "released=true"
               echo "tag=$after"
@@ -350,13 +356,14 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "actions@users.noreply.github.com"
-          before="$(git tag -l 'rust-v*' | sort -V | tail -1)"
+          # New-tag detection, not highest-tag: see the core job's comment.
+          before="$(git tag -l 'rust-v*' | sort)"
           # Run from the repo ROOT so the rust/ and tools/ paths resolve.
           # Floor gitpython>=3.1.59 (see the core job for the rationale).
           uvx --from python-semantic-release==10.6.2 --with "gitpython>=3.1.59" semantic-release \
             -c tools/semantic-release-rust.toml version --no-vcs-release
-          after="$(git tag -l 'rust-v*' | sort -V | tail -1)"
-          if [ -n "$after" ] && [ "$before" != "$after" ]; then
+          after="$(comm -13 <(printf '%s\n' "$before") <(git tag -l 'rust-v*' | sort) | sort -V | tail -1)"
+          if [ -n "$after" ]; then
             {
               echo "released=true"
               echo "version=${after#rust-v}"
