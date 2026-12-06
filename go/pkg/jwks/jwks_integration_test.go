@@ -61,6 +61,22 @@ func TestIntegration_FetchKeySet(t *testing.T) {
 		}
 	}
 
+	// Every signing key the provider publishes resolves to itself by its kid
+	// and declared alg, including when keys share a kid (JWKS-012, #1153).
+	for _, k := range set.Keys {
+		if k.Kid == "" || k.Alg == "" || (k.Use != "" && k.Use != "sig") {
+			continue
+		}
+		got, err := set.ResolveSigningKey(ctx, k.Kid, k.Alg)
+		if err != nil {
+			t.Errorf("ResolveSigningKey(%q, %q): %v", k.Kid, k.Alg, err)
+			continue
+		}
+		if got.Kid != k.Kid || got.Kty != k.Kty || got.Alg != k.Alg || got.Crv != k.Crv || got.N != k.N || got.X != k.X {
+			t.Errorf("ResolveSigningKey(%q, %q) = %s/%s/%s, want %s/%s/%s", k.Kid, k.Alg, got.Kty, got.Crv, got.Alg, k.Kty, k.Crv, k.Alg)
+		}
+	}
+
 	// ForceRefresh must re-fetch without error (JWKS-006) and keep the keys.
 	if err := set.ForceRefresh(ctx); err != nil {
 		t.Errorf("ForceRefresh: %v", err)
