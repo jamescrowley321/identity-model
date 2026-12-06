@@ -18,22 +18,30 @@ import (
 // §3.3.2.11). It runs the standard JWT validation via [jwt.Validate]
 // (signature, iss, aud, iat and exp) — [WithIssuer] is required and the iss
 // claim must exactly match it; supply [WithClientID] so the aud check binds the
-// token to the RP — then applies
-// the ID-Token profile: required sub, rejection of any aud value that is neither
-// the client_id nor listed via [WithTrustedAudiences], and the opt-in azp /
-// nonce / max_age / at_hash / c_hash checks, each run only when the
-// corresponding option is supplied.
+// token to the RP — then applies the ID-Token profile: required sub, rejection
+// of any aud value that is neither the client_id nor listed via
+// [WithTrustedAudiences], the nonce binding, and the opt-in azp / max_age /
+// at_hash / c_hash checks, each run only when the corresponding option is
+// supplied.
+//
+// nonce is required: [SentNonce] with the nonce sent on the authorization
+// request, [NoNonce] when none was sent, or [RefreshNonce] for an ID Token
+// returned by a refresh (§2, §3.1.3.7 step 11, §12.2).
 //
 // It returns the validated [jwt.Claims] on success. Base-validation failures
 // surface the jwt package's error types; profile failures surface a
 // *[ProfileError] (matched by errors.Is against [ErrIDTokenProfile]).
 // Configuration errors come before the token is parsed or any key is used: a
 // missing, empty or blank [WithIssuer] returns [ErrIssuerRequired] (§3.1.3.7
-// step 2; no option turns the check off), then [WithAZPValidation] without
-// [WithClientID] returns [ErrAZPRequiresClientID].
-func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebKeySet, opts ...Option) (*jwt.Claims, error) {
+// step 2; no option turns the check off), then an empty or zero nonce returns
+// [ErrNonceRequired], then [WithAZPValidation] without [WithClientID] returns
+// [ErrAZPRequiresClientID].
+func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebKeySet, nonce Nonce, opts ...Option) (*jwt.Claims, error) {
 	cfg := newConfig(opts...)
 	if err := cfg.validateBase(); err != nil {
+		return nil, err
+	}
+	if err := nonce.validate(); err != nil {
 		return nil, err
 	}
 	if err := cfg.validate(); err != nil {
@@ -55,7 +63,7 @@ func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebK
 		return nil, err
 	}
 
-	if err := validateProfile(claimsMap, headerAlg, cfg); err != nil {
+	if err := validateProfile(claimsMap, headerAlg, nonce, cfg); err != nil {
 		return nil, err
 	}
 	return claims, nil
@@ -63,31 +71,50 @@ func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebK
 
 // ValidateClaims applies the ID-Token profile rules to an already-decoded claim
 // set, without any network or signature work. It assumes the JWT signature,
-// iss, aud, iat and exp have ALREADY been verified (e.g. by [jwt.Validate]) and
-// that the caller's client_id has been enforced as an aud member there.
+// iss, aud and the exp/iat values have ALREADY been verified (e.g. by
+// [jwt.Validate]) and that the caller's client_id has been enforced as an aud
+// member there. It still requires exp and iat to be present (§2).
 //
 // claims is the decoded claim set (as produced by json.Unmarshal into a
 // map[string]any: JSON numbers are float64, arrays are []any). headerAlg is the
 // verified alg of the ID Token's JOSE header, used to select the SHA-2 variant
-// for at_hash/c_hash. It returns a *[ProfileError] on the first violation, or
-// [ErrAZPRequiresClientID] before any claim is read when [WithAZPValidation]
-// is set without [WithClientID].
+// for at_hash/c_hash. nonce is required, as for [ValidateIDToken].
+//
+// Before any claim is read it returns [ErrAZPRequiresClientID] when
+// [WithAZPValidation] is set without [WithClientID], then [ErrNonceRequired]
+// for an empty or zero nonce. A missing (absent or null) exp or iat is a
+// *[jwt.ClaimValidationError] naming the claim, exp first, as [ValidateIDToken]
+// reports it. Every other violation is a *[ProfileError].
 //
 // This is the network-free entry point the cross-language spec vectors
 // (spec/vectors/id-token.json) drive; it is the Go analog of the reference
 // validate_id_token_claims.
-func ValidateClaims(claims map[string]any, headerAlg string, opts ...Option) error {
+func ValidateClaims(claims map[string]any, headerAlg string, nonce Nonce, opts ...Option) error {
 	cfg := newConfig(opts...)
 	if err := cfg.validate(); err != nil {
 		return err
 	}
-	return validateProfile(claims, headerAlg, cfg)
+	if err := nonce.validate(); err != nil {
+		return err
+	}
+	return validateProfile(claims, headerAlg, nonce, cfg)
 }
+
+// requiredIDTokenClaims are the claims OIDC Core 1.0 §2 marks REQUIRED that
+// RFC 7519 leaves optional, in the order they are checked.
+var requiredIDTokenClaims = []string{"exp", "iat"}
 
 // validateProfile is the shared core enforcing the ID-Token-specific rules, in
 // the same order as the reference implementation so the first-reported reason
 // matches across languages.
-func validateProfile(claims map[string]any, headerAlg string, cfg *config) error {
+func validateProfile(claims map[string]any, headerAlg string, nonce Nonce, cfg *config) error {
+	// §2 — exp and iat are REQUIRED. A JSON null is no value.
+	for _, claim := range requiredIDTokenClaims {
+		if claims[claim] == nil {
+			return &jwt.ClaimValidationError{Claim: claim, Reason: "required claim is missing"}
+		}
+	}
+
 	// §2 / §3.1.3.7 — sub is REQUIRED and must be a non-empty string.
 	if sub, ok := claims["sub"].(string); !ok || sub == "" {
 		return profileErr(ReasonMissingSub, "ID token is missing the required non-empty 'sub' claim")
@@ -105,12 +132,9 @@ func validateProfile(claims map[string]any, headerAlg string, cfg *config) error
 		}
 	}
 
-	// §3.1.3.7 step 11 — nonce binding (only when the caller supplied one).
-	if cfg.nonceSet {
-		tokenNonce, ok := claims["nonce"].(string)
-		if !ok || !constantTimeEqual(tokenNonce, cfg.nonce) {
-			return profileErr(ReasonNonceMismatch, "ID token 'nonce' claim does not match the expected value")
-		}
+	// §2, §3.1.3.7 step 11, §12.2 — nonce binding.
+	if err := nonce.check(claims); err != nil {
+		return err
 	}
 
 	// §3.1.3.7 step 12 — auth_time freshness (only when max_age was requested).

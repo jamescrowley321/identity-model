@@ -42,7 +42,7 @@
     "package": "go/pkg/idtoken",
     "entry_points": [
       {
-        "name": "idtoken.ValidateIDToken(ctx, rawToken, keySet, ...Option)",
+        "name": "idtoken.ValidateIDToken(ctx, rawToken, keySet, nonce, ...Option)",
         "status": "diverges",
         "note": "Takes a fetched key set; no discovery mode.",
         "issues": [
@@ -52,7 +52,7 @@
     ],
     "extra_entry_points": [
       {
-        "name": "idtoken.ValidateClaims(claims, headerAlg, ...Option)",
+        "name": "idtoken.ValidateClaims(claims, headerAlg, nonce, ...Option)",
         "note": "Profile checks only; never requires client_id in aud (IDT-015).",
         "issues": [
           1210
@@ -64,7 +64,7 @@
     "package": "rust/src/jwt/id_token.rs",
     "entry_points": [
       {
-        "name": "validate_id_token(id_token, &JwksClient, jwks_uri, &ValidationOptions, &IdTokenValidationOptions)",
+        "name": "validate_id_token(id_token, &JwksClient, jwks_uri, &ValidationOptions, &IdTokenValidationOptions, &IdTokenNonce)",
         "status": "diverges",
         "note": "Takes a JWKS URI; no discovery mode.",
         "issues": [
@@ -74,7 +74,7 @@
     ],
     "extra_entry_points": [
       {
-        "name": "validate_id_token_claims(&Claims, header_alg, &IdTokenValidationOptions)",
+        "name": "validate_id_token_claims(&Claims, header_alg, &IdTokenValidationOptions, &IdTokenNonce)",
         "note": "Profile checks only; accepts a trusted foreign aud without client_id (IDT-015).",
         "issues": [
           1210
@@ -226,20 +226,12 @@
         }
       ],
       "go": {
-        "name": "WithNonce",
-        "status": "diverges",
-        "note": "Optional; omitted, nonce is not checked. '' is enforced as a value.",
-        "issues": [
-          1151
-        ]
+        "name": "nonce argument (SentNonce / NoNonce / RefreshNonce)",
+        "status": "matches"
       },
       "rust": {
-        "name": "IdTokenValidationOptionsBuilder::nonce",
-        "status": "diverges",
-        "note": "Optional; omitted, nonce is not checked.",
-        "issues": [
-          1151
-        ]
+        "name": "nonce argument (IdTokenNonce::Sent / NotSent / Refresh)",
+        "status": "matches"
       }
     },
     {
@@ -476,20 +468,12 @@
       "python": "ConfigurationException",
       "when": "Missing issuer, nonce='', or another invalid input; raised before any request.",
       "go": {
-        "name": "ErrIssuerRequired",
-        "status": "diverges",
-        "note": "Only a missing, empty or blank issuer is a configuration error (ErrIssuerRequired); WithNonce(\"\") is not refused.",
-        "issues": [
-          1151
-        ]
+        "name": "ErrIssuerRequired, ErrNonceRequired",
+        "status": "matches"
       },
       "rust": {
-        "name": "IdentityError::IdTokenIssuerRequired",
-        "status": "diverges",
-        "note": "Only a missing, empty or blank issuer is a configuration error (IdTokenIssuerRequired); nonce(\"\") is not refused.",
-        "issues": [
-          1151
-        ]
+        "name": "IdentityError::IdTokenIssuerRequired, IdentityError::IdTokenNonceRequired",
+        "status": "matches"
       }
     },
     {
@@ -527,12 +511,8 @@
         "status": "matches"
       },
       "rust": {
-        "name": "IdentityError::Validation",
-        "status": "diverges",
-        "note": "IdentityError string variant; the kind is only in the message.",
-        "issues": [
-          993
-        ]
+        "name": "IdentityError::MissingClaim {claim}",
+        "status": "matches"
       }
     },
     {
@@ -544,12 +524,8 @@
         "status": "matches"
       },
       "rust": {
-        "name": "IdentityError::IdTokenValidation",
-        "status": "diverges",
-        "note": "IdentityError string variant; the kind is only in the message.",
-        "issues": [
-          993
-        ]
+        "name": "IdentityError::NonceMismatch",
+        "status": "matches"
       }
     },
     {

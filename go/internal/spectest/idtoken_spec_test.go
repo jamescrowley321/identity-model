@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jamescrowley321/identity-model/go/pkg/idtoken"
+	"github.com/jamescrowley321/identity-model/go/pkg/jwt"
 )
 
 // TestIDTokenSpec drives every vector in id-token.json through the pure,
@@ -56,7 +57,13 @@ const idTokenConfigurationError = "configuration"
 
 var idTokenConfigurationErrors = map[string]error{
 	"azp_requires_client_id": idtoken.ErrAZPRequiresClientID,
+	"nonce_required":         idtoken.ErrNonceRequired,
 }
+
+// idTokenMissingClaim is the canonical family of vectors whose token lacks a
+// claim OIDC Core 1.0 §2 marks REQUIRED (exp, iat). Go reports it as the
+// *jwt.ClaimValidationError ValidateIDToken returns for the same token.
+const idTokenMissingClaim = "missing_claim"
 
 // idTokenKnownGaps lists reject vectors, keyed "<case id> (<vector name>)",
 // that idtoken.ValidateClaims does not meet yet, with the issue tracking each.
@@ -77,7 +84,7 @@ func runIDTokenVector(t *testing.T, id string, idx int, v IDTokenVector) {
 		label = id + " (" + v.Name + ")"
 	}
 
-	err := idtoken.ValidateClaims(v.Input.Claims, headerAlgOf(v.Input), idTokenOptionsFor(v.Input)...)
+	err := idtoken.ValidateClaims(v.Input.Claims, headerAlgOf(v.Input), nonceOf(t, label, v.Input), idTokenOptionsFor(v.Input)...)
 
 	if gap, ok := idTokenKnownGaps[label]; ok {
 		if err != nil {
@@ -103,6 +110,14 @@ func runIDTokenVector(t *testing.T, id string, idx int, v IDTokenVector) {
 			}
 			if !errors.Is(err, want) || errors.Is(err, idtoken.ErrIDTokenProfile) {
 				t.Fatalf("%s[%d]: err = %v, want configuration error %v", label, idx, err, want)
+			}
+			return
+		}
+		if v.Expect.Error == idTokenMissingClaim {
+			want := jwt.ClaimValidationError{Claim: v.Expect.Claim, Reason: "required claim is missing"}
+			var cve *jwt.ClaimValidationError
+			if v.Expect.Claim == "" || !errors.As(err, &cve) || *cve != want {
+				t.Fatalf("%s[%d]: err = %#v, want %#v", label, idx, err, &want)
 			}
 			return
 		}
@@ -140,9 +155,6 @@ func idTokenOptionsFor(in IDTokenInput) []idtoken.Option {
 	if in.ValidateAZP {
 		opts = append(opts, idtoken.WithAZPValidation())
 	}
-	if in.Nonce != nil {
-		opts = append(opts, idtoken.WithNonce(*in.Nonce))
-	}
 	if in.AccessToken != nil {
 		opts = append(opts, idtoken.WithAccessToken(*in.AccessToken))
 	}
@@ -162,6 +174,22 @@ func idTokenOptionsFor(in IDTokenInput) []idtoken.Option {
 		opts = append(opts, idtoken.WithClockSkew(secondsToDuration(*in.Leeway)))
 	}
 	return opts
+}
+
+// nonceOf maps the vector's nonce input onto the required idtoken.Nonce:
+// nonce → SentNonce, refresh_nonce → RefreshNonce, neither → NoNonce.
+func nonceOf(t *testing.T, label string, in IDTokenInput) idtoken.Nonce {
+	t.Helper()
+	if in.Nonce != nil && in.RefreshNonce != nil {
+		t.Fatalf("%s: a vector sets nonce or refresh_nonce, not both", label)
+	}
+	if in.Nonce != nil {
+		return idtoken.SentNonce(*in.Nonce)
+	}
+	if in.RefreshNonce != nil {
+		return idtoken.RefreshNonce(*in.RefreshNonce)
+	}
+	return idtoken.NoNonce()
 }
 
 // headerAlgOf resolves the vector's header_alg, treating a JSON null (nil
