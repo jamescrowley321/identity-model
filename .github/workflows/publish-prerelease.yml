@@ -76,11 +76,11 @@ jobs:
           COMMITS=$(git log --format="%s" ${BASE_SHA}..${HEAD_SHA})
 
           # Determine bump type based on conventional commits
-          if echo "$COMMITS" | grep -qE "^(feat|fix|perf)(\(.+\))?!:|^BREAKING CHANGE:"; then
+          if grep -qE "^(feat|fix|perf)(\(.+\))?!:|^BREAKING CHANGE:" <<< "$COMMITS"; then
             BUMP="major"
-          elif echo "$COMMITS" | grep -qE "^feat(\(.+\))?:"; then
+          elif grep -qE "^feat(\(.+\))?:" <<< "$COMMITS"; then
             BUMP="minor"
-          elif echo "$COMMITS" | grep -qE "^(fix|perf)(\(.+\))?:"; then
+          elif grep -qE "^(fix|perf)(\(.+\))?:" <<< "$COMMITS"; then
             BUMP="patch"
           else
             BUMP="patch"
