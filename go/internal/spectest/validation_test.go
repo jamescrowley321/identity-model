@@ -30,9 +30,7 @@ var fallbackNow = time.Unix(1_700_000_000, 0).UTC()
 // unimplementedValidationCases are validation case ids Go does not implement
 // yet, each with the issue that tracks it. They are skipped by name, never
 // silently, and left out of the coverage check.
-var unimplementedValidationCases = map[string]string{
-	"JWT-016": "access-token typ check (RFC 9701 §8.1) is not implemented in Go (#1193)",
-}
+var unimplementedValidationCases = map[string]string{}
 
 // TestValidationSpec drives every vector in validation.json against the
 // Go jwt.Validate implementation, and asserts full coverage of the capability's
@@ -189,6 +187,8 @@ func canonicalSentinel(code string) error {
 		return jwt.ErrWeakKey
 	case ErrorClaimValidation:
 		return jwt.ErrClaimValidation
+	case ErrorTokenType:
+		return jwt.ErrAccessTokenType
 	default:
 		return nil
 	}

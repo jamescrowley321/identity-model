@@ -87,7 +87,7 @@ use crate::{IdentityError, Result};
 
 use super::claims::{Claims, malformed_claim, missing_claim};
 use super::options::ValidationOptions;
-use super::{now_unix, parse_header_alg, validate_token_with_jwks};
+use super::{TokenKind, now_unix, parse_header_alg, validate_with_jwks};
 
 /// The signing algorithms whose `at_hash`/`c_hash` digest is SHA-512 regardless
 /// of a numeric suffix (the EdDSA family). Every other supported `alg` is
@@ -725,7 +725,10 @@ pub async fn validate_id_token(
         ..base.clone()
     };
 
-    let claims = validate_token_with_jwks(id_token, jwks, jwks_uri, &base).await?;
+    // An ID Token is not an access token: the access-token typ rule (RFC 9701
+    // §8.1) is skipped here and nowhere else.
+    let claims =
+        validate_with_jwks(id_token, jwks, jwks_uri, &base, TokenKind::NotAccessToken).await?;
     // The signature was verified under exactly this header `alg`, so reading it
     // back is the *verified* algorithm, not an unauthenticated header read.
     let header_alg = parse_header_alg(id_token)?;
@@ -1912,5 +1915,49 @@ mod tests {
                 reason: "must be a numeric date".into(),
             },
         );
+    }
+
+    // #1193: the access-token typ rule (RFC 9701 §8.1) belongs to
+    // validate_token_with_jwks, not to ID Token validation, so an ID Token is
+    // not refused for its typ; the same token is refused as an access token.
+    #[tokio::test]
+    async fn validate_id_token_does_not_apply_access_token_typ_rule() {
+        let (_server, uri) = serve_fixture_jwks().await;
+        let jwks = JwksClient::builder().allow_http(true).build();
+        let now = super::super::now_unix();
+        let base = ValidationOptions::builder()
+            .issuer(E2E_ISSUER)
+            .audience("s6BhdRkqt3")
+            .build();
+        let profile = IdTokenValidationOptions::builder().build();
+        let key = jsonwebtoken::EncodingKey::from_rsa_der(
+            &std::fs::read("../spec/test-fixtures/validation/signing-key.pkcs1.der")
+                .expect("read signing key fixture"),
+        );
+        for typ in ["logout+jwt", "application/token-introspection+jwt"] {
+            let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+            header.kid = Some("test-key-1".into());
+            header.typ = Some(typ.into());
+            let token = jsonwebtoken::encode(
+                &header,
+                &json!({"iss": E2E_ISSUER, "sub": "u", "aud": "s6BhdRkqt3", "iat": now - 5, "exp": now + 3600}),
+                &key,
+            )
+            .expect("sign token");
+
+            let claims =
+                validate_id_token(&token, &jwks, &uri, &base, &profile, &IdTokenNonce::NotSent)
+                    .await
+                    .unwrap_or_else(|e| panic!("typ {typ:?}: ID Token rejected: {e}"));
+            assert_eq!(claims.subject.as_deref(), Some("u"));
+
+            let err = crate::validate_token_with_jwks(&token, &jwks, &uri, &base)
+                .await
+                .expect_err("refused as an access token");
+            assert!(
+                matches!(err, IdentityError::AccessTokenType(_)),
+                "typ {typ:?}: {err:?}"
+            );
+        }
     }
 }

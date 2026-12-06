@@ -25,6 +25,7 @@ const (
 	ErrorKeyConversion   = "key_conversion"
 	ErrorWeakKey         = "weak_key"
 	ErrorClaimValidation = "claim_validation"
+	ErrorTokenType       = "token_type"
 )
 
 // Vector outcomes.
