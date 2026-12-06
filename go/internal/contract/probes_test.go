@@ -419,7 +419,7 @@ var inputProbes = map[string]probe{
 		rec := newRecorder(t)
 		_, err := token.TokenExchange(ctx(t), rec.url("/token"), "", "secret", "subject", token.TokenTypeAccessToken,
 			token.WithInsecureAllowHTTP(), token.WithHTTPClient(rec.client()))
-		return collect(map[string]string{"empty clientID": untyped(rec, err)})
+		return collect(map[string]string{"empty clientID": refusedIs(rec, err, token.ErrClientIDRequired)})
 	}},
 	// Required positional; the manifest gives empty no meaning, so only
 	// omission is checked.
@@ -430,18 +430,24 @@ var inputProbes = map[string]probe{
 
 // ---- Configuration-error cases (must inputs) ----
 
-func authCode(t *testing.T, code string, opts ...token.Option) string {
+func authCode(t *testing.T, code string, check func(*recorder, error) string, opts ...token.Option) string {
 	rec := newRecorder(t)
 	opts = append(opts, token.WithInsecureAllowHTTP(), token.WithHTTPClient(rec.client()))
 	_, err := token.AuthorizationCode(ctx(t), rec.url("/token"), "cid", code, redirectURI, opts...)
-	return untyped(rec, err)
+	return check(rec, err)
 }
 
-func clientCredentials(t *testing.T, clientID, secret string, opts ...token.Option) string {
+func clientCredentials(t *testing.T, clientID, secret string, check func(*recorder, error) string, opts ...token.Option) string {
 	rec := newRecorder(t)
 	opts = append(opts, token.WithInsecureAllowHTTP(), token.WithHTTPClient(rec.client()))
 	_, err := token.ClientCredentials(ctx(t), rec.url("/token"), clientID, secret, opts...)
-	return untyped(rec, err)
+	return check(rec, err)
+}
+
+// refusedIsCheck is a check for authCode/clientCredentials/tokenExchange that
+// passes only for a refusal before any request matching sentinel.
+func refusedIsCheck(sentinel error) func(*recorder, error) string {
+	return func(r *recorder, err error) string { return refusedIs(r, err, sentinel) }
 }
 
 func tokenExchange(t *testing.T, subject, subjectType string, check func(*recorder, error) string, opts ...token.Option) string {
@@ -517,13 +523,13 @@ var contractCases = map[string]contractCase{
 	"authorization-code/inputs/code": {vectors: map[string]vectorFunc{
 		ModeOmitted: cannotOmit(pinAuthCode),
 		ModeEmpty: func(t *testing.T) string {
-			return authCode(t, "", token.WithCodeVerifier(validVerifier))
+			return authCode(t, "", refusedIsCheck(token.ErrCodeRequired), token.WithCodeVerifier(validVerifier))
 		},
 	}},
 	// A public client: no WithClientSecret.
 	"authorization-code/inputs/code_verifier": {vectors: map[string]vectorFunc{
-		ModeOmitted: func(t *testing.T) string { return authCode(t, "code") },
-		ModeEmpty:   func(t *testing.T) string { return authCode(t, "code", token.WithCodeVerifier("")) },
+		ModeOmitted: func(t *testing.T) string { return authCode(t, "code", untyped) },
+		ModeEmpty:   func(t *testing.T) string { return authCode(t, "code", untyped, token.WithCodeVerifier("")) },
 	}},
 	"authorization-url/inputs/redirect_uri": {
 		static: "No authorization URL builder exists to call (no symbol to reference).",
@@ -533,14 +539,15 @@ var contractCases = map[string]contractCase{
 		ModeOmitted: cannotOmit(pinClientCredentials),
 		ModeEmpty: func(t *testing.T) string {
 			return strings.Join(collect(map[string]string{
-				"client_secret_basic": clientCredentials(t, "", "secret"),
-				"client_secret_post":  clientCredentials(t, "", "secret", token.WithClientAuth(token.ClientSecretPost)),
+				"client_secret_basic": clientCredentials(t, "", "secret", refusedIsCheck(token.ErrClientIDRequired)),
+				"client_secret_post": clientCredentials(t, "", "secret", refusedIsCheck(token.ErrClientIDRequired),
+					token.WithClientAuth(token.ClientSecretPost)),
 			}), "; ")
 		},
 	}},
 	"client-credentials/inputs/client credential": {vectors: map[string]vectorFunc{
 		ModeOmitted: cannotOmit(pinClientCredentials),
-		ModeEmpty:   func(t *testing.T) string { return clientCredentials(t, "cid", "") },
+		ModeEmpty:   func(t *testing.T) string { return clientCredentials(t, "cid", "", untyped) },
 	}},
 	"id-token-validation/inputs/issuer": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
@@ -585,7 +592,7 @@ var contractCases = map[string]contractCase{
 			rec := newRecorder(t)
 			_, err := introspection.Introspect(ctx(t), rec.url("/introspect"), "cid", "secret", "",
 				introspection.WithInsecureAllowHTTP(), introspection.WithHTTPClient(rec.client()))
-			return untyped(rec, err)
+			return refusedIs(rec, err, introspection.ErrTokenRequired)
 		},
 	}},
 	"revocation/inputs/token": {vectors: map[string]vectorFunc{
@@ -594,7 +601,7 @@ var contractCases = map[string]contractCase{
 			rec := newRecorder(t)
 			err := revocation.Revoke(ctx(t), rec.url("/revoke"), "cid", "secret", "",
 				revocation.WithInsecureAllowHTTP(), revocation.WithHTTPClient(rec.client()))
-			return shared[*revocation.RequestError](rec, err)
+			return refusedIs(rec, err, revocation.ErrTokenRequired)
 		},
 	}},
 	"token-exchange/inputs/subject_token": {vectors: map[string]vectorFunc{

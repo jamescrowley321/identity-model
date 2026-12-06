@@ -9,7 +9,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 from urllib.parse import quote
 
-from ..exceptions import ClientAuthMethodError, ClientAuthMethodErrorReason
+from ..exceptions import (
+    ClientAuthMethodError,
+    ClientAuthMethodErrorReason,
+    InvalidArgumentError,
+    InvalidArgumentKind,
+)
 from ..oidc_constants import TokenRequest
 from .client_assertion import apply_private_key_jwt
 from .client_auth_method import ClientAuthMethod
@@ -102,10 +107,21 @@ def apply_client_auth(
             (``None`` means "not provided").
 
     Raises:
+        InvalidArgumentError: ``request.client_id`` is empty
+            (:attr:`InvalidArgumentKind.MISSING`). The client identifier is
+            REQUIRED whatever the method (RFC 6749 §2.3.1, §3.2.1), and a
+            parameter sent without a value counts as omitted (§3.2). Raised
+            before anything is sent.
         ClientAuthMethodError: An explicit method's credential is missing, or
             an explicit mTLS method differs from ``mtls.auth_method``. Raised
             before anything is sent.
     """
+    if not request.client_id:
+        raise InvalidArgumentError(
+            "client_id",
+            InvalidArgumentKind.MISSING,
+            "client_id must not be empty (RFC 6749 §2.3.1)",
+        )
     method = resolve_client_auth_method(request, client_secret=client_secret)
 
     if method is ClientAuthMethod.PRIVATE_KEY_JWT:

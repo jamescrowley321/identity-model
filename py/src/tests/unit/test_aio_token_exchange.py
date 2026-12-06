@@ -9,6 +9,7 @@ from py_identity_model import (
 )
 from py_identity_model.aio.token_exchange import exchange_token
 from py_identity_model.core.token_type import ACCESS_TOKEN, JWT
+from py_identity_model.exceptions import InvalidArgumentError, InvalidArgumentKind
 
 
 TOKEN_URL = "https://auth.example.com/token"
@@ -379,19 +380,19 @@ class TestAsyncExchangeToken:
         assert response.error is not None
         assert "actor_token_type has no meaning without actor_token" in response.error
 
-    async def test_empty_client_id_returns_error(self):
-        """S4: Empty client_id returns error response."""
-        response = await exchange_token(
-            TokenExchangeRequest(
-                address=TOKEN_URL,
-                client_id="",
-                subject_token="tok",
-                subject_token_type=ACCESS_TOKEN,
+    async def test_empty_client_id_raises_configuration_error(self):
+        """S4: Empty client_id is a typed configuration error (RFC 6749 §2.3.1)."""
+        with pytest.raises(InvalidArgumentError) as exc_info:
+            await exchange_token(
+                TokenExchangeRequest(
+                    address=TOKEN_URL,
+                    client_id="",
+                    subject_token="tok",
+                    subject_token_type=ACCESS_TOKEN,
+                )
             )
-        )
-        assert response.is_successful is False
-        assert response.error is not None
-        assert "client_id must not be empty" in response.error
+        assert exc_info.value.argument == "client_id"
+        assert exc_info.value.kind is InvalidArgumentKind.MISSING
 
     @respx.mock
     async def test_empty_optional_fields_not_sent(self):

@@ -57,6 +57,14 @@ var (
 	// required parameter (RFC 8693 §2.1), e.g. an empty subject_token or an
 	// actor_token without its actor_token_type.
 	ErrInvalidTokenExchange = errors.New("token: invalid token exchange request")
+	// ErrCodeRequired is returned, before any request, when [AuthorizationCode]
+	// is called with an empty code: code is REQUIRED (RFC 6749 §4.1.3) and a
+	// parameter sent without a value counts as omitted (§3.2).
+	ErrCodeRequired = errors.New("token: configuration error: the authorization code is required")
+	// ErrClientIDRequired is returned, before any request, when a grant is
+	// called with an empty clientID: the client identifier is REQUIRED whether
+	// the client authenticates or not (RFC 6749 §2.3.1, §3.2.1).
+	ErrClientIDRequired = errors.New("token: configuration error: the client_id is required")
 )
 
 func (e *TokenError) Is(target error) bool   { return target == ErrTokenResponse }

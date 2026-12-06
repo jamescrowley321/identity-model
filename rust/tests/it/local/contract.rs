@@ -1418,7 +1418,7 @@ fn cfg_code_empty() -> ProbeFuture {
         let result = confidential_client(&server)
             .exchange_code("", REDIRECT_URI, Some(CODE_VERIFIER))
             .await;
-        refused_before_request(&server, "code = \"\"", result, untyped).await
+        refused_before_request(&server, "code = \"\"", result, configuration).await
     })
 }
 
@@ -1625,7 +1625,7 @@ fn cfg_introspection_token_empty() -> ProbeFuture {
             .build()
             .map_err(|e| format!("introspection client: {e:?}"))?;
         let result = client.introspect("", None).await;
-        refused_before_request(&server, "token = \"\"", result, untyped).await
+        refused_before_request(&server, "token = \"\"", result, configuration).await
     })
 }
 
