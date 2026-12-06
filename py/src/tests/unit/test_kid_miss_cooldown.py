@@ -81,7 +81,7 @@ from ..token_validation_helpers import (
     DISCO_RESPONSE_WITH_JWKS,
     generate_rsa_keypair,
     jwks_cache_key,
-    sign_jwt,
+    sign_access_token,
 )
 
 
@@ -119,7 +119,7 @@ def _sign_unknown_kid_token(kid: str) -> str:
     """Forge a JWT header advertising the given kid but sign with a fresh
     keypair the verifier will never see — exercises the kid-miss path."""
     _, pem = generate_rsa_keypair()
-    return sign_jwt(
+    return sign_access_token(
         pem,
         {"sub": "attacker", "iss": "https://example.com"},
         headers={"kid": kid},
@@ -332,7 +332,7 @@ class TestCooldownDoesNotBlockLegitimateTraffic:
             perform_disco=True, audience=None, issuer="https://example.com"
         )
 
-        legitimate_token = sign_jwt(
+        legitimate_token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "cached-kid"},
@@ -375,7 +375,7 @@ class TestCooldownDoesNotBlockLegitimateTraffic:
             perform_disco=True, audience=None, issuer="https://example.com"
         )
 
-        rotation_token = sign_jwt(
+        rotation_token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "new-kid"},
@@ -464,7 +464,7 @@ class TestCooldownIsolationAcrossIssuers:
             perform_disco=True, audience=None, issuer="https://other.example"
         )
 
-        defender_token = sign_jwt(
+        defender_token = sign_access_token(
             defender_pem,
             {"sub": "legit", "iss": "https://other.example"},
             headers={"kid": "defender-kid"},
@@ -880,7 +880,7 @@ class TestCooldownClearedOnSuccessfulRotation:
             perform_disco=True, audience=None, issuer="https://example.com"
         )
 
-        rotation_token = sign_jwt(
+        rotation_token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "new-kid"},
@@ -919,7 +919,7 @@ class TestCooldownClearedOnSuccessfulRotation:
             perform_disco=True, audience=None, issuer="https://example.com"
         )
 
-        rotation_token = sign_jwt(
+        rotation_token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "new-kid"},
@@ -1062,7 +1062,7 @@ class TestSignatureFailureRetryGatedByCooldown:
         # Token signed with the rotated key, advertises the same kid.
         # Validator picks cached key, signature fails, retry refreshes,
         # finds rotated key with same kid, decode succeeds.
-        token = sign_jwt(
+        token = sign_access_token(
             rotated_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "defender-kid"},
@@ -1251,7 +1251,7 @@ class TestEncKeyKidIsKidMiss:
         sig_key, pem = generate_rsa_keypair()
         sig_key.update(kid=kid, use="sig")
         enc_key = {**sig_key, "use": "enc"}
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": kid},

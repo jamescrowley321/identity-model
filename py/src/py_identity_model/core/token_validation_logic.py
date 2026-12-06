@@ -366,12 +366,18 @@ def reject_non_access_token_type(jwt: str) -> None:
     raise AccessTokenTypeError(kind)
 
 
+# RFC 9068 §2.2: exp and iat are REQUIRED in a JWT access token. Generic JWT
+# validation (RFC 7519 §4.1.4/§4.1.6) keeps them optional.
+ACCESS_TOKEN_REQUIRED_CLAIMS: tuple[str, ...] = ("exp", "iat")
+
+
 def decode_with_config(
     jwt: str,
     token_validation_config: TokenValidationConfig,
     issuer: str | list[str] | None = None,
     *,
     accept_token_issuers: bool = False,
+    access_token: bool = False,
 ) -> dict:
     """
     Decode and validate JWT using the token validation configuration.
@@ -386,6 +392,11 @@ def decode_with_config(
             instead of the discovery issuer. For access tokens only: an ID
             Token or Logout Token must carry the OP's own issuer (OIDC Core
             §3.1.3.7 step 2, Back-Channel Logout 1.0 §2.6).
+        access_token: Validate *jwt* as an RFC 9068 access token: ``exp``
+            and ``iat`` are REQUIRED (RFC 9068 §2.2), whatever
+            ``token_validation_config.options`` say. ``True`` only from
+            ``validate_token``; ID Tokens and Logout Tokens check their own
+            required claims.
 
     Returns:
         dict: Decoded token claims
@@ -445,6 +456,7 @@ def decode_with_config(
         options=token_validation_config.options,
         leeway=token_validation_config.leeway,
         subject=token_validation_config.subject,
+        required_claims=ACCESS_TOKEN_REQUIRED_CLAIMS if access_token else (),
     )
 
 

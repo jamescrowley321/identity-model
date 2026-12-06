@@ -20,12 +20,10 @@ Two deliberate deviations from the Go runner, both semantics-preserving:
   claims-validator extension point (``TokenValidationConfig.claims_validator``
   + ``core.token_validation_logic.validate_claims``), not a dedicated option;
   the executor wires the vector's ``expected_nonce`` through that path.
-* **iat presence** (JWT-013): Go/Rust hard-require ``iat`` natively. For a
-  generic JWT, RFC 7519 §4.1.6 makes ``iat`` OPTIONAL, so PIM's
-  ``validate_token`` does not require it by default and the executor drives
-  PIM into the capability's behaviour via its ``require`` option. ID Tokens
-  are different: OIDC Core §2 makes ``iat`` REQUIRED and ``validate_id_token``
-  always enforces it. See the PARITY NOTE in ``_execute``.
+* **Access-token profile**: ``validate_token`` validates RFC 9068 access
+  tokens, so ``exp`` and ``iat`` are REQUIRED (RFC 9068 §2.2, JWT-013 and
+  JWT-018). The executor calls ``decode_with_config(..., access_token=True)``
+  as ``validate_token`` does, and adds no ``require`` option of its own.
 
 Coverage: a case without vectors fails module collection (``_vector_params``),
 and ``test_every_vector_case_is_parametrized`` checks every case id is
@@ -51,12 +49,10 @@ from py_identity_model.core.token_validation_logic import (
 )
 from py_identity_model.exceptions import (
     AccessTokenTypeError,
-    InvalidAudienceException,
-    InvalidIssuerException,
     MalformedTokenException,
     PyIdentityModelException,
     SignatureVerificationException,
-    TokenExpiredException,
+    TokenValidationErrorKind,
     TokenValidationException,
     WeakKeyException,
 )
@@ -195,18 +191,10 @@ def _execute(vector: dict) -> dict:
         if "clock_skew" in options
         else None
     )
-    # PARITY NOTE (JWT-013): the capability requires iat presence (profiled in
-    # spec/capabilities.md). Go and Rust enforce this NATIVELY
-    # (go/pkg/jwt/claims.go, rust/src/jwt/claims.rs both hard-require iat), so
-    # their runners pass no option for JWT-013. For a generic JWT, RFC 7519
-    # §4.1.6 makes iat OPTIONAL, so py-identity-model's validate_token does not
-    # require it by default (validate_id_token does: OIDC Core §2), and the
-    # executor drives PIM into the capability's behaviour via its `require`
-    # option. The assertion still exercises PIM's option-plumbing +
-    # exception-wrapping path. Vector required_claims extend it.
-    pyjwt_options: dict = {
-        "require": ["iat", *options.get("required_claims", [])],
-    }
+    # exp and iat presence (JWT-013, JWT-018) is the library's own access-token
+    # rule (access_token=True below), not an option. Vector required_claims
+    # add to it.
+    pyjwt_options: dict = {"require": list(options.get("required_claims", []))}
     if audience is None:
         # PyJWT hard-fails an aud-bearing token when no audience is expected;
         # the capability treats an unexpected aud as ignorable (JWT-001).
@@ -223,7 +211,9 @@ def _execute(vector: dict) -> dict:
         options=pyjwt_options,
         leeway=leeway,
     )
-    decoded = decode_with_config(token, build_resolved_config(config, key, alg))
+    decoded = decode_with_config(
+        token, build_resolved_config(config, key, alg), access_token=True
+    )
     if "expected_nonce" in options:
         validate_claims(
             decoded,
@@ -247,13 +237,15 @@ def _assert_accept_claims(decoded: dict, expected_claims: dict) -> None:
             assert got == want, f"claim {name!r} = {got!r}, want {want!r}"
 
 
-# Canonical claim_validation codes map to py-identity-model's typed exceptions
-# where one exists; everything else surfaces as the base
-# TokenValidationException with the offending claim named in the message.
-_CLAIM_EXCEPTION_TYPES = {
-    "exp": TokenExpiredException,
-    "aud": InvalidAudienceException,
-    "iss": InvalidIssuerException,
+# Canonical claim_validation codes map to py-identity-model's typed
+# TokenValidationErrorKind where one exists (an expired and a missing exp are
+# both EXPIRATION); everything else surfaces as a TokenValidationException with
+# the offending claim named in the message.
+_CLAIM_ERROR_KINDS = {
+    "exp": TokenValidationErrorKind.EXPIRATION,
+    "iat": TokenValidationErrorKind.ISSUED_AT,
+    "aud": TokenValidationErrorKind.AUDIENCE,
+    "iss": TokenValidationErrorKind.ISSUER,
 }
 
 
@@ -285,11 +277,14 @@ def _assert_canonical_reject(err: PyIdentityModelException, expect: dict) -> Non
         )
     elif code == "claim_validation":
         claim = expect["claim"]
-        expected_type = _CLAIM_EXCEPTION_TYPES.get(claim, TokenValidationException)
-        assert isinstance(err, expected_type), (
+        assert isinstance(err, TokenValidationException), (
             f"claim {claim!r} rejection surfaced as {type(err).__name__}: {message}"
         )
-        if expected_type is TokenValidationException:
+        if claim in _CLAIM_ERROR_KINDS:
+            assert err.validation_kind == _CLAIM_ERROR_KINDS[claim], (
+                f"claim {claim!r} rejection has kind {err.validation_kind}: {message}"
+            )
+        else:
             assert claim in message, (
                 f"claim {claim!r} not named in rejection message: {message}"
             )

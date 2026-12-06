@@ -248,5 +248,14 @@
         "status": "matches"
       }
     }
+  ],
+  "todo": [
+    {
+      "topic": "Signed UserInfo verification",
+      "note": "OIDC Core §5.3.2 does not require exp or iat in a signed UserInfo response, but the access-token validators the recipes use require both (RFC 9068 §2.2). No language has a UserInfo-specific verifier yet.",
+      "issues": [
+        1246
+      ]
+    }
   ]
 }

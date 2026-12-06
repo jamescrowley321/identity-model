@@ -74,9 +74,9 @@ from py_identity_model import (
     validate_id_token,
     validate_logout_token,
     validate_post_logout_state,
-    validate_token,
 )
 from py_identity_model.core.discovery_policy import discovery_document_url
+from py_identity_model.core.jwt_helpers import decode_and_validate_jwt
 from py_identity_model.core.parsers import (
     extract_jwt_header_fields,
     find_key_by_kid,
@@ -1322,17 +1322,17 @@ def _fetch_userinfo(
                 )
             kid, jwt_alg = extract_jwt_header_fields(signed)
             key, alg = find_key_by_kid(kid, jwks_response.keys or [], jwt_alg=jwt_alg)
-            return validate_token(
+            # Not validate_token: that is the access-token check, which
+            # requires exp/iat (RFC 9068 §2.2). A signed UserInfo response
+            # MUST carry iss and aud (OIDC Core §5.3.2) but need not carry exp.
+            return decode_and_validate_jwt(
                 signed,
-                token_validation_config=TokenValidationConfig(
-                    perform_disco=False,
-                    key=key,
-                    algorithms=[alg],
-                    audience=session.client_id,
-                    issuer=disco.issuer,
-                    subject=expected_sub,
-                    options={"require": ["iss", "aud", "sub"]},
-                ),
+                key,
+                [alg],
+                audience=session.client_id,
+                issuer=disco.issuer,
+                options={"require": ["iss", "aud", "sub"]},
+                subject=expected_sub,
             )
         except (MalformedTokenException, PyJWTError) as exc:
             logger.error("Malformed signed UserInfo: %s", exc)

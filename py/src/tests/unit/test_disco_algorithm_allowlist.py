@@ -7,6 +7,7 @@ when the caller leaves it unset.
 """
 
 import base64
+import time
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -45,6 +46,9 @@ from ..token_validation_helpers import (
 JWKS_URL = DISCO_RESPONSE_WITH_JWKS["jwks_uri"]
 KID = "test-key-1"
 SUBJECT = "user1"
+# validate_token requires iat and exp (RFC 9068 §2.2).
+_NOW = int(time.time())
+CLAIMS = {"sub": SUBJECT, "iss": ISSUER, "iat": _NOW, "exp": _NOW + 3600}
 FAPI2_ALGS = ["PS256", "ES256"]
 # An explicitly empty allowlist permits nothing; only None means unset.
 REJECTING_ALLOWLISTS = [FAPI2_ALGS, []]
@@ -67,7 +71,7 @@ async def _clear_caches():
 def rs256_token_and_jwks():
     """An RS256 token and a JWKS serving its (RS256) verification key."""
     key_dict, pem = generate_rsa_keypair()
-    token = sign_jwt(pem, {"sub": SUBJECT, "iss": ISSUER}, headers={"kid": KID})
+    token = sign_jwt(pem, CLAIMS, headers={"kid": KID})
     return token, {"keys": [key_dict]}
 
 
@@ -135,7 +139,7 @@ class TestSyncDiscoAlgorithmAllowlist:
 
         decoded = sync_tv.validate_token(token, _config(algorithms), ISSUER)
 
-        assert decoded == {"sub": SUBJECT, "iss": ISSUER}
+        assert decoded == CLAIMS
 
     @pytest.mark.parametrize("algorithms", [["RS256"], None])
     @respx.mock
@@ -154,7 +158,7 @@ class TestSyncDiscoAlgorithmAllowlist:
             get_default_validation_cache(),
         )
 
-        assert decoded == {"sub": SUBJECT, "iss": ISSUER}
+        assert decoded == CLAIMS
 
 
 class TestAsyncDiscoAlgorithmAllowlist:
@@ -212,7 +216,7 @@ class TestAsyncDiscoAlgorithmAllowlist:
 
         decoded = await aio_tv.validate_token(token, _config(algorithms), ISSUER)
 
-        assert decoded == {"sub": SUBJECT, "iss": ISSUER}
+        assert decoded == CLAIMS
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("algorithms", [["RS256"], None])
@@ -234,7 +238,7 @@ class TestAsyncDiscoAlgorithmAllowlist:
             get_default_async_validation_cache(),
         )
 
-        assert decoded == {"sub": SUBJECT, "iss": ISSUER}
+        assert decoded == CLAIMS
 
 
 # --- #952 / #907: algorithms=None means the default asymmetric allowlist ------
@@ -245,9 +249,7 @@ HS256_SECRET = b"a-shared-secret-of-at-least-32-bytes!"
 @pytest.fixture
 def hs256_token_and_jwks():
     """An HS256 token and a JWKS serving its shared secret as an oct key."""
-    token = pyjwt.encode(
-        {"sub": SUBJECT, "iss": ISSUER}, HS256_SECRET, "HS256", headers={"kid": KID}
-    )
+    token = pyjwt.encode(CLAIMS, HS256_SECRET, "HS256", headers={"kid": KID})
     oct_key = {
         "kty": "oct",
         "kid": KID,
@@ -269,9 +271,7 @@ def eddsa_token_and_jwks():
         "crv": "Ed25519",
         "x": base64.urlsafe_b64encode(x).rstrip(b"=").decode(),
     }
-    token = pyjwt.encode(
-        {"sub": SUBJECT, "iss": ISSUER}, private_key, "EdDSA", headers={"kid": KID}
-    )
+    token = pyjwt.encode(CLAIMS, private_key, "EdDSA", headers={"kid": KID})
     return token, {"keys": [okp_key]}
 
 
@@ -321,7 +321,7 @@ class TestSyncDefaultAllowlist:
 
         decoded = sync_tv.validate_token(token, _config(None), ISSUER)
 
-        assert decoded == {"sub": SUBJECT, "iss": ISSUER}
+        assert decoded == CLAIMS
 
     @respx.mock
     def test_explicit_hs256_still_allowed(self, hs256_token_and_jwks):
@@ -330,7 +330,7 @@ class TestSyncDefaultAllowlist:
 
         decoded = sync_tv.validate_token(token, _config(["HS256"]), ISSUER)
 
-        assert decoded == {"sub": SUBJECT, "iss": ISSUER}
+        assert decoded == CLAIMS
 
     @respx.mock
     def test_algless_key_does_not_bypass_allowlist(self, rs256_token_and_algless_jwks):
@@ -368,7 +368,7 @@ class TestAsyncDefaultAllowlist:
 
         decoded = await aio_tv.validate_token(token, _config(None), ISSUER)
 
-        assert decoded == {"sub": SUBJECT, "iss": ISSUER}
+        assert decoded == CLAIMS
 
     @pytest.mark.asyncio
     @respx.mock

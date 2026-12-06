@@ -59,7 +59,7 @@ from ..token_validation_helpers import (
     disco_cache_key,
     generate_rsa_keypair,
     jwks_cache_key,
-    sign_jwt,
+    sign_access_token,
 )
 
 
@@ -608,7 +608,7 @@ class TestAsyncKidMissStampede:
         await async_get_cached_jwks(JWKS_URL)
         assert jwks_route.call_count == 1
 
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "new-kid"},
@@ -681,7 +681,7 @@ class TestAsyncKidMissStampede:
 
         async def _validate(i: int) -> dict:
             kid = f"new-kid-{i}"
-            tok = sign_jwt(
+            tok = sign_access_token(
                 new_pems[kid],
                 {"sub": f"user{i}", "iss": "https://example.com"},
                 headers={"kid": kid},
@@ -725,7 +725,7 @@ class TestSyncKidMissStampede:
         _get_cached_jwks(JWKS_URL)
         assert jwks_route.call_count == 1
 
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "new-kid"},
@@ -796,7 +796,7 @@ class TestSyncStillMissingDiagnostic:
         _get_cached_jwks(JWKS_URL)
 
         new_pem = generate_rsa_keypair()[1]
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "still-not-here"},

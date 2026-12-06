@@ -48,7 +48,11 @@ from py_identity_model.sync.token_validation import (
 )
 from py_identity_model.sync.validation_cache import get_default_validation_cache
 
-from ..token_validation_helpers import disco_cache_key, generate_rsa_keypair, sign_jwt
+from ..token_validation_helpers import (
+    disco_cache_key,
+    generate_rsa_keypair,
+    sign_access_token,
+)
 
 
 # Discovery document whose ``jwks_uri`` lives on a *different* authority than the
@@ -115,7 +119,7 @@ def _mock_endpoints(key_dict: dict) -> tuple[respx.Route, respx.Route]:
 
 
 def _token(pem: bytes) -> str:
-    return sign_jwt(
+    return sign_access_token(
         pem,
         {"sub": "user1", "iss": ISSUER},
         headers={"kid": "test-key-1"},

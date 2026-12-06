@@ -27,10 +27,17 @@ pub const DEFAULT_ALLOWED_ALGORITHMS: &[&str] = &[
 ///
 /// Construct one with [`ValidationOptions::builder`]. An empty
 /// [`ValidationOptions`] (via [`ValidationOptions::new`]) checks only the
-/// mandatory rules — signature, the algorithm allowlist, `iat` presence, and
-/// `exp` expiry — leaving issuer, audience, and nonce unchecked. The `With*`
-/// surface mirrors the discovery and jwks builders so the modules compose
-/// consistently.
+/// mandatory rules — signature, the algorithm allowlist, `exp` and `iat`
+/// presence, and `exp` expiry — leaving issuer, audience, and nonce
+/// unchecked. The `With*` surface mirrors the discovery and jwks builders so
+/// the modules compose consistently.
+///
+/// `exp` and `iat` are REQUIRED in a JWT access token (RFC 9068 §2.2), so no
+/// option drops either:
+///
+/// ```compile_fail
+/// let _ = rs_identity_model::ValidationOptions::builder().require_exp(false);
+/// ```
 #[derive(Clone)]
 pub struct ValidationOptions {
     pub(crate) expected_issuer: Option<String>,
@@ -41,10 +48,6 @@ pub struct ValidationOptions {
     pub(crate) clock_skew: Duration,
     pub(crate) required_claims: Vec<String>,
     pub(crate) allowed_algorithms: Vec<String>,
-    /// When `true` (the default), `exp` must be present and not expired. When
-    /// `false`, an absent `exp` is tolerated, though a present `exp` is still
-    /// enforced (JWT-005).
-    pub(crate) require_exp: bool,
     /// When `true`, `nbf` must be present (and in the past within skew). When
     /// `false` (the default), `nbf` is checked only if present (JWT-006).
     pub(crate) require_nbf: bool,
@@ -63,7 +66,6 @@ impl fmt::Debug for ValidationOptions {
             .field("clock_skew", &self.clock_skew)
             .field("required_claims", &self.required_claims)
             .field("allowed_algorithms", &self.allowed_algorithms)
-            .field("require_exp", &self.require_exp)
             .field("require_nbf", &self.require_nbf)
             .field(
                 "claims_validator",
@@ -103,7 +105,6 @@ pub struct ValidationOptionsBuilder {
     clock_skew: Duration,
     required_claims: Vec<String>,
     allowed_algorithms: Vec<String>,
-    require_exp: bool,
     require_nbf: bool,
     claims_validator: Option<Arc<dyn ClaimsValidator>>,
 }
@@ -117,7 +118,6 @@ impl fmt::Debug for ValidationOptionsBuilder {
             .field("clock_skew", &self.clock_skew)
             .field("required_claims", &self.required_claims)
             .field("allowed_algorithms", &self.allowed_algorithms)
-            .field("require_exp", &self.require_exp)
             .field("require_nbf", &self.require_nbf)
             .field(
                 "claims_validator",
@@ -140,7 +140,6 @@ impl ValidationOptionsBuilder {
                 .iter()
                 .map(|a| (*a).to_string())
                 .collect(),
-            require_exp: true,
             require_nbf: false,
             claims_validator: None,
         }
@@ -207,14 +206,6 @@ impl ValidationOptionsBuilder {
         self
     }
 
-    /// Requires the token to carry an `exp` claim (default `true`). When set to
-    /// `false`, a token without `exp` is accepted; a present `exp` is still
-    /// checked for expiry (AC-3, JWT-005, RFC 7519 §4.1.4).
-    pub fn require_exp(mut self, require: bool) -> Self {
-        self.require_exp = require;
-        self
-    }
-
     /// Requires the token to carry an `nbf` claim (default `false`). When left
     /// `false`, `nbf` is validated only if present; when `true`, an absent `nbf`
     /// is rejected (AC-3, JWT-006, RFC 7519 §4.1.5).
@@ -248,7 +239,6 @@ impl ValidationOptionsBuilder {
             clock_skew: self.clock_skew,
             required_claims: self.required_claims,
             allowed_algorithms: self.allowed_algorithms,
-            require_exp: self.require_exp,
             require_nbf: self.require_nbf,
             claims_validator: self.claims_validator,
         }
@@ -275,8 +265,7 @@ mod tests {
         assert!(opts.expected_nonce.is_none());
         assert_eq!(opts.clock_skew, Duration::ZERO);
         assert!(opts.required_claims.is_empty());
-        // AC3: exp is required by default; nbf is not.
-        assert!(opts.require_exp);
+        // nbf is not required by default (exp and iat always are, RFC 9068 §2.2).
         assert!(!opts.require_nbf);
         assert_eq!(opts.allowed_algorithms, DEFAULT_ALLOWED_ALGORITHMS);
         // The default allowlist never contains a symmetric or unsecured alg.
@@ -304,14 +293,10 @@ mod tests {
         assert_eq!(opts.required_claims, vec!["scope", "email"]);
     }
 
-    // AC3: the require_exp/require_nbf toggles named in the AC flip the defaults.
+    // AC3: the require_nbf toggle flips its default.
     #[test]
-    fn builder_toggles_exp_and_nbf_requirements() {
-        let opts = ValidationOptions::builder()
-            .require_exp(false)
-            .require_nbf(true)
-            .build();
-        assert!(!opts.require_exp);
+    fn builder_toggles_nbf_requirement() {
+        let opts = ValidationOptions::builder().require_nbf(true).build();
         assert!(opts.require_nbf);
     }
 
@@ -339,5 +324,68 @@ mod tests {
             .allowed_algorithms(["none", ""])
             .build();
         assert_eq!(opts.allowed_algorithms, DEFAULT_ALLOWED_ALGORITHMS);
+    }
+
+    const DEFAULT_ALGS_DEBUG: &str = "[\"RS256\", \"RS384\", \"RS512\", \"PS256\", \
+        \"PS384\", \"PS512\", \"ES256\", \"ES384\", \"EdDSA\"]";
+
+    // The Debug output lists every setting and stands a placeholder in for the
+    // claims validator (a trait object has no Debug of its own).
+    #[test]
+    fn options_debug_lists_every_setting() {
+        let expected = format!(
+            "ValidationOptions {{ expected_issuer: None, expected_audience: None, \
+             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
+             claims_validator: None }}"
+        );
+        assert_eq!(format!("{:?}", ValidationOptions::new()), expected);
+    }
+
+    #[test]
+    fn options_debug_shows_configured_values_and_validator_placeholder() {
+        let opts = ValidationOptions::builder()
+            .issuer("https://issuer.example.com")
+            .audience("api")
+            .expected_nonce("n")
+            .clock_skew(Duration::from_secs(5))
+            .required_claims(["scope"])
+            .allowed_algorithms(["RS256"])
+            .require_nbf(true)
+            .claims_validator(crate::from_fn(|_| Ok(())))
+            .build();
+        let expected = "ValidationOptions { \
+            expected_issuer: Some(\"https://issuer.example.com\"), \
+            expected_audience: Some(\"api\"), expected_nonce: Some(\"n\"), \
+            clock_skew: 5s, required_claims: [\"scope\"], \
+            allowed_algorithms: [\"RS256\"], require_nbf: true, \
+            claims_validator: Some(\"<claims_validator>\") }";
+        assert_eq!(format!("{opts:?}"), expected);
+    }
+
+    #[test]
+    fn builder_debug_lists_every_setting() {
+        let expected = format!(
+            "ValidationOptionsBuilder {{ expected_issuer: None, expected_audience: None, \
+             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
+             claims_validator: None }}"
+        );
+        assert_eq!(format!("{:?}", ValidationOptions::builder()), expected);
+    }
+
+    #[test]
+    fn builder_debug_shows_validator_placeholder() {
+        let builder = ValidationOptions::builder()
+            .issuer("https://issuer.example.com")
+            .claims_validator(crate::from_fn(|_| Ok(())));
+        let expected = format!(
+            "ValidationOptionsBuilder {{ \
+             expected_issuer: Some(\"https://issuer.example.com\"), expected_audience: None, \
+             expected_nonce: None, clock_skew: 0ns, required_claims: [], \
+             allowed_algorithms: {DEFAULT_ALGS_DEBUG}, require_nbf: false, \
+             claims_validator: Some(\"<claims_validator>\") }}"
+        );
+        assert_eq!(format!("{builder:?}"), expected);
     }
 }
