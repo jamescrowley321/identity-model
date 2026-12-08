@@ -225,7 +225,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - id: claude
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         # The lenses are eight subagents. Claude Code runs subagents in the
         # background by default, and two reviews (#148, #149) ended "finished
         # in 54s" with every lens still running and no verdict posted. This
