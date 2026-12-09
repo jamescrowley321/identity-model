@@ -187,12 +187,24 @@ impl TokenClient {
     ///
     /// # Errors
     ///
+    /// - [`IdentityError::Configuration`] — no client secret, or an empty one,
+    ///   before any request: the grant is for confidential clients only and
+    ///   the client MUST authenticate (RFC 6749 §4.4, §4.4.2), so it is never
+    ///   sent as a public request.
     /// - [`IdentityError::TokenEndpoint`] — a non-2xx OAuth error response
     ///   (CC-004).
     /// - [`IdentityError::Http`] — a transport failure or non-OAuth error body.
     /// - [`IdentityError::Deserialization`] — a 2xx body that is not a valid
     ///   token response.
     pub async fn client_credentials(&self, scope: Option<&str>) -> Result<TokenResponse> {
+        // build() stores an empty secret as None, so this covers both.
+        let Some(secret) = self.client_secret.as_deref() else {
+            return Err(IdentityError::Configuration(
+                "client_secret is required for the client credentials grant \
+                 (RFC 6749 §4.4.2): refusing to send an unauthenticated request"
+                    .to_string(),
+            ));
+        };
         let mut form: Vec<(String, String)> = vec![(
             "grant_type".to_string(),
             GRANT_CLIENT_CREDENTIALS.to_string(),
@@ -200,8 +212,7 @@ impl TokenClient {
         if let Some(scope) = scope {
             form.push(("scope".to_string(), scope.to_string()));
         }
-        self.do_request(form, self.client_secret.as_deref(), &[])
-            .await
+        self.do_request(form, Some(secret), &[]).await
     }
 
     /// Performs the OAuth 2.0 authorization code grant (RFC 6749 §4.1.3,
@@ -583,7 +594,9 @@ impl TokenClientBuilder {
 
     /// Sets the client secret. Omit (or pass an empty string) for a public
     /// client (authorization code grant), which is then identified by
-    /// `client_id` in the request body.
+    /// `client_id` in the request body. The client credentials grant has no
+    /// public form: [`TokenClient::client_credentials`] refuses a client
+    /// without a secret (RFC 6749 §4.4.2).
     pub fn client_secret(mut self, client_secret: impl Into<String>) -> Self {
         self.client_secret = Some(client_secret.into());
         self
@@ -980,9 +993,11 @@ mod tests {
         );
     }
 
-    // CC-002: an empty client_secret is a public client, not a confidential
-    // client with an empty password — no Basic header, client_id in the body
-    // (parity with the Go reference).
+    // An empty client_secret is a public client, not a confidential client
+    // with an empty password — no Basic header, client_id in the body (parity
+    // with Go). Only grants open to public clients send it; the client
+    // credentials grant refuses it (see
+    // client_credentials_rejects_missing_or_empty_secret_before_the_network).
     #[tokio::test]
     async fn empty_client_secret_is_public_client() {
         let server = MockServer::start().await;
@@ -999,9 +1014,13 @@ mod tests {
             .allow_http(true)
             .build()
             .unwrap()
-            .client_credentials(None)
+            .exchange_code(
+                "auth-code-1",
+                "https://app.example/cb",
+                Some(&"v".repeat(43)),
+            )
             .await
-            .expect("grant succeeds");
+            .expect("exchange succeeds");
 
         let requests = server.received_requests().await.unwrap();
         let req = requests.last().unwrap();
@@ -1060,6 +1079,82 @@ mod tests {
             server.received_requests().await.unwrap().is_empty(),
             "an empty code must be refused before the network, but the server was called"
         );
+    }
+
+    // RFC 6749 §4.4 / §4.4.2: the client credentials grant is for confidential
+    // clients only and the client MUST authenticate, so a client with no
+    // secret, or an empty one, is refused with a typed configuration error
+    // before any request, never sent as a public request.
+    #[tokio::test]
+    async fn client_credentials_rejects_missing_or_empty_secret_before_the_network() {
+        for (name, secret, auth_method) in [
+            ("unset", None, ClientAuthMethod::ClientSecretBasic),
+            ("empty basic", Some(""), ClientAuthMethod::ClientSecretBasic),
+            ("empty post", Some(""), ClientAuthMethod::ClientSecretPost),
+        ] {
+            let server = MockServer::start().await;
+            mount_token(
+                &server,
+                ResponseTemplate::new(200).set_body_string(SUCCESS_BODY),
+            )
+            .await;
+            let builder = TokenClient::builder()
+                .client_id("client-1")
+                .token_endpoint(format!("{}/token", server.uri()))
+                .auth_method(auth_method)
+                .allow_http(true);
+            let builder = match secret {
+                Some(secret) => builder.client_secret(secret),
+                None => builder,
+            };
+
+            let err = builder
+                .build()
+                .unwrap()
+                .client_credentials(None)
+                .await
+                .expect_err(name);
+
+            assert_eq!(
+                err.to_string(),
+                "configuration error: client_secret is required for the client credentials \
+                 grant (RFC 6749 §4.4.2): refusing to send an unauthenticated request",
+                "{name}"
+            );
+            assert!(
+                matches!(err, IdentityError::Configuration(_)),
+                "{name}: {err:?}"
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "{name}: the server was called"
+            );
+        }
+    }
+
+    // The refusal is the client credentials grant's alone: a public client's
+    // authorization code exchange still sends client_id in the body.
+    #[tokio::test]
+    async fn exchange_code_public_client_is_still_allowed() {
+        let server = MockServer::start().await;
+        mount_token(
+            &server,
+            ResponseTemplate::new(200).set_body_string(SUCCESS_BODY),
+        )
+        .await;
+
+        TokenClient::builder()
+            .client_id("client-1")
+            .token_endpoint(format!("{}/token", server.uri()))
+            .allow_http(true)
+            .build()
+            .unwrap()
+            .exchange_code("the-code", "https://app/cb", Some(&"v".repeat(43)))
+            .await
+            .expect("a public client may exchange a code");
+
+        let form = form_of(&only_request(&server).await);
+        assert_eq!(form.get("client_id").map(String::as_str), Some("client-1"));
     }
 
     // AC-6: the builder rejects missing required fields.

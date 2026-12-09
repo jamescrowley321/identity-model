@@ -157,6 +157,13 @@ ENDPOINTS = [
 ]
 
 endpoints = pytest.mark.parametrize("endpoint", ENDPOINTS, ids=lambda e: e.name)
+# The client credentials grant MUST authenticate (RFC 6749 §4.4.2), so it has
+# no public request; test_client_credentials_requires_credential.py covers it.
+public_endpoints = pytest.mark.parametrize(
+    "endpoint",
+    [e for e in ENDPOINTS if e.name != "client_credentials"],
+    ids=lambda e: e.name,
+)
 
 
 def _ec_pem() -> str:
@@ -244,7 +251,7 @@ def test_explicit_basic_matches_implicit_default(endpoint: Endpoint):
     assert "client_secret" not in explicit[0]
 
 
-@endpoints
+@public_endpoints
 def test_explicit_none_sends_no_secret(endpoint: Endpoint):
     params, _headers, auth = endpoint.prepare(
         endpoint.build(client_secret=SECRET, client_auth_method=ClientAuthMethod.NONE)
@@ -252,6 +259,20 @@ def test_explicit_none_sends_no_secret(endpoint: Endpoint):
     assert auth is None
     assert params["client_id"] == CLIENT_ID
     assert "client_secret" not in params
+
+
+def test_explicit_none_is_refused_for_client_credentials():
+    with pytest.raises(ClientAuthMethodError) as excinfo:
+        prepare_token_request_data(
+            ClientCredentialsTokenRequest(
+                address=ADDRESS,
+                client_id=CLIENT_ID,
+                client_secret=SECRET,
+                client_auth_method=ClientAuthMethod.NONE,
+            )
+        )
+    assert excinfo.value.reason is ClientAuthMethodErrorReason.MISSING_CREDENTIAL
+    assert excinfo.value.method is ClientAuthMethod.NONE
 
 
 @endpoints

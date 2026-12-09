@@ -71,6 +71,13 @@ def prepare_token_request_data(
         ``(data, headers, auth)`` where *auth* is the HTTP Basic tuple for
         ``client_secret`` authentication, or ``None`` when ``private_key_jwt``
         is used (the assertion is carried in the body).
+
+    Raises:
+        ClientAuthMethodError: The request resolves to no client credential
+            (:attr:`ClientAuthMethodErrorReason.MISSING_CREDENTIAL`). The
+            grant is for confidential clients only and the client MUST
+            authenticate (RFC 6749 §4.4, §4.4.2), so it is never sent
+            unauthenticated.
     """
     params: dict[str, str] = {"grant_type": "client_credentials"}
     if request.scope is not None:
@@ -78,7 +85,9 @@ def prepare_token_request_data(
 
     headers = {"Content-Type": "application/x-www-form-urlencoded"}
 
-    auth = apply_client_auth(params, request, client_secret=request.client_secret)
+    auth = apply_client_auth(
+        params, request, client_secret=request.client_secret, require_credential=True
+    )
 
     return params, headers, auth
 

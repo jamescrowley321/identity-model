@@ -82,6 +82,10 @@ def resolve_client_auth_method(
     return ClientAuthMethod.NONE
 
 
+_ANY_CREDENTIAL = "client_secret, private_key_jwt or mtls"
+"""The ``credential`` named when a request that must authenticate has none."""
+
+
 def _missing(method: ClientAuthMethod, credential: str) -> ClientAuthMethodError:
     return ClientAuthMethodError(
         ClientAuthMethodErrorReason.MISSING_CREDENTIAL, method, credential
@@ -93,6 +97,7 @@ def apply_client_auth(
     request: ClientAuthenticatingRequest,
     *,
     client_secret: str | None,
+    require_credential: bool = False,
 ) -> tuple[str, str] | None:
     """Authenticate the client on a form-encoded request.
 
@@ -105,6 +110,11 @@ def apply_client_auth(
         request: The request being authenticated.
         client_secret: ``request.client_secret`` as the caller treats it
             (``None`` means "not provided").
+        require_credential: The request MUST authenticate the client, so a
+            public (``none``) request or an empty secret is refused. Set by
+            the client credentials grant only (RFC 6749 §4.4.2: the client
+            MUST authenticate, §3.2.1); grants open to public clients leave
+            it ``False``.
 
     Raises:
         InvalidArgumentError: ``request.client_id`` is empty
@@ -113,8 +123,10 @@ def apply_client_auth(
             parameter sent without a value counts as omitted (§3.2). Raised
             before anything is sent.
         ClientAuthMethodError: An explicit method's credential is missing, or
-            an explicit mTLS method differs from ``mtls.auth_method``. Raised
-            before anything is sent.
+            an explicit mTLS method differs from ``mtls.auth_method``, or
+            *require_credential* is set and the request resolves to no
+            credential (``none``, or a secret method with an empty secret).
+            Raised before anything is sent.
     """
     if not request.client_id:
         raise InvalidArgumentError(
@@ -123,6 +135,8 @@ def apply_client_auth(
             "client_id must not be empty (RFC 6749 §2.3.1)",
         )
     method = resolve_client_auth_method(request, client_secret=client_secret)
+    if require_credential and method is ClientAuthMethod.NONE:
+        raise _missing(method, _ANY_CREDENTIAL)
 
     if method is ClientAuthMethod.PRIVATE_KEY_JWT:
         private_key_jwt = request.private_key_jwt
@@ -145,7 +159,8 @@ def apply_client_auth(
 
     if method.uses_client_secret:
         secret = client_secret or ""
-        if not secret and request.client_auth_method is not None:
+        explicit = request.client_auth_method is not None
+        if not secret and (require_credential or explicit):
             raise _missing(method, "client_secret")
         if method is ClientAuthMethod.CLIENT_SECRET_BASIC:
             return basic_auth_credentials(request.client_id, secret)

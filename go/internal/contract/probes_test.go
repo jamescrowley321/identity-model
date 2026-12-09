@@ -547,7 +547,9 @@ var contractCases = map[string]contractCase{
 	}},
 	"client-credentials/inputs/client credential": {vectors: map[string]vectorFunc{
 		ModeOmitted: cannotOmit(pinClientCredentials),
-		ModeEmpty:   func(t *testing.T) string { return clientCredentials(t, "cid", "", untyped) },
+		ModeEmpty: func(t *testing.T) string {
+			return clientCredentials(t, "cid", "", refusedIsCheck(token.ErrClientSecretRequired))
+		},
 	}},
 	"id-token-validation/inputs/issuer": {vectors: map[string]vectorFunc{
 		ModeOmitted: func(t *testing.T) string {
