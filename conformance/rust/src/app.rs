@@ -13,9 +13,9 @@ use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rs_identity_model::{
-    Claims, DiscoveryClient, IdTokenValidationOptions, IdentityError, JwksClient, PkceChallenge,
-    ProviderMetadata, TokenClient, UserInfoClient, ValidationOptions, authorization_url,
-    validate_id_token,
+    Claims, DiscoveryClient, IdTokenNonce, IdTokenValidationOptions, IdentityError, JwksClient,
+    PkceChallenge, ProviderMetadata, TokenClient, UserInfoClient, ValidationOptions,
+    authorization_url, validate_id_token,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -373,14 +373,15 @@ async fn authorize(
         }
     };
     let url = authorization_url(
-        &metadata,
+        &metadata.authorization_endpoint,
         &params.client_id,
         &redirect_uri,
-        &params.scope,
-        &flow_state,
-        Some(&nonce),
-        &pkce,
-    );
+    )
+    .scope(&params.scope)
+    .state(&flow_state)
+    .nonce(&nonce)
+    .pkce(&pkce)
+    .build();
     let url = match url {
         Ok(url) => url,
         Err(error) => {
@@ -577,11 +578,7 @@ async fn complete_flow(
             .allow_http(state.0.config.allow_http)
             .build()
         {
-            Ok(client) => {
-                client
-                    .fetch_with_subject(&tokens.access_token, &subject)
-                    .await
-            }
+            Ok(client) => client.fetch(&tokens.access_token, &subject).await,
             Err(error) => Err(error),
         };
         // OIDC Core 1.0 §5.3.2: a UserInfo response whose sub differs from the
@@ -625,9 +622,9 @@ async fn validate(
         .build();
     let profile = IdTokenValidationOptions::builder()
         .client_id(&session.client_id)
-        .nonce(&session.nonce)
         .build();
-    validate_id_token(id_token, &jwks, &metadata.jwks_uri, &base, &profile)
+    let nonce = IdTokenNonce::Sent(session.nonce.clone());
+    validate_id_token(id_token, &jwks, &metadata.jwks_uri, &base, &profile, &nonce)
         .await
         .map_err(|error| (classify_id_token(&error), error.to_string()))
 }
