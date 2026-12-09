@@ -1,0 +1,361 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "jwks",
+  "title": "JWKS fetch and signing-key selection",
+  "spec": [
+    {
+      "ref": "RFC 7517 §5",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517#section-5"
+    },
+    {
+      "ref": "RFC 7517 §4.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.4"
+    },
+    {
+      "ref": "OIDC Core 1.0 §10.1.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/jwks.json"
+  ],
+  "notes": [
+    "Python selects the verification key inside validate_token / validate_id_token; it has no public resolver. The selection rules below apply to whichever entry point selects the key."
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.get_jwks",
+        "aio": "py_identity_model.aio.get_jwks",
+        "signature": "get_jwks(jwks_request: JwksRequest, http_client: HTTPClient | None = None) -> JwksResponse",
+        "returns": "JwksResponse",
+        "failure": "response"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/jwks",
+    "entry_points": [
+      {
+        "name": "jwks.FetchKeySet(ctx, jwksURI, ...Option)",
+        "status": "matches"
+      }
+    ],
+    "extra_entry_points": [
+      {
+        "name": "ResolveKey / ResolveKeyWithRefresh",
+        "note": "Kid lookup that can return a non-signing key.",
+        "issues": [
+          1072
+        ]
+      },
+      {
+        "name": "ResolveSigningKey"
+      },
+      {
+        "name": "ForceRefresh"
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/jwks",
+    "entry_points": [
+      {
+        "name": "JwksClient::fetch(uri)",
+        "status": "matches"
+      }
+    ],
+    "extra_entry_points": [
+      {
+        "name": "JwksClient::resolve_key / JsonWebKeySet::resolve_key",
+        "note": "Kid lookup that can return a non-signing key.",
+        "issues": [
+          1072
+        ]
+      },
+      {
+        "name": "JwksClient::resolve_signing_key / JsonWebKeySet::resolve_signing_key"
+      },
+      {
+        "name": "JwksClient::force_refresh"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "address",
+      "python": "JwksRequest.address (the jwks_uri)",
+      "required": "always",
+      "missing": "TypeError: the request cannot be built.",
+      "empty": "JwksErrorKind.INVALID_CONFIGURATION, before any request.",
+      "spec": [
+        {
+          "ref": "RFC 7517 §5",
+          "url": "https://www.rfc-editor.org/rfc/rfc7517#section-5"
+        }
+      ],
+      "go": {
+        "name": "jwksURI",
+        "status": "diverges",
+        "note": "Empty is refused before any request, but with *ParseError, the type also used for malformed or oversized responses; no typed configuration error.",
+        "issues": [1240]
+      },
+      "rust": {
+        "name": "uri",
+        "status": "diverges",
+        "note": "Empty returns IdentityError::Validation before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "name": "policy.require_https",
+      "python": "JwksRequest.policy.require_https",
+      "required": "optional",
+      "default": true,
+      "missing": "HTTPS is required outside loopback.",
+      "spec": [],
+      "go": {
+        "name": "WithInsecureAllowHTTP (opt-out)",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "JwksClientBuilder::allow_http (opt-out)",
+        "status": "matches"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "kid_miss_refresh",
+      "rule": "A kid that names no signing key forces one refresh of the set (rate-limited by a cooldown), then fails as key-not-found.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §10.1.1",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys"
+        }
+      ],
+      "go": {
+        "name": "ResolveKeyWithRefresh / ResolveSigningKey",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "JwksClient::resolve_signing_key",
+        "status": "matches"
+      }
+    },
+    {
+      "id": "same_kid_selection",
+      "rule": "Among signing keys sharing the token's kid, use the first whose kty fits the header alg, whose alg is absent or equal, and (ECDSA) whose crv fits; if none fits, the first same-kid key is used so the existing error is unchanged.",
+      "spec": [
+        {
+          "ref": "RFC 7517 §4.5",
+          "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.5"
+        }
+      ],
+      "go": {
+        "name": "lookup",
+        "status": "diverges",
+        "note": "Takes the first same-kid signing key whatever its kty/alg/crv.",
+        "issues": [
+          1153
+        ]
+      },
+      "rust": {
+        "name": "find_signing",
+        "status": "diverges",
+        "note": "Takes the first same-kid signing key whatever its kty/alg/crv.",
+        "issues": [
+          1153
+        ]
+      }
+    },
+    {
+      "id": "kidless_selection",
+      "rule": "With no kid: signing keys narrowed by alg (absent or equal), then kty, each step only when it leaves a key; one left is used, several is ambiguous-key, none is key-not-found, with no refresh.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §10.1",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#Signing"
+        },
+        {
+          "ref": "RFC 7517 §4.4",
+          "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.4"
+        }
+      ],
+      "vectors": [
+        "JWKS-009",
+        "JWKS-011"
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    },
+    {
+      "id": "declared_alg_mismatch",
+      "rule": "A selected key whose alg differs from the header alg is not used: key-alg-mismatch.",
+      "spec": [
+        {
+          "ref": "RFC 7517 §4.4",
+          "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.4"
+        }
+      ],
+      "vectors": [
+        "JWKS-010"
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    },
+    {
+      "id": "signing_keys_only",
+      "rule": "A key whose use is neither absent nor sig never verifies a signature.",
+      "spec": [
+        {
+          "ref": "RFC 7517 §4.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.2"
+        },
+        {
+          "ref": "OIDC Core 1.0 §10.1.1",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys"
+        }
+      ],
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    },
+    {
+      "id": "algless_key_single_alg",
+      "rule": "A key with no alg is bound, per JWKS cache entry, to the first algorithm it successfully verifies; a later token using that key with another algorithm is refused with key-alg-mismatch. The binding resets when the set is refetched or the cache is cleared.",
+      "spec": [
+        {
+          "ref": "RFC 8725 §3.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.1"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "An alg-less key verifies every allowed alg its kty fits.",
+        "issues": [
+          1159
+        ]
+      },
+      "go": {
+        "status": "diverges",
+        "note": "An alg-less key verifies every allowed alg its kty fits.",
+        "issues": [
+          1159
+        ]
+      },
+      "rust": {
+        "status": "diverges",
+        "note": "An alg-less key verifies every allowed alg its kty fits.",
+        "issues": [
+          1159
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "key_not_found",
+      "python": "KeyNotFoundException",
+      "when": "No signing key matches.",
+      "go": {
+        "name": "*KeyNotFoundError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::KeyNotFound",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "ambiguous_key",
+      "python": "AmbiguousKeyException",
+      "when": "A kid-less token leaves several candidate keys.",
+      "go": {
+        "name": "*AmbiguousKeyError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::AmbiguousKey",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "key_alg_mismatch",
+      "python": "KeyAlgorithmMismatchException",
+      "when": "The selected key declares another alg.",
+      "go": {
+        "name": "*KeyAlgorithmMismatchError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::KeyAlgorithmMismatch",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "unexpected_status",
+      "python": "JwksErrorKind.UNEXPECTED_STATUS",
+      "when": "The endpoint returned a non-success status.",
+      "go": {
+        "name": "ErrHTTPStatus",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Http",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "invalid_json",
+      "python": "JwksErrorKind.INVALID_JSON",
+      "when": "The body is not JSON.",
+      "go": {
+        "name": "*ParseError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Deserialization",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "invalid_document",
+      "python": "JwksErrorKind.INVALID_DOCUMENT",
+      "when": "The set is too large, has the wrong content type, or has no usable key.",
+      "go": {
+        "name": "*EmptyKeySetError / *InvalidKeyError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::Validation",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,246 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "token-exchange",
+  "title": "Token exchange",
+  "spec": [
+    {
+      "ref": "RFC 8693 §2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.1"
+    },
+    {
+      "ref": "RFC 8693 §2.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1"
+    },
+    {
+      "ref": "RFC 8693 §2.2.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/token-exchange.json"
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.exchange_token",
+        "aio": "py_identity_model.aio.exchange_token",
+        "signature": "exchange_token(request: TokenExchangeRequest, http_client: HTTPClient | None = None) -> TokenExchangeResponse",
+        "returns": "TokenExchangeResponse",
+        "failure": "response"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/token",
+    "entry_points": [
+      {
+        "name": "token.TokenExchange(ctx, tokenEndpoint, clientID, clientSecret, subjectToken, subjectTokenType, ...Option)",
+        "status": "matches"
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/token",
+    "entry_points": [
+      {
+        "name": "TokenClient::token_exchange(&TokenExchangeRequest)",
+        "status": "matches"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "subject_token",
+      "python": "TokenExchangeRequest.subject_token",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "ValueError before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 8693 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.1"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "ValueError, not a typed configuration error.",
+        "issues": [
+          1123
+        ]
+      },
+      "go": {
+        "name": "subjectToken",
+        "status": "matches",
+        "note": "'' is ErrInvalidTokenExchange before any request."
+      },
+      "rust": {
+        "name": "subject_token",
+        "status": "diverges",
+        "note": "'' is IdentityError::Validation before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "name": "subject_token_type",
+      "python": "TokenExchangeRequest.subject_token_type",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "ValueError before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 8693 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.1"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "ValueError, not a typed configuration error.",
+        "issues": [
+          1123
+        ]
+      },
+      "go": {
+        "name": "subjectTokenType",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "subject_token_type",
+        "status": "diverges",
+        "note": "'' is IdentityError::Validation before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "name": "actor_token_type",
+      "python": "TokenExchangeRequest.actor_token_type",
+      "required": "conditional",
+      "condition": "actor_token is set (and only then).",
+      "missing": "ValueError before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 8693 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.1"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "ValueError, not a typed configuration error.",
+        "issues": [
+          1123
+        ]
+      },
+      "go": {
+        "name": "WithActorToken",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "TokenExchangeRequest actor token and type",
+        "status": "diverges",
+        "note": "'' is IdentityError::Validation before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "name": "resource / audience / scope / requested_token_type",
+      "python": "TokenExchangeRequest.resource, .audience, .scope, .requested_token_type",
+      "required": "optional",
+      "default": null,
+      "missing": "The parameter is not sent.",
+      "spec": [
+        {
+          "ref": "RFC 8693 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.1"
+        }
+      ],
+      "go": {
+        "name": "WithResource / WithAudience / WithScopes / WithRequestedTokenType",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "TokenExchangeRequest fields",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "client_id",
+      "python": "TokenExchangeRequest.client_id",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "ValueError before any request.",
+      "spec": [],
+      "python_status": {
+        "status": "diverges",
+        "note": "ValueError, not a typed configuration error.",
+        "issues": [
+          1123
+        ]
+      },
+      "go": {
+        "name": "clientID",
+        "status": "diverges",
+        "note": "'' is sent: Basic with an empty user name, or client_id= in the body.",
+        "issues": [
+          1229,
+          1164
+        ]
+      },
+      "rust": {
+        "name": "TokenClientBuilder::client_id",
+        "status": "matches"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "oauth_error",
+      "python": "error and error_description on the failed response",
+      "when": "The token endpoint returned an OAuth error.",
+      "python_status": {
+        "status": "diverges",
+        "note": "Not parsed into a typed error; error_uri is dropped.",
+        "issues": [
+          791,
+          777
+        ]
+      },
+      "go": {
+        "name": "*TokenError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::TokenEndpoint",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "invalid_token_response",
+      "python": "Failed response listing the missing members",
+      "when": "A success body without access_token, token_type or issued_token_type.",
+      "python_status": {
+        "status": "diverges",
+        "note": "A missing issued_token_type (REQUIRED, RFC 8693 §2.2.1) is tolerated."
+      },
+      "go": {
+        "status": "matches",
+        "note": "token_type and issued_token_type are required."
+      },
+      "rust": {
+        "name": "IdentityError::Http",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    }
+  ]
+}

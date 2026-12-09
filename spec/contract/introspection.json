@@ -1,0 +1,226 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "introspection",
+  "title": "Token introspection",
+  "spec": [
+    {
+      "ref": "RFC 7662 §2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.1"
+    },
+    {
+      "ref": "RFC 7662 §2.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.2"
+    },
+    {
+      "ref": "RFC 9701 §5",
+      "url": "https://www.rfc-editor.org/rfc/rfc9701#section-5"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/introspection.json"
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.introspect_token",
+        "aio": "py_identity_model.aio.introspect_token",
+        "signature": "introspect_token(request: TokenIntrospectionRequest, http_client: HTTPClient | None = None, *, cache: ValidationCache | None = None) -> TokenIntrospectionResponse",
+        "returns": "TokenIntrospectionResponse",
+        "failure": "response"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/introspection",
+    "entry_points": [
+      {
+        "name": "introspection.Introspect(ctx, introspectionEndpoint, clientID, clientSecret, token, ...Option)",
+        "status": "matches"
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/introspection",
+    "entry_points": [
+      {
+        "name": "IntrospectionClient::introspect(token, token_type_hint)",
+        "status": "matches"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "token",
+      "python": "TokenIntrospectionRequest.token",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "Contract: a typed configuration error before any request.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 7662 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.1"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "'' is sent as token=.",
+        "issues": [
+          1229
+        ]
+      },
+      "go": {
+        "name": "token",
+        "status": "diverges",
+        "note": "'' is sent as token=.",
+        "issues": [
+          1164
+        ]
+      },
+      "rust": {
+        "name": "token",
+        "status": "diverges",
+        "note": "'' is sent as token=.",
+        "issues": [
+          1229
+        ]
+      }
+    },
+    {
+      "name": "token_type_hint",
+      "python": "TokenIntrospectionRequest.token_type_hint",
+      "required": "optional",
+      "default": null,
+      "missing": "No hint is sent.",
+      "spec": [
+        {
+          "ref": "RFC 7662 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.1"
+        }
+      ],
+      "go": {
+        "name": "WithTokenTypeHint",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "token_type_hint: Option<&str>",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "client_secret",
+      "python": "TokenIntrospectionRequest.client_secret (or another method, see client-authentication.json)",
+      "required": "optional",
+      "default": null,
+      "missing": "A public request with client_id in the body.",
+      "spec": [
+        {
+          "ref": "RFC 7662 §2.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.1"
+        }
+      ],
+      "go": {
+        "name": "clientSecret",
+        "status": "diverges",
+        "note": "Required: '' is *RequestError before any request.",
+        "issues": [
+          1000
+        ]
+      },
+      "rust": {
+        "name": "IntrospectionClientBuilder::client_secret",
+        "status": "diverges",
+        "note": "Required: missing or '' is IdentityError::Configuration at build().",
+        "issues": [
+          1000
+        ]
+      }
+    },
+    {
+      "name": "signed_response",
+      "python": "TokenIntrospectionRequest.signed_response (SignedIntrospectionOptions)",
+      "required": "optional",
+      "default": null,
+      "missing": "A JSON response is requested.",
+      "spec": [
+        {
+          "ref": "RFC 9701 §5",
+          "url": "https://www.rfc-editor.org/rfc/rfc9701#section-5"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No signed responses.",
+        "issues": [
+          1030
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No signed responses.",
+        "issues": [
+          1030
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "oauth_error",
+      "python": "error and error_description on the failed response",
+      "when": "The endpoint returned an OAuth error.",
+      "python_status": {
+        "status": "diverges",
+        "note": "The OAuth error body is not parsed into a typed error.",
+        "issues": [
+          791
+        ]
+      },
+      "go": {
+        "name": "*IntrospectionError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "IdentityError::TokenEndpoint",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "invalid_response",
+      "python": "Failed response",
+      "when": "The response lacks a boolean active.",
+      "python_status": {
+        "status": "diverges",
+        "note": "A missing or non-boolean active is accepted.",
+        "issues": [
+          782
+        ]
+      },
+      "go": {
+        "status": "matches"
+      },
+      "rust": {
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "signed_response",
+      "python": "IntrospectionErrorKind (MALFORMED, INVALID_TYPE, UNSUPPORTED_ALGORITHM, SIGNATURE, CLAIM_VALIDATION)",
+      "when": "A signed introspection response fails verification.",
+      "go": {
+        "status": "missing",
+        "note": "No signed responses.",
+        "issues": [
+          1030
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No signed responses.",
+        "issues": [
+          1030
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,361 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "authorization-url",
+  "title": "Authorization request URL",
+  "spec": [
+    {
+      "ref": "RFC 6749 §4.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.1"
+    },
+    {
+      "ref": "OIDC Core 1.0 §3.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest"
+    },
+    {
+      "ref": "RFC 7636 §4.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"
+    }
+  ],
+  "notes": [
+    "Callback parsing, the state check and RFC 9207 iss validation are Python-only today and tracked with this capability (identity-model#1004)."
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.build_authorization_url",
+        "aio": "py_identity_model.aio.build_authorization_url",
+        "signature": "build_authorization_url(authorization_endpoint: str, client_id: str, redirect_uri: str, scope: str = 'openid', response_type: str = 'code', state: str | None = None, nonce: str | None = None, code_challenge: str | None = None, code_challenge_method: str | None = None, **extra_params: str) -> str",
+        "returns": "the URL",
+        "failure": "raises"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/token",
+    "entry_points": [
+      {
+        "status": "missing",
+        "note": "No authorization URL builder.",
+        "issues": [
+          1004
+        ]
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/token",
+    "entry_points": [
+      {
+        "name": "authorization_url(&ProviderMetadata, client_id, redirect_uri, scope, state, nonce, &PkceChallenge)",
+        "status": "diverges",
+        "note": "Fixed parameter set: no extras, response_type always code.",
+        "issues": [
+          1004
+        ]
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "authorization_endpoint",
+      "python": "authorization_endpoint",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "ValueError.",
+      "spec": [
+        {
+          "ref": "RFC 6749 §4.1.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.1"
+        }
+      ],
+      "python_status": {
+        "status": "diverges",
+        "note": "ValueError, not a typed configuration error.",
+        "issues": [
+          1123
+        ]
+      },
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "name": "&ProviderMetadata",
+        "status": "diverges",
+        "note": "Read from discovery metadata; empty is IdentityError::Configuration.",
+        "issues": [
+          1004
+        ]
+      }
+    },
+    {
+      "name": "client_id",
+      "python": "client_id",
+      "required": "always",
+      "missing": "TypeError.",
+      "spec": [
+        {
+          "ref": "RFC 6749 §4.1.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "name": "client_id",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "redirect_uri",
+      "python": "redirect_uri",
+      "required": "always",
+      "missing": "TypeError.",
+      "empty": "ProtocolParameterError (NOT_ABSOLUTE_URI); a fragment is URI_HAS_FRAGMENT.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "RFC 6749 §3.1.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "name": "redirect_uri",
+        "status": "diverges",
+        "note": "Not checked: a relative URI or a fragment is sent.",
+        "issues": [
+          1004
+        ]
+      }
+    },
+    {
+      "name": "scope",
+      "python": "scope",
+      "required": "optional",
+      "default": "openid",
+      "missing": "'openid'.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.2.1",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "name": "scope",
+        "status": "diverges",
+        "note": "Required argument; no default.",
+        "issues": [
+          1004
+        ]
+      }
+    },
+    {
+      "name": "response_type",
+      "python": "response_type",
+      "required": "optional",
+      "default": "code",
+      "missing": "'code'.",
+      "spec": [
+        {
+          "ref": "RFC 6749 §4.1.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "status": "diverges",
+        "note": "Always code.",
+        "issues": [
+          1004
+        ]
+      }
+    },
+    {
+      "name": "state",
+      "python": "state",
+      "required": "optional",
+      "default": null,
+      "missing": "No state parameter.",
+      "spec": [
+        {
+          "ref": "RFC 6749 §4.1.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "name": "state",
+        "status": "diverges",
+        "note": "Required; '' is sent as state=.",
+        "issues": [
+          1004
+        ]
+      }
+    },
+    {
+      "name": "nonce",
+      "python": "nonce",
+      "required": "optional",
+      "default": null,
+      "missing": "No nonce parameter.",
+      "spec": [
+        {
+          "ref": "OIDC Core 1.0 §3.1.2.1",
+          "url": "https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "name": "nonce: Option<&str>",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "code_challenge / code_challenge_method",
+      "python": "code_challenge, code_challenge_method",
+      "required": "optional",
+      "default": null,
+      "missing": "No PKCE parameters. One without the other is ValueError; method must be S256 or plain.",
+      "spec": [
+        {
+          "ref": "RFC 7636 §4.3",
+          "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "name": "&PkceChallenge",
+        "status": "diverges",
+        "note": "Required: PKCE is always sent.",
+        "issues": [
+          1004
+        ]
+      }
+    },
+    {
+      "name": "extra_params",
+      "python": "**extra_params",
+      "required": "optional",
+      "default": {},
+      "missing": "None. A reserved name is ValueError; a resource value must be an absolute URI without a fragment.",
+      "spec": [
+        {
+          "ref": "RFC 6749 §3.1.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+        },
+        {
+          "ref": "RFC 8707 §2",
+          "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No extra parameters.",
+        "issues": [
+          1004
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "invalid_argument",
+      "python": "ValueError",
+      "when": "Empty endpoint, a reserved extra parameter, unpaired or unknown PKCE method.",
+      "python_status": {
+        "status": "diverges",
+        "note": "ValueError, not a typed error.",
+        "issues": [
+          1123
+        ]
+      },
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "name": "IdentityError::Configuration",
+        "status": "diverges",
+        "note": "Only an empty or unparseable endpoint is checked.",
+        "issues": [
+          1004
+        ]
+      }
+    },
+    {
+      "kind": "protocol_parameter",
+      "python": "ProtocolParameterError (NOT_ABSOLUTE_URI, URI_HAS_FRAGMENT)",
+      "when": "redirect_uri or resource is not an absolute URI without a fragment.",
+      "go": {
+        "status": "missing",
+        "note": "No builder.",
+        "issues": [
+          1004
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No URI checks.",
+        "issues": [
+          1004
+        ]
+      }
+    }
+  ]
+}
