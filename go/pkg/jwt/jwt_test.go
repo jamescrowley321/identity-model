@@ -177,21 +177,20 @@ func TestValidate_AlgNone_Rejected(t *testing.T) {
 	}
 }
 
-// JWT-004: nonce is validated when WithExpectedNonce is supplied.
-func TestValidate_Nonce(t *testing.T) {
+// A nonce is an ID Token rule (package idtoken), not a base-validation option:
+// Validate exposes the claim and never checks it.
+func TestValidate_NonceIsNotChecked(t *testing.T) {
 	set := fixtureKeySet(t)
 	claims := validClaims()
 	claims["nonce"] = "n-abc"
 	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
 
-	if _, err := Validate(context.Background(), token, set, WithExpectedNonce("n-abc"), withFixedNow()); err != nil {
-		t.Fatalf("matching nonce: %v", err)
+	got, err := Validate(context.Background(), token, set, withFixedNow())
+	if err != nil {
+		t.Fatalf("a token carrying a nonce: %v", err)
 	}
-
-	_, err := Validate(context.Background(), token, set, WithExpectedNonce("n-wrong"), withFixedNow())
-	var cve *ClaimValidationError
-	if !errors.As(err, &cve) || cve.Claim != "nonce" {
-		t.Fatalf("err = %v, want ClaimValidationError on nonce", err)
+	if got.Nonce != "n-abc" {
+		t.Fatalf("Nonce = %q, want %q", got.Nonce, "n-abc")
 	}
 }
 
