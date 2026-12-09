@@ -28,6 +28,9 @@ type config struct {
 	now              func() time.Time
 	claimsValidator  ClaimsValidator
 	logger           *slog.Logger
+	// notAccessToken skips the access-token typ rule (RFC 9701 §8.1). Only the
+	// module-internal jwtprofile.NotAccessToken option sets it.
+	notAccessToken bool
 }
 
 // Option customises [Validate] via the functional-options pattern. The option

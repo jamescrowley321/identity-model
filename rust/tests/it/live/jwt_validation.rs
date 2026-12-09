@@ -36,9 +36,16 @@
 //!   key resolution must force one JWKS refresh and ultimately surface
 //!   [`IdentityError::KeyNotFound`], mirroring the Go reference
 //!   (`go/pkg/jwt/jwt_integration_test.go`).
+//! * `access_token_typ_against_live_provider` (JWT-016, RFC 9701 §8.1): the
+//!   provider's real client-credentials access token carries `typ` `at+jwt`
+//!   and validates, while a token whose `typ` names a Logout Token is refused
+//!   with [`IdentityError::AccessTokenType`] before its unpublished `kid`
+//!   drives a live JWKS refresh (it would otherwise surface `KeyNotFound`).
+//!   The provider cannot mint a token with a foreign `typ`, so that one is
+//!   signed with the fixture key.
 
 use jsonwebtoken::{Algorithm, Header};
-use rs_identity_model::{IdentityError, JwksClient, ValidationOptions};
+use rs_identity_model::{AccessTokenTypeKind, IdentityError, JwksClient, ValidationOptions};
 use serde_json::json;
 use std::time::Duration;
 
@@ -190,4 +197,67 @@ async fn validate_expecting_err(
     rs_identity_model::validate_token_with_jwks(token, jwks, jwks_uri, options)
         .await
         .expect_err("validation must fail for an unpublished kid")
+}
+
+// JWT-016 (RFC 9701 §8.1): the live at+jwt access token validates; a token
+// whose typ names a Logout Token is refused before any live JWKS refresh.
+#[tokio::test]
+#[ignore = "requires a running OIDC provider (make infra-up); run via cargo test -- --ignored"]
+async fn access_token_typ_against_live_provider() {
+    let Some(issuer) = issuer_from_env() else {
+        fail_live_prerequisite(
+            "TEST_DISCO_ADDRESS unset; run `make infra-up` and source .env.node-oidc",
+        );
+        return;
+    };
+    let (Some(client_id), Some(client_secret)) = (
+        env_nonempty("TEST_CLIENT_ID"),
+        env_nonempty("TEST_CLIENT_SECRET"),
+    ) else {
+        fail_live_prerequisite("TEST_CLIENT_ID/TEST_CLIENT_SECRET unset for this provider profile");
+        return;
+    };
+    let allow_http = issuer.starts_with("http://");
+    let Some(meta) = discover_or_fail(&issuer, allow_http).await else {
+        return;
+    };
+    let jwks = JwksClient::builder()
+        .allow_http(allow_http)
+        .timeout(Duration::from_secs(5))
+        .build();
+    let options = ValidationOptions::builder()
+        .issuer(meta.issuer.as_str())
+        .audience(access_token_audience())
+        .build();
+
+    let token = client_credentials_token(&meta.token_endpoint, &client_id, &client_secret).await;
+    let header = jsonwebtoken::decode_header(&token).expect("live access token header");
+    assert_eq!(header.typ.as_deref(), Some("at+jwt"));
+    rs_identity_model::validate_token_with_jwks(&token, &jwks, &meta.jwks_uri, &options)
+        .await
+        .unwrap_or_else(|e| panic!("validate live at+jwt access token: {e}"));
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock before epoch")
+        .as_secs() as i64;
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some(FIXTURE_KID.to_string());
+    header.typ = Some("logout+jwt".to_string());
+    let claims = json!({
+        "iss": meta.issuer.clone(),
+        "sub": "integration-subject",
+        "aud": access_token_audience(),
+        "exp": now + 3600,
+        "iat": now,
+    });
+    let logout_typed = jsonwebtoken::encode(&header, &claims, &signing_key()).expect("sign token");
+    let err =
+        rs_identity_model::validate_token_with_jwks(&logout_typed, &jwks, &meta.jwks_uri, &options)
+            .await
+            .expect_err("logout+jwt is not an access token");
+    assert_eq!(
+        err,
+        IdentityError::AccessTokenType(AccessTokenTypeKind::Logout)
+    );
 }

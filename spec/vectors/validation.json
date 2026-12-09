@@ -294,6 +294,72 @@
           "expect": {"outcome": "reject", "error": "token_type"}
         },
         {
+          "name": "security-event-token-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "secevent+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "dpop-proof-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "dpop+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "request-object-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "oauth-authz-req+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "client-assertion-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "client-authentication+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "media-type-lowercase-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "application/token-introspection+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "media-type-at-jwt-accepted",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "application/at+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client"}}
+        },
+        {
           "name": "at-jwt-accepted",
           "token": {
             "signing_key": "fixture",

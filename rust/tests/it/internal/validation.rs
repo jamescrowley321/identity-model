@@ -286,10 +286,7 @@ fn resolve_verification_key(token: &str, jwks: &JsonWebKeySet) -> JsonWebKey {
 /// Validation case ids Rust does not implement yet, each with the issue that
 /// tracks it. They are skipped by name, never silently, and left out of the
 /// coverage check.
-const UNIMPLEMENTED_CASES: &[(&str, &str)] = &[(
-    "JWT-016",
-    "access-token typ check (RFC 9701 §8.1) is not implemented in Rust (#1193)",
-)];
+const UNIMPLEMENTED_CASES: &[(&str, &str)] = &[];
 
 fn unimplemented_reason(case_id: &str) -> Option<&'static str> {
     UNIMPLEMENTED_CASES
@@ -329,6 +326,7 @@ fn assert_reject(label: &str, err: &IdentityError, expect: &Expect) {
         "unsupported_alg" => matches!(err, IdentityError::AlgorithmNotAllowed { .. }),
         "signature" => matches!(err, IdentityError::SignatureInvalid),
         "key_conversion" => matches!(err, IdentityError::KeyConversion { .. }),
+        "token_type" => matches!(err, IdentityError::AccessTokenType(_)),
         "claim_validation" => {
             assert!(
                 !expect.claim.is_empty(),

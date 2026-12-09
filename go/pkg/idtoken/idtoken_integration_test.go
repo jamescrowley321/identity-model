@@ -4,14 +4,19 @@ package idtoken_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/jamescrowley321/identity-model/go/internal/integrationtest"
 	"github.com/jamescrowley321/identity-model/go/pkg/discovery"
@@ -406,4 +411,101 @@ func TestIntegration_ValidateIDToken_AtHashTokenEndpoint(t *testing.T) {
 	if !errors.As(err, &pe) || pe.Reason != idtoken.ReasonAtHashMissing {
 		t.Fatalf("err = %v, want *ProfileError{at_hash_missing}", err)
 	}
+}
+
+// liveAccessTokenAudience is the audience the provider's JWT access tokens
+// carry: TEST_AUDIENCE when the profile sets one, else urn:test:api, the
+// resource the infra/ node-oidc-provider mints JWT access tokens for.
+func liveAccessTokenAudience() string {
+	if aud := strings.TrimSpace(os.Getenv("TEST_AUDIENCE")); aud != "" {
+		return aud
+	}
+	return "urn:test:api"
+}
+
+// TestIntegration_Validate_AccessTokenTyp exercises the access-token typ rule
+// (JWT-016, RFC 9701 §8.1) against the live OP. The OP's real at+jwt access
+// token passes jwt.Validate; a token whose typ names a Logout Token is refused
+// with *jwt.AccessTokenTypeError before its unknown kid drives a JWKS refresh
+// against the live endpoint (otherwise it would surface jwks.ErrKeyNotFound);
+// and the live ID Token still passes ValidateIDToken, which does not apply the
+// access-token rule. node-oidc cannot mint a token with a foreign typ, so the
+// refused token is signed locally.
+func TestIntegration_Validate_AccessTokenTyp(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+	if live.accessToken == "" {
+		t.Fatal("auth-code token response carried no access_token")
+	}
+
+	header := decodeUnverifiedHeader(t, live.accessToken)
+	if header["typ"] != "at+jwt" {
+		t.Fatalf("live access token typ = %#v, want at+jwt", header["typ"])
+	}
+	if _, err := jwt.Validate(ctx, live.accessToken, live.keySet,
+		jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience(liveAccessTokenAudience())); err != nil {
+		t.Fatalf("jwt.Validate live at+jwt access token: %v", err)
+	}
+
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := &jose.JSONWebKey{Key: priv, KeyID: "local-logout-key", Algorithm: "RS256"}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
+		(&jose.SignerOptions{}).WithType("logout+jwt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	payload, err := json.Marshal(map[string]any{
+		"iss": live.issuer,
+		"sub": "integration-subject",
+		"aud": liveAccessTokenAudience(),
+		"exp": now.Add(time.Hour).Unix(),
+		"iat": now.Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := signer.Sign(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logoutTyped, err := obj.CompactSerialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = jwt.Validate(ctx, logoutTyped, live.keySet,
+		jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience(liveAccessTokenAudience()))
+	var ate *jwt.AccessTokenTypeError
+	if !errors.As(err, &ate) || *ate != (jwt.AccessTokenTypeError{Kind: jwt.AccessTokenTypeLogout}) {
+		t.Fatalf("jwt.Validate logout+jwt: err = %v, want *jwt.AccessTokenTypeError{Kind: logout+jwt}", err)
+	}
+
+	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
+		idtoken.WithIssuer(live.issuer), idtoken.WithClientID(live.clientID)); err != nil {
+		t.Fatalf("ValidateIDToken live ID Token: %v", err)
+	}
+}
+
+// decodeUnverifiedHeader reads a compact JWS's protected header WITHOUT
+// verifying it, only to assert what the live OP minted.
+func decodeUnverifiedHeader(t *testing.T, token string) map[string]any {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		t.Fatalf("token is not a 3-part JWS")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatalf("decode header: %v", err)
+	}
+	var header map[string]any
+	if err := json.Unmarshal(raw, &header); err != nil {
+		t.Fatalf("parse header: %v", err)
+	}
+	return header
 }

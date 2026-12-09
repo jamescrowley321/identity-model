@@ -59,12 +59,12 @@ pub use introspection::{
 };
 pub use jwks::{JsonWebKey, JsonWebKeySet, JwksClient, JwksClientBuilder};
 pub use jwt::{
-    Audience, BoxedClaimsValidator, Claims, ClaimsValidationError, ClaimsValidator, CombineMode,
-    CombinedValidator, DEFAULT_ALLOWED_ALGORITHMS, IdTokenNonce, IdTokenValidationOptions,
-    IdTokenValidationOptionsBuilder, MIN_EC_KEY_BITS, MIN_RSA_KEY_BITS, ValidationOptions,
-    ValidationOptionsBuilder, boxed, combine_claims_validators, from_fn, require_claim_value,
-    require_claims, require_scopes, validate_id_token, validate_id_token_claims, validate_token,
-    validate_token_with_jwks,
+    AccessTokenTypeKind, Audience, BoxedClaimsValidator, Claims, ClaimsValidationError,
+    ClaimsValidator, CombineMode, CombinedValidator, DEFAULT_ALLOWED_ALGORITHMS, IdTokenNonce,
+    IdTokenValidationOptions, IdTokenValidationOptionsBuilder, MIN_EC_KEY_BITS, MIN_RSA_KEY_BITS,
+    ValidationOptions, ValidationOptionsBuilder, boxed, combine_claims_validators, from_fn,
+    require_claim_value, require_claims, require_scopes, validate_id_token,
+    validate_id_token_claims, validate_token, validate_token_with_jwks,
 };
 pub use revocation::{RevocationClient, RevocationClientBuilder};
 pub use token::{

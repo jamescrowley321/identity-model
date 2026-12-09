@@ -1,5 +1,6 @@
 //! Crate-wide error type for identity-model.
 
+use crate::jwt::AccessTokenTypeKind;
 use crate::token::{ProtocolParameterReason, StateError};
 use crate::userinfo::UserInfoSubjectError;
 use thiserror::Error;
@@ -380,6 +381,15 @@ pub enum IdentityError {
     /// [`crate::validate_state`] (RFC 6749 §10.12).
     #[error("state error: {0}")]
     State(StateError),
+
+    /// The token's `typ` header names another JWT kind, so it is not accepted
+    /// as an access token (RFC 9701 §8.1): a signed introspection response, a
+    /// Logout Token or another JWT the same issuer signed for the same
+    /// audience. Raised by [`crate::validate_token`] and
+    /// [`crate::validate_token_with_jwks`] before any key is resolved; ID Token
+    /// validation does not apply the rule.
+    #[error("typ {:?} is not an access token (RFC 9701 §8.1)", .0.as_str())]
+    AccessTokenType(AccessTokenTypeKind),
 }
 
 /// The reason text of [`IdentityError::AudienceMismatch`].
@@ -505,6 +515,30 @@ mod tests {
             (
                 IdentityError::NonceMismatch,
                 r#"claim "nonce" invalid: does not match the expected value"#,
+            ),
+            (
+                IdentityError::AccessTokenType(AccessTokenTypeKind::TokenIntrospection),
+                r#"typ "token-introspection+jwt" is not an access token (RFC 9701 §8.1)"#,
+            ),
+            (
+                IdentityError::AccessTokenType(AccessTokenTypeKind::Logout),
+                r#"typ "logout+jwt" is not an access token (RFC 9701 §8.1)"#,
+            ),
+            (
+                IdentityError::AccessTokenType(AccessTokenTypeKind::SecurityEvent),
+                r#"typ "secevent+jwt" is not an access token (RFC 9701 §8.1)"#,
+            ),
+            (
+                IdentityError::AccessTokenType(AccessTokenTypeKind::DpopProof),
+                r#"typ "dpop+jwt" is not an access token (RFC 9701 §8.1)"#,
+            ),
+            (
+                IdentityError::AccessTokenType(AccessTokenTypeKind::AuthorizationRequest),
+                r#"typ "oauth-authz-req+jwt" is not an access token (RFC 9701 §8.1)"#,
+            ),
+            (
+                IdentityError::AccessTokenType(AccessTokenTypeKind::ClientAuthentication),
+                r#"typ "client-authentication+jwt" is not an access token (RFC 9701 §8.1)"#,
             ),
             (
                 IdentityError::IdTokenNonceRequired,
