@@ -45,7 +45,7 @@ func TestValidate_EdDSA_DefaultAllowlist(t *testing.T) {
 	set := keySetFromJSON(t, jwksJSON(t, jose.JSONWebKey{Key: pub, KeyID: "ed-key-1", Use: "sig"}))
 
 	token := signWith(t, signer, jose.EdDSA, validClaims())
-	claims, err := Validate(context.Background(), token, set, withFixedNow())
+	claims, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	if err != nil {
 		t.Fatalf("Validate EdDSA: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestValidate_EdDSA_BadSignature(t *testing.T) {
 	signer := &jose.JSONWebKey{Key: other, KeyID: "ed-key-1", Algorithm: "EdDSA"}
 	set := keySetFromJSON(t, jwksJSON(t, jose.JSONWebKey{Key: pub, KeyID: "ed-key-1", Use: "sig"}))
 
-	_, err = Validate(context.Background(), signWith(t, signer, jose.EdDSA, validClaims()), set, withFixedNow())
+	_, err = Validate(context.Background(), signWith(t, signer, jose.EdDSA, validClaims()), set, WithExpectedAudience(testAudience), withFixedNow())
 	if !errors.Is(err, ErrSignature) {
 		t.Fatalf("err = %v, want ErrSignature", err)
 	}
@@ -90,7 +90,7 @@ func TestValidate_WeakKey_Rejected(t *testing.T) {
 			set, fetches := countingKeySet(t, readFixture(t, "jwks.json"))
 			token := strings.TrimSpace(string(readFixture(t, tc.token)))
 
-			_, err := Validate(context.Background(), token, set, withFixedNow())
+			_, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 			if !errors.Is(err, ErrWeakKey) {
 				t.Fatalf("err = %v, want ErrWeakKey", err)
 			}
@@ -139,7 +139,7 @@ func TestValidate_WeakKey_PaddedModulusNeverVerifies(t *testing.T) {
 	set, fetches := weakRSAKeySet(t, func(n string) string { return n + "=" })
 	token := strings.TrimSpace(string(readFixture(t, "weak-rsa-1024-token.txt")))
 
-	_, err := Validate(context.Background(), token, set, withFixedNow())
+	_, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	if !errors.Is(err, ErrWeakKey) && !errors.Is(err, ErrKeyConversion) {
 		t.Fatalf("err = %v, want ErrWeakKey or ErrKeyConversion", err)
 	}

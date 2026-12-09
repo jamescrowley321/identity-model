@@ -230,6 +230,45 @@ func TestIntegration_ValidateIDToken_WrongAudience(t *testing.T) {
 	}
 }
 
+// TestIntegration_Validate_AudienceRequired confirms RFC 7519 §4.1.3 (JWT-019)
+// on a real provider-signed token, whose aud names the RP: base validation with
+// no expected audience rejects it on aud instead of skipping the check, and the
+// same token passes once the audience is named. ID Token validation with no
+// client_id, trusting the RP only through WithTrustedAudiences, now fails the
+// same base aud check.
+func TestIntegration_Validate_AudienceRequired(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+	want := jwt.ClaimValidationError{Claim: "aud", Reason: "token names an audience but no expected audience is configured"}
+
+	for name, opts := range map[string][]jwt.Option{
+		"omitted": {jwt.WithExpectedIssuer(live.issuer)},
+		"empty":   {jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience("")},
+	} {
+		_, err := jwt.Validate(ctx, live.idToken, live.keySet, opts...)
+		var cve *jwt.ClaimValidationError
+		if !errors.As(err, &cve) || *cve != want {
+			t.Errorf("jwt.Validate, audience %s: err = %v, want %#v", name, err, want)
+		}
+	}
+
+	if _, err := jwt.Validate(ctx, live.idToken, live.keySet,
+		jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience(live.clientID)); err != nil {
+		t.Fatalf("jwt.Validate with the RP as audience: %v", err)
+	}
+
+	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
+		idtoken.WithIssuer(live.issuer),
+		idtoken.WithTrustedAudiences(live.clientID),
+	)
+	var cve *jwt.ClaimValidationError
+	if !errors.As(err, &cve) || *cve != want {
+		t.Fatalf("ValidateIDToken without a client_id: err = %v, want %#v", err, want)
+	}
+}
+
 // TestIntegration_ValidateIDToken_NonceBinding exercises the §3.1.3.7 step 11
 // nonce binding on the real token, when the OP echoed the requested nonce.
 func TestIntegration_ValidateIDToken_NonceBinding(t *testing.T) {

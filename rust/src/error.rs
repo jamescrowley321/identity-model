@@ -124,14 +124,13 @@ pub enum IdentityError {
         actual: Option<String>,
     },
 
-    /// The token's `aud` does not contain the expected audience (RFC 7519
-    /// §4.1.3, OIDC Core 1.0 §3.1.3.7 step 3).
-    #[error(
-        "claim \"aud\" invalid: does not contain expected audience {expected:?} (token audiences: {actual:?})"
-    )]
+    /// The token's `aud` does not identify this recipient (RFC 7519 §4.1.3,
+    /// OIDC Core 1.0 §3.1.3.7 step 3): it lacks the expected audience, or no
+    /// audience is expected (`expected` is `None`) and the token names one.
+    #[error("claim \"aud\" invalid: {}", audience_mismatch_reason(expected.as_deref(), actual))]
     AudienceMismatch {
-        /// The configured audience.
-        expected: String,
+        /// The configured audience; `None` when none is configured.
+        expected: Option<String>,
         /// The token's audiences, in token order.
         actual: Vec<String>,
     },
@@ -383,6 +382,18 @@ pub enum IdentityError {
     State(StateError),
 }
 
+/// The reason text of [`IdentityError::AudienceMismatch`].
+fn audience_mismatch_reason(expected: Option<&str>, actual: &[String]) -> String {
+    match expected {
+        Some(expected) => {
+            format!("does not contain expected audience {expected:?} (token audiences: {actual:?})")
+        }
+        None => format!(
+            "token names an audience but no expected audience is configured (token audiences: {actual:?})"
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -479,10 +490,17 @@ mod tests {
             ),
             (
                 IdentityError::AudienceMismatch {
-                    expected: "rp".into(),
+                    expected: Some("rp".into()),
                     actual: vec!["other".into()],
                 },
                 r#"claim "aud" invalid: does not contain expected audience "rp" (token audiences: ["other"])"#,
+            ),
+            (
+                IdentityError::AudienceMismatch {
+                    expected: None,
+                    actual: vec!["other".into()],
+                },
+                r#"claim "aud" invalid: token names an audience but no expected audience is configured (token audiences: ["other"])"#,
             ),
             (
                 IdentityError::NonceMismatch,
