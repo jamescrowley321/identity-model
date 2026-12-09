@@ -214,9 +214,6 @@ _INPUT_PROBES: dict[str, Callable[[], bool]] = {
     "userinfo/inputs/address": lambda: _omitted(
         pim.UserInfoRequest, _USERINFO, "address"
     ),
-    "userinfo/inputs/token": lambda: _omitted_and_empty(
-        pim.UserInfoRequest, pim.get_userinfo, _USERINFO, "token"
-    ),
 }
 
 

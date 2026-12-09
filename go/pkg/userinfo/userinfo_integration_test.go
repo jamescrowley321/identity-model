@@ -157,6 +157,38 @@ func TestIntegration_UserInfo_RequiresExpectedSub(t *testing.T) {
 	}
 }
 
+// CFG-017 (live): an empty access token is refused with
+// ErrAccessTokenRequired before any request to the provider's discovered
+// UserInfo endpoint (RFC 6750 §2.1).
+func TestIntegration_UserInfo_RequiresAccessToken(t *testing.T) {
+	tc := integrationtest.Load()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	dcfg := discover(t, ctx, tc)
+	if dcfg.UserInfoEndpoint == "" {
+		t.Skip("provider has no userinfo_endpoint")
+	}
+
+	sent := false
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		sent = true
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	uopts := []userinfo.Option{userinfo.WithHTTPClient(client)}
+	if tc.AllowHTTP {
+		uopts = append(uopts, userinfo.WithInsecureAllowHTTP())
+	}
+	_, err := userinfo.Fetch(ctx, dcfg.UserInfoEndpoint, "", "user-1", uopts...)
+	if !errors.Is(err, userinfo.ErrAccessTokenRequired) {
+		t.Fatalf("error = %T (%v), want ErrAccessTokenRequired", err, err)
+	}
+	if sent {
+		t.Error("a request was sent before the empty access token was refused")
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

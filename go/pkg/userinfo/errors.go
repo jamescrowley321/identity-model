@@ -170,7 +170,11 @@ var (
 	// called with an empty expected subject: OIDC Core 1.0 §5.3.2 requires the
 	// UserInfo "sub" to be compared with the ID token's "sub".
 	ErrExpectedSubRequired = errors.New("userinfo: configuration error: the expected sub (the ID token sub) is required")
-	// ErrRequest matches any [RequestError] (transport, decode, or config failure).
+	// ErrAccessTokenRequired is returned, before any request, when [Fetch] is
+	// called with an empty access token: a Bearer token has at least one
+	// character (RFC 6750 §2.1).
+	ErrAccessTokenRequired = errors.New("userinfo: configuration error: the access token is required")
+	// ErrRequest matches any [RequestError] (transport, decode, or endpoint failure).
 	ErrRequest = errors.New("userinfo: request failed")
 )
 
