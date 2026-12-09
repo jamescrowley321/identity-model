@@ -5,6 +5,7 @@ package userinfo_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func TestIntegration_UserInfo_BogusToken(t *testing.T) {
 	if tc.AllowHTTP {
 		opts = append(opts, userinfo.WithInsecureAllowHTTP())
 	}
-	_, err := userinfo.Fetch(ctx, dcfg.UserInfoEndpoint, "this-is-not-a-valid-token", opts...)
+	_, err := userinfo.Fetch(ctx, dcfg.UserInfoEndpoint, "this-is-not-a-valid-token", "expected-sub", opts...)
 	var ue *userinfo.UserInfoError
 	if !errors.As(err, &ue) {
 		t.Fatalf("error = %T (%v), want *userinfo.UserInfoError", err, err)
@@ -100,13 +101,62 @@ func TestIntegration_UserInfo_ClientCredentialsToken(t *testing.T) {
 	if tc.AllowHTTP {
 		uopts = append(uopts, userinfo.WithInsecureAllowHTTP())
 	}
-	_, err = userinfo.Fetch(ctx, dcfg.UserInfoEndpoint, tok.AccessToken, uopts...)
+	_, err = userinfo.Fetch(ctx, dcfg.UserInfoEndpoint, tok.AccessToken, "expected-sub", uopts...)
 	if err == nil {
-		t.Skip("provider returned claims for a client_credentials token; no assertion to make")
+		t.Fatal("claims for a client_credentials token passed the sub check against an unrelated expected sub")
 	}
-	// Any typed error (UserInfoError for a rejected token, RequestError for a
-	// missing sub) is a valid outcome — a CC token is not an end-user token.
-	if !errors.Is(err, userinfo.ErrUserInfoResponse) && !errors.Is(err, userinfo.ErrRequest) {
+	// Any typed error (UserInfoError for a rejected token, SubjectError for a
+	// missing or different sub) is a valid outcome — a CC token is not an
+	// end-user token.
+	if !errors.Is(err, userinfo.ErrUserInfoResponse) && !errors.Is(err, userinfo.ErrSubject) {
 		t.Errorf("unexpected error type: %T (%v)", err, err)
 	}
 }
+
+// CFG-016 (live): an empty expected sub is refused with
+// ErrExpectedSubRequired before any request, even with a real access token
+// and the provider's discovered UserInfo endpoint (OIDC Core 1.0 §5.3.2).
+func TestIntegration_UserInfo_RequiresExpectedSub(t *testing.T) {
+	tc := integrationtest.Load()
+	if tc.ClientID == "" {
+		t.Skip("TEST_CLIENT_ID not set for this provider profile")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	dcfg := discover(t, ctx, tc)
+	if dcfg.UserInfoEndpoint == "" || dcfg.TokenEndpoint == "" {
+		t.Skipf("provider missing endpoints: userinfo=%q token=%q", dcfg.UserInfoEndpoint, dcfg.TokenEndpoint)
+	}
+
+	topts := []token.Option{}
+	if tc.AllowHTTP {
+		topts = append(topts, token.WithInsecureAllowHTTP())
+	}
+	tok, err := token.ClientCredentials(ctx, dcfg.TokenEndpoint, tc.ClientID, tc.ClientSecret, topts...)
+	if err != nil {
+		t.Fatalf("client_credentials: %v", err)
+	}
+
+	sent := false
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		sent = true
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	uopts := []userinfo.Option{userinfo.WithHTTPClient(client)}
+	if tc.AllowHTTP {
+		uopts = append(uopts, userinfo.WithInsecureAllowHTTP())
+	}
+	_, err = userinfo.Fetch(ctx, dcfg.UserInfoEndpoint, tok.AccessToken, "", uopts...)
+	if !errors.Is(err, userinfo.ErrExpectedSubRequired) {
+		t.Fatalf("error = %T (%v), want ErrExpectedSubRequired", err, err)
+	}
+	if sent {
+		t.Error("a request was sent before the empty expected sub was refused")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

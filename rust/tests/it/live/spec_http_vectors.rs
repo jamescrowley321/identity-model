@@ -17,7 +17,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use rs_identity_model::{
     ClientAuthMethod, DiscoveryClient, DiscoveryError, IdentityError, Introspection,
     IntrospectionClient, JsonWebKey, JwksClient, ProviderMetadata, RevocationClient, TokenClient,
-    TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse,
+    TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse, UserInfoSubjectError,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -110,6 +110,10 @@ struct Expect {
     error_description: Option<String>,
     #[serde(default)]
     error_uri: Option<String>,
+    /// The spec/test-fixtures file the JWT exposed on an `unverifiable_sub`
+    /// error must equal.
+    #[serde(default)]
+    unverified_jwt_fixture: Option<String>,
 }
 
 impl HttpVector {
@@ -284,10 +288,10 @@ async fn userinfo_call(base: &str, v: &HttpVector) -> Result<UserInfoResponse, I
         .build()
         .expect("build userinfo client");
     let token = v.input_str("token").unwrap_or_default();
-    match v.input_str("expected_sub") {
-        Some(sub) => client.fetch_with_subject(token, sub).await,
-        None => client.fetch(token).await,
-    }
+    let expected_sub = v
+        .input_str("expected_sub")
+        .expect("every userinfo vector carries input.expected_sub");
+    client.fetch(token, expected_sub).await
 }
 
 fn userinfo_expect(label: &str, expect: &Expect, result: Result<UserInfoResponse, IdentityError>) {
@@ -308,23 +312,35 @@ fn userinfo_expect(label: &str, expect: &Expect, result: Result<UserInfoResponse
                 );
             }
         }
-        "reject" if expect.error == "subject_mismatch" => match result {
-            Err(IdentityError::Validation(msg)) => {
-                assert!(msg.contains("sub mismatch"), "{label}: {msg}");
-            }
-            other => panic!("{label}: expected sub mismatch, got {other:?}"),
-        },
-        "reject" if expect.error == "missing_sub" => match result {
-            Err(IdentityError::Validation(msg)) => {
-                assert!(msg.contains("missing the sub claim"), "{label}: {msg}");
-            }
-            other => panic!("{label}: expected missing sub, got {other:?}"),
-        },
+        "reject" if expect.error == "subject_mismatch" => assert!(
+            matches!(
+                result,
+                Err(IdentityError::UserInfoSubject(
+                    UserInfoSubjectError::Mismatch { .. }
+                ))
+            ),
+            "{label}: expected UserInfoSubject(Mismatch), got {result:?}"
+        ),
+        "reject" if expect.error == "missing_sub" => assert!(
+            matches!(
+                result,
+                Err(IdentityError::UserInfoSubject(
+                    UserInfoSubjectError::Missing
+                ))
+            ),
+            "{label}: expected UserInfoSubject(Missing), got {result:?}"
+        ),
         "reject" if expect.error == "unverifiable_sub" => match result {
-            Err(IdentityError::Validation(msg)) => {
-                assert!(msg.contains("application/jwt"), "{label}: {msg}");
+            Err(IdentityError::UserInfoSubject(UserInfoSubjectError::Unverifiable {
+                unverified_jwt,
+            })) => {
+                if let Some(fixture) = &expect.unverified_jwt_fixture {
+                    let want = std::fs::read_to_string(format!("../spec/test-fixtures/{fixture}"))
+                        .unwrap_or_else(|e| panic!("{label}: read {fixture}: {e}"));
+                    assert_eq!(unverified_jwt, want, "{label}: unverified_jwt");
+                }
             }
-            other => panic!("{label}: expected application/jwt rejection, got {other:?}"),
+            other => panic!("{label}: expected UserInfoSubject(Unverifiable), got {other:?}"),
         },
         "reject" if !expect.error.is_empty() => {
             panic!("{label}: unknown expected error {:?}", expect.error)
