@@ -2353,11 +2353,26 @@ Token rules in their own major releases:
 | Token without `aud` | rejected (`missing_aud`) | rejected (`IdentityError::IdTokenValidation`) |
 | `azp` rules without a client id | `ErrAZPRequiresClientID` | `IdentityError::IdTokenAzpRequiresClientId` |
 | No OP issuer (unset, empty or blank) | `ErrIssuerRequired`, before the token is parsed | `IdentityError::IdTokenIssuerRequired` (base `ValidationOptions::issuer`), before the JWKS fetch |
+| No client id (unset or empty) | `ErrClientIDRequired`, from `ValidateIDToken` and `ValidateClaims`, before any claim is read | `IdentityError::IdTokenClientIdRequired`, from `validate_id_token` (no profile `client_id` and no base audience) and `validate_id_token_claims` (no `client_id`), before any claim is read |
+| `aud` lists only trusted audiences, not the client id | rejected (`client_id_not_in_aud`), by `ValidateClaims` too | rejected (`IdentityError::AudienceMismatch`) |
 
 The OP issuer is required (OIDC Core §3.1.3.7 step 2, [#1218](https://github.com/jamescrowley321/identity-model/issues/1218)):
 an ID Token's `iss` must exactly match it, so validation without one is refused
 instead of accepting any `iss`. Pass `idtoken.WithIssuer(issuer)` in Go and
 `ValidationOptions::builder().issuer(issuer)` as the `base` options in Rust.
+
+The client id is required too (OIDC Core §3.1.3.7 step 3, [#1210](https://github.com/jamescrowley321/identity-model/issues/1210)):
+an ID Token's `aud` must list the client, and trusted audiences never stand in
+for it. Go `idtoken.ValidateClaims` and Rust `validate_id_token_claims` used to
+accept a claim set whose every `aud` value was trusted when no client id was
+set; they now refuse the call with `idtoken.ErrClientIDRequired` /
+`IdentityError::IdTokenClientIdRequired` before reading any claim. Go
+`ValidateIDToken` returns the same error up front instead of failing at the
+base `aud` check, and Go `ValidateClaims` now also rejects an `aud` that does
+not list the client id (`*idtoken.ProfileError` with reason
+`idtoken.ReasonClientIDNotInAud`, [#1166](https://github.com/jamescrowley321/identity-model/issues/1166)).
+Pass `idtoken.WithClientID(clientID)` in Go and
+`IdTokenValidationOptions::builder().client_id(client_id)` in Rust.
 
 ```go
 claims, err := idtoken.ValidateIDToken(ctx, rawToken, keySet,
@@ -2432,7 +2447,7 @@ let options = ValidationOptions::builder()
 In Rust, `IdentityError::AudienceMismatch.expected` is now an `Option<String>`,
 and `validate_id_token` uses the profile `client_id` as the base audience when
 the base options name none. In Go, `idtoken.ValidateIDToken` without
-`WithClientID` now fails every ID Token at the base `aud` check, whatever
+`WithClientID` is refused with `idtoken.ErrClientIDRequired`, whatever
 `WithTrustedAudiences` lists.
 
 Go and Rust access-token validation now checks the `typ` header

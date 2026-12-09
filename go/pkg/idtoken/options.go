@@ -62,21 +62,23 @@ func (c *config) now() time.Time {
 	return time.Now()
 }
 
-// validate rejects inconsistent caller options before any claim is read.
+// validate rejects inconsistent or missing caller options before any claim is
+// read: azp validation without a client_id, then no client_id at all
+// (§3.1.3.7 step 3 binds the token to it; trusted audiences never stand in).
 func (c *config) validate() error {
 	if c.validateAZP && c.clientID == "" {
 		return ErrAZPRequiresClientID
 	}
+	if c.clientID == "" {
+		return ErrClientIDRequired
+	}
 	return nil
 }
 
-// trustsAudience reports whether aud is the client_id (when set) or one of the
-// configured trusted audiences (§3.1.3.7 step 3).
+// trustsAudience reports whether aud is the client_id or one of the configured
+// trusted audiences (§3.1.3.7 step 3).
 func (c *config) trustsAudience(aud string) bool {
-	if c.clientID != "" && aud == c.clientID {
-		return true
-	}
-	return slices.Contains(c.trustedAudiences, aud)
+	return aud == c.clientID || slices.Contains(c.trustedAudiences, aud)
 }
 
 // validateBase rejects a [ValidateIDToken] call that names no OP issuer
@@ -102,10 +104,9 @@ func (c *config) jwtOptions() []jwt.Option {
 		jwtprofile.NotAccessToken.(jwt.Option),
 	}
 	// The RP's client_id MUST be an aud member of an ID Token, so it doubles as
-	// the expected audience for the base validation (§3.1.3.7 step 3).
-	if c.clientID != "" {
-		opts = append(opts, jwt.WithExpectedAudience(c.clientID))
-	}
+	// the expected audience for the base validation (§3.1.3.7 step 3). validate
+	// has already refused an empty one.
+	opts = append(opts, jwt.WithExpectedAudience(c.clientID))
 	if c.leeway != 0 {
 		opts = append(opts, jwt.WithClockSkew(c.leeway))
 	}
@@ -127,10 +128,10 @@ func WithIssuer(issuer string) Option {
 }
 
 // WithClientID sets the relying party's client_id. It is enforced as the
-// expected audience of the base JWT validation (§3.1.3.7 step 3) and, with
-// [WithAZPValidation], is the value a present azp must equal. Without it,
-// [ValidateIDToken] expects no audience, so an ID Token that names one (aud is
-// REQUIRED, §2) fails the base aud check with a *[jwt.ClaimValidationError],
+// expected audience of the base JWT validation and as an aud member the ID
+// Token MUST list (§3.1.3.7 step 3) and, with [WithAZPValidation], is the value
+// a present azp must equal. Required: omitted or empty, [ValidateIDToken] and
+// [ValidateClaims] return [ErrClientIDRequired] before any claim is read,
 // whatever [WithTrustedAudiences] lists.
 func WithClientID(clientID string) Option {
 	return func(c *config) { c.clientID = clientID }

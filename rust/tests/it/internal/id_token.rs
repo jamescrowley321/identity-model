@@ -172,6 +172,7 @@ fn assert_configuration_error(label: &str, reason: &str, err: &IdentityError) {
     let matched = match reason {
         "azp_requires_client_id" => matches!(err, IdentityError::IdTokenAzpRequiresClientId),
         "nonce_required" => matches!(err, IdentityError::IdTokenNonceRequired),
+        "client_id_required" => matches!(err, IdentityError::IdTokenClientIdRequired),
         other => panic!("{label}: unknown configuration reason {other:?}"),
     };
     assert!(
