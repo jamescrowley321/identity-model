@@ -497,6 +497,33 @@ func TestValidate_MissingIat(t *testing.T) {
 	}
 }
 
+// JWT-018: a token missing exp is rejected (RFC 9068 §2.2), whatever the
+// options.
+func TestValidate_MissingExp(t *testing.T) {
+	set := fixtureKeySet(t)
+	claims := validClaims()
+	delete(claims, "exp")
+	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
+
+	for name, opts := range map[string][]Option{
+		"default":    {withFixedNow()},
+		"clock skew": {withFixedNow(), WithClockSkew(24 * time.Hour)},
+		"required":   {withFixedNow(), WithRequiredClaims("sub")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Validate(context.Background(), token, set, opts...)
+			var cve *ClaimValidationError
+			if !errors.As(err, &cve) {
+				t.Fatalf("err = %v, want *ClaimValidationError", err)
+			}
+			want := ClaimValidationError{Claim: "exp", Reason: "required claim is missing"}
+			if *cve != want {
+				t.Fatalf("err = %#v, want %#v", *cve, want)
+			}
+		})
+	}
+}
+
 // A malformed token (not three segments) is rejected before any crypto.
 func TestValidate_Malformed(t *testing.T) {
 	set := fixtureKeySet(t)

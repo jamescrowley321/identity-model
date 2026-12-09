@@ -206,21 +206,23 @@ func (c *Claims) GetString(claim string) (string, error) {
 	return s, nil
 }
 
-// validate enforces the registered and configured claim rules. iat must always
-// be present (JWT-013) and exp must not be expired (JWT-005); the remaining
-// checks apply only when the corresponding option was supplied.
+// validate enforces the registered and configured claim rules. exp and iat
+// must always be present (RFC 9068 §2.2 makes both REQUIRED in a JWT access
+// token; JWT-013, JWT-018) and exp must not be expired (JWT-005); no option
+// relaxes these. The remaining checks apply only when the corresponding option
+// was supplied.
 func (c *Claims) validate(cfg *config) error {
 	now := cfg.now()
 	skew := cfg.clockSkew
 
-	// iat MUST be present (JWT-002, JWT-013, RFC 7519 §4.1.6 — required by this
-	// validator even though the RFC marks it optional).
+	// iat MUST be present (RFC 9068 §2.2; JWT-002, JWT-013). RFC 7519 §4.1.6
+	// alone marks it optional.
 	if c.IssuedAt == nil {
 		return &ClaimValidationError{Claim: "iat", Reason: "required claim is missing"}
 	}
 
-	// exp MUST be present and not expired, allowing for clock skew (JWT-005,
-	// JWT-011, RFC 7519 §4.1.4).
+	// exp MUST be present (RFC 9068 §2.2, JWT-018) and not expired, allowing
+	// for clock skew (JWT-005, JWT-011, RFC 7519 §4.1.4).
 	if c.Expiry == nil {
 		return &ClaimValidationError{Claim: "exp", Reason: "required claim is missing"}
 	}

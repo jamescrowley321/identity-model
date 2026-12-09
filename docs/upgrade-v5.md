@@ -1327,6 +1327,38 @@ no `typ`, are accepted as before, and `validate_id_token` and
 `validate_logout_token` are unchanged. The FastAPI middleware answers these
 tokens with `401`.
 
+### Access tokens require `exp` and `iat` ([#1127](https://github.com/jamescrowley321/identity-model/issues/1127))
+
+`validate_token` validates JWT access tokens, and RFC 9068 §2.2 makes `exp`
+and `iat` REQUIRED in them. 5.0 rejects an access token missing either with a
+`TokenValidationException` whose `validation_kind` is
+`TokenValidationErrorKind.EXPIRATION` (`exp`) or `ISSUED_AT` (`iat`). This
+happens in discovery and manual mode, and no `options` value removes it: a
+`require` list can only add claims. In 4.x both were checked only when present,
+so a validly signed token without them was accepted. The FastAPI middleware
+answers such tokens with `401`.
+
+```python
+from py_identity_model import TokenValidationErrorKind, TokenValidationException
+
+try:
+    claims = validate_token(access_token, validation_config, ISSUER)
+except TokenValidationException as exc:
+    if exc.validation_kind in (
+        TokenValidationErrorKind.EXPIRATION,
+        TokenValidationErrorKind.ISSUED_AT,
+    ):
+        ...  # missing or expired exp, missing iat
+    raise
+```
+
+Go `jwt.Validate` and Rust `validate_token*` already required both, and Rust's
+`ValidationOptionsBuilder::require_exp` is removed, so no option drops `exp`.
+Generic JWT decoding outside the access-token profile keeps `exp` and `iat`
+optional: `decode_and_validate_jwt` (`py_identity_model.core`), which JARM and
+signed introspection use and which verifies a signed UserInfo response (see
+[UserInfo](#userinfo)).
+
 ### Check the introspected `cnf` of an opaque token ([#1094](https://github.com/jamescrowley321/identity-model/issues/1094))
 
 A resource server that authorizes opaque tokens through `introspect_token`
@@ -1616,9 +1648,8 @@ except IdTokenMissingClaimError as exc:
     assert exc.claim in (IdTokenRequiredClaim.EXP, IdTokenRequiredClaim.IAT)
 ```
 
-`validate_token` is unchanged: for a generic JWT, RFC 7519 §4.1.4 and §4.1.6
-make `exp` and `iat` OPTIONAL. Its `exp` and `iat` values are checked when
-present.
+`validate_token` requires them too, for access tokens (see
+[Access tokens require `exp` and `iat`](#access-tokens-require-exp-and-iat-1127)).
 
 ### Without discovery, an issuer is required ([#1132](https://github.com/jamescrowley321/identity-model/pull/1132))
 
@@ -2062,14 +2093,25 @@ response = get_userinfo(
     UserInfoRequest(address=USERINFO_URL, token=access_token, expected_sub=id_token_sub)
 )
 if response.error_kind is UserInfoErrorKind.UNVERIFIABLE_SUB:
-    claims = validate_token(response.unverified_jwt, validation_config, ISSUER)
-    if claims.get("sub") != id_token_sub:
-        raise ValueError("UserInfo sub does not match the ID Token")
+    signed = response.unverified_jwt
+    kid, jwt_alg = extract_jwt_header_fields(signed)
+    key, alg = find_key_by_kid(kid, get_jwks(JwksRequest(address=JWKS_URI)).keys, jwt_alg=jwt_alg)
+    claims = decode_and_validate_jwt(
+        signed, key, [alg], audience=CLIENT_ID, issuer=ISSUER,
+        options={"require": ["iss", "aud", "sub"]}, subject=id_token_sub,
+    )
 elif response.is_successful:
     claims = response.claims  # sub already matched
 else:
     raise ValueError(response.error)
 ```
+
+Do not use `validate_token` here. It applies the access-token rules and
+requires `exp` and `iat` (RFC 9068 §2.2), which a signed UserInfo response need
+not carry (OIDC Core §5.3.2). `decode_and_validate_jwt`
+(`py_identity_model.core`) checks the signature, `iss`, `aud` and `sub`, and
+checks `exp`/`iat` only when they are present. A UserInfo-specific verifier is
+tracked in [#1246](https://github.com/jamescrowley321/identity-model/issues/1246).
 
 The FastAPI relying-party router passes the ID token `sub` and fails the login
 with `401` on `MISSING_SUB` ("UserInfo response has no subject") or on

@@ -152,7 +152,12 @@ class TestEmptyClientId:
         respx.get(DISCO_RESPONSE_WITH_JWKS["jwks_uri"]).mock(
             return_value=httpx.Response(200, json={"keys": [key_dict]})
         )
-        claims = {"iss": issuer, "sub": "u1", "exp": int(time.time()) + 300}
+        claims = {
+            "iss": issuer,
+            "sub": "u1",
+            "iat": int(time.time()),
+            "exp": int(time.time()) + 300,
+        }
         token = sign_jwt(pem, claims, headers={"kid": key_dict["kid"]})
         config = TokenValidationConfig(perform_disco=True, issuer=issuer, audience="")
         try:
@@ -225,7 +230,12 @@ class TestEmptyKid:
         jwks_route = respx.get(DISCO_RESPONSE_WITH_JWKS["jwks_uri"]).mock(
             return_value=httpx.Response(200, json={"keys": [key_dict]})
         )
-        claims = {"iss": issuer, "sub": "u1", "exp": int(time.time()) + 300}
+        claims = {
+            "iss": issuer,
+            "sub": "u1",
+            "iat": int(time.time()),
+            "exp": int(time.time()) + 300,
+        }
         token = sign_jwt(pem, claims, headers={"kid": ""})
         config = TokenValidationConfig(
             perform_disco=True, issuer=issuer, options={"verify_aud": False}

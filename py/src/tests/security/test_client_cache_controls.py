@@ -73,7 +73,7 @@ from ..token_validation_helpers import (
     disco_cache_key,
     generate_rsa_keypair,
     jwks_cache_key,
-    sign_jwt,
+    sign_access_token,
 )
 
 
@@ -158,7 +158,9 @@ def _disco_doc(origin: str) -> dict:
 
 
 def _token(origin: str) -> str:
-    return sign_jwt(_SIGNING_PEM, {"sub": "user1", "iss": origin}, headers={"kid": KID})
+    return sign_access_token(
+        _SIGNING_PEM, {"sub": "user1", "iss": origin}, headers={"kid": KID}
+    )
 
 
 def _disco_key(

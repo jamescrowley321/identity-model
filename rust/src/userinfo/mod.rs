@@ -38,7 +38,10 @@
 //! such a response, verify the JWT yourself — signature against the issuer's
 //! JWKS, `iss` = the OP issuer, `aud` = your `client_id` — and compare its `sub`
 //! with the ID Token `sub` before trusting any claim. (An encrypted response
-//! must be decrypted first; this crate has no JWE support.)
+//! must be decrypted first; this crate has no JWE support.) The access-token
+//! validator used below requires `exp` and `iat` (RFC 9068 §2.2), which a
+//! signed UserInfo response need not carry (§5.3.2); such a response fails
+//! this recipe until a UserInfo-specific verifier lands (identity-model#1246).
 //!
 //! ```no_run
 //! # async fn run(id_token_sub: String) -> rs_identity_model::Result<()> {

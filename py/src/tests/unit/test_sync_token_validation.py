@@ -34,7 +34,7 @@ from ..token_validation_helpers import (
     JWKS_FETCH_AFTER_EXPIRY,
     JWKS_FETCH_WITH_RETRY,
     generate_rsa_keypair,
-    sign_jwt,
+    sign_access_token,
 )
 
 
@@ -164,7 +164,7 @@ class TestSyncJwksCacheTTL:
     def test_jwks_cache_returns_cached_within_ttl(self, rsa_keypair):
         """JWKS is fetched once and reused within TTL."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "test-key-1"},
@@ -203,7 +203,7 @@ class TestSyncJwksCacheTTL:
     def test_jwks_cache_refetches_after_ttl_expiry(self, rsa_keypair):
         """JWKS is re-fetched when TTL expires."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "test-key-1"},
@@ -259,7 +259,7 @@ class TestSyncSignatureRetry:
         new_key_dict, new_pem = generate_rsa_keypair()
         new_key_dict["kid"] = "rotated-key"
 
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "rotated-key"},
@@ -308,7 +308,7 @@ class TestSyncSignatureRetry:
         new_key_dict, new_pem = generate_rsa_keypair()
         new_key_dict["kid"] = "new-kid"
 
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "new-kid"},
@@ -368,7 +368,7 @@ class TestSyncSignatureRetry:
             return_value=httpx.Response(200, json={"keys": [key_dict]})
         )
 
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "present-kid"},
@@ -408,7 +408,7 @@ class TestSyncSignatureRetry:
 
         # Sign with a completely different key
         _, signing_pem = generate_rsa_keypair()
-        token = sign_jwt(
+        token = sign_access_token(
             signing_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "wrong-key"},
@@ -444,7 +444,7 @@ class TestSyncSignatureRetry:
         wrong_key["kid"] = "wrong-key"
 
         _, signing_pem = generate_rsa_keypair()
-        token = sign_jwt(
+        token = sign_access_token(
             signing_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "wrong-key"},
