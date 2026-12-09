@@ -374,3 +374,47 @@ async fn authorization_code_pkce_end_to_end() {
         "openid-scoped code exchange returned no id_token"
     );
 }
+
+// CFG-002 (live): an empty code is refused with a typed configuration error
+// before any request (RFC 6749 §4.1.3, §3.2), even with real client
+// credentials and the provider's real token endpoint. The provider would answer
+// a sent `code=` with an OAuth error, so `Configuration` shows nothing was sent.
+#[tokio::test]
+#[ignore = "requires a running OIDC provider (make infra-up); run via cargo test -- --ignored"]
+async fn authorization_code_empty_code_refused_before_request() {
+    let Some(issuer) = issuer_from_env() else {
+        fail_live_prerequisite(
+            "TEST_DISCO_ADDRESS unset; run `make infra-up` and source .env.node-oidc",
+        );
+        return;
+    };
+    let (Some(client_id), Some(client_secret)) = (
+        env_nonempty("TEST_CLIENT_ID"),
+        env_nonempty("TEST_CLIENT_SECRET"),
+    ) else {
+        fail_live_prerequisite("TEST_CLIENT_ID/TEST_CLIENT_SECRET unset for this provider profile");
+        return;
+    };
+
+    let allow_http = issuer.starts_with("http://");
+    let Some(token_endpoint) = token_endpoint_or_fail(&issuer, allow_http).await else {
+        return;
+    };
+
+    let pkce = PkceChallenge::generate().expect("generate PKCE challenge");
+    let err = TokenClient::builder()
+        .client_id(client_id)
+        .client_secret(client_secret)
+        .token_endpoint(token_endpoint)
+        .allow_http(allow_http)
+        .timeout(Duration::from_secs(5))
+        .build()
+        .expect("build token client")
+        .exchange_code("", "https://rp.example.com/cb", Some(&pkce.code_verifier))
+        .await
+        .expect_err("an empty code must be refused");
+    assert!(
+        matches!(err, IdentityError::Configuration(_)),
+        "err = {err:?}, want Configuration"
+    );
+}

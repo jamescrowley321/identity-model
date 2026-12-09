@@ -316,29 +316,31 @@ func TestRevoke_RejectsHTTPWithoutOptIn(t *testing.T) {
 // client credentials is rejected before hitting the network.
 func TestRevoke_RequiresClientAuth(t *testing.T) {
 	err := Revoke(context.Background(), "https://as.example.com/revoke", "", "", "tok")
-	if err == nil {
-		t.Fatal("expected client-auth error, got nil")
-	}
-	if !strings.Contains(err.Error(), "client authentication") {
-		t.Errorf("error = %v, want client authentication required", err)
+	if !errors.Is(err, ErrClientIDRequired) {
+		t.Fatalf("error = %v, want ErrClientIDRequired", err)
 	}
 }
 
 // Adversarial: a half-credential pair (only one of client_id/client_secret) is
 // rejected before the network, since both auth methods need the full pair.
 func TestRevoke_RejectsHalfCredentials(t *testing.T) {
-	cases := []struct{ id, secret string }{
-		{"cid", ""}, // missing secret
-		{"", "sec"}, // missing id
+	// An empty client_id identifies no client (RFC 6749 §2.3.1): it has its
+	// own configuration error, never the transport/response ErrRequest.
+	err := Revoke(context.Background(), "https://as.example.com/revoke", "", "sec", "tok")
+	if !errors.Is(err, ErrClientIDRequired) {
+		t.Errorf("missing id: error = %v, want ErrClientIDRequired", err)
 	}
-	for _, c := range cases {
-		err := Revoke(context.Background(), "https://as.example.com/revoke", c.id, c.secret, "tok")
-		if err == nil {
-			t.Fatalf("id=%q secret=%q: expected client-auth error, got nil", c.id, c.secret)
-		}
-		if !strings.Contains(err.Error(), "client authentication") {
-			t.Errorf("id=%q secret=%q: error = %v, want client authentication required", c.id, c.secret, err)
-		}
+	if errors.Is(err, ErrRequest) {
+		t.Errorf("missing id: error = %v also matches ErrRequest", err)
+	}
+
+	// A client_id without a secret is still refused as before.
+	err = Revoke(context.Background(), "https://as.example.com/revoke", "cid", "", "tok")
+	if err == nil {
+		t.Fatal("missing secret: expected client-auth error, got nil")
+	}
+	if !strings.Contains(err.Error(), "client authentication") {
+		t.Errorf("missing secret: error = %v, want client authentication required", err)
 	}
 }
 
@@ -445,11 +447,11 @@ func TestRevoke_RejectsEmptyToken(t *testing.T) {
 	srv := newServer(t, http.StatusOK, nil, &got)
 
 	err := Revoke(context.Background(), srv.URL, "cid", "sec", "", WithInsecureAllowHTTP())
-	if err == nil {
-		t.Fatal("expected error for empty token, got nil")
+	if !errors.Is(err, ErrTokenRequired) {
+		t.Fatalf("error = %v, want ErrTokenRequired", err)
 	}
-	if !strings.Contains(err.Error(), "token is required") {
-		t.Errorf("error = %v, want token-required", err)
+	if errors.Is(err, ErrRequest) {
+		t.Errorf("error = %v also matches ErrRequest, the transport/response sentinel", err)
 	}
 	if got.method != "" {
 		t.Error("empty-token request must be rejected before the network, but the server was called")

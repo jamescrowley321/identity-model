@@ -1158,6 +1158,28 @@ response = request_authorization_code_token(
 )
 ```
 
+### An empty `code`, `token` or `client_id` is refused before the request ([#1229](https://github.com/jamescrowley321/identity-model/issues/1229))
+
+RFC 6749 §3.2: "Parameters sent without a value MUST be treated as if they
+were omitted from the request." An empty value of a REQUIRED parameter is a
+missing one, so it raises `InvalidArgumentError` (`InvalidArgumentKind.MISSING`,
+a `ConfigurationException`) and nothing is sent:
+
+- `AuthorizationCodeTokenRequest(code="")` (RFC 6749 §4.1.3),
+  `TokenIntrospectionRequest(token="")` (RFC 7662 §2.1) and
+  `TokenRevocationRequest(token="")` (RFC 7009 §2.1) raise when the request is
+  built.
+- An empty `client_id` (RFC 6749 §2.3.1) raises from every client-authenticating
+  call, sync and async: client credentials, authorization code, refresh, token
+  exchange, device authorization and polling, PAR, introspection and
+  revocation.
+
+In 4.x `code=""` and `token=""` were sent as `code=` and `token=`, and an empty
+`client_id` was sent as an HTTP Basic user name or a `client_id=` body
+parameter. Token exchange already refused an empty `client_id`, but as an
+unsuccessful response carrying a `ValueError` message; it now raises the same
+typed error.
+
 ### `redirect_uri` and `resource` must be absolute URIs without a fragment
 
 RFC 6749 §3.1.2 and RFC 8707 §2 require both to be absolute URIs (RFC 3986
@@ -2243,6 +2265,8 @@ introspection, revocation, registration and UserInfo functions. Examples:
   `resource` that is not an absolute URI without a fragment:
   `ProtocolParameterError`.
 - An RSA signing key under 2048 bits: `WeakSigningKeyError`.
+- An empty `code`, introspection or revocation `token`, or `client_id`:
+  `InvalidArgumentError` (`InvalidArgumentKind.MISSING`).
 
 Transport failures and error responses from the server are still returned as
 failed responses. So are the argument checks that still raise `ValueError`

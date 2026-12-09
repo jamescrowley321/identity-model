@@ -175,23 +175,12 @@
       "python": "TokenExchangeRequest.client_id",
       "required": "always",
       "missing": "TypeError.",
-      "empty": "ValueError before any request.",
+      "empty": "InvalidArgumentError (InvalidArgumentKind.MISSING) before any request.",
       "spec": [],
-      "python_status": {
-        "status": "diverges",
-        "note": "ValueError, not a typed configuration error.",
-        "issues": [
-          1123
-        ]
-      },
       "go": {
         "name": "clientID",
-        "status": "diverges",
-        "note": "'' is sent: Basic with an empty user name, or client_id= in the body.",
-        "issues": [
-          1229,
-          1164
-        ]
+        "status": "matches",
+        "note": "'' is ErrClientIDRequired before any request."
       },
       "rust": {
         "name": "TokenClientBuilder::client_id",

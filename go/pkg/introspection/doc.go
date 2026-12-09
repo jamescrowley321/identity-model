@@ -23,7 +23,9 @@
 // Errors are typed: an HTTP 401 (or any non-2xx) carrying an OAuth error body
 // becomes an [IntrospectionError] with the error code (e.g. invalid_client) and
 // the HTTP status (§2.3); transport, decode, and configuration failures become a
-// [RequestError]. Both match the package sentinels via errors.Is.
+// [RequestError]. Both match the package sentinels via errors.Is. An empty token
+// ([ErrTokenRequired]) or clientID ([ErrClientIDRequired]) is a configuration
+// error of its own, returned before any request.
 //
 // Example:
 //

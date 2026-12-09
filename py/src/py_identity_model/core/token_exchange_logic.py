@@ -39,10 +39,6 @@ def _validate_request_params(request: TokenExchangeRequest) -> None:
         ProtocolParameterError: If ``resource`` is not an absolute URI or has
             a fragment (RFC 8693 §2.1, RFC 8707 §2).
     """
-    # Required field: client_id must not be empty
-    if not request.client_id:
-        raise ValueError("client_id must not be empty")
-
     # Required fields: subject_token and subject_token_type
     if not request.subject_token:
         raise ValueError("subject_token must not be empty")

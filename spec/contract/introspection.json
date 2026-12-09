@@ -62,28 +62,15 @@
           "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.1"
         }
       ],
-      "python_status": {
-        "status": "diverges",
-        "note": "'' is sent as token=.",
-        "issues": [
-          1229
-        ]
-      },
       "go": {
         "name": "token",
-        "status": "diverges",
-        "note": "'' is sent as token=.",
-        "issues": [
-          1164
-        ]
+        "status": "matches",
+        "note": "'' is ErrTokenRequired before any request."
       },
       "rust": {
         "name": "token",
-        "status": "diverges",
-        "note": "'' is sent as token=.",
-        "issues": [
-          1229
-        ]
+        "status": "matches",
+        "note": "'' is IdentityError::Configuration before any request."
       }
     },
     {
