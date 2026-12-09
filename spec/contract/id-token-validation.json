@@ -119,21 +119,11 @@
       ],
       "go": {
         "name": "WithIssuer",
-        "status": "diverges",
-        "note": "Optional; omitted, iss is not checked.",
-        "issues": [
-          1218,
-          1151
-        ]
+        "status": "matches"
       },
       "rust": {
         "name": "ValidationOptionsBuilder::issuer",
-        "status": "diverges",
-        "note": "Optional (not on IdTokenValidationOptions); omitted, iss is not checked.",
-        "issues": [
-          1218,
-          1151
-        ]
+        "status": "matches"
       }
     },
     {
@@ -490,18 +480,18 @@
       "python": "ConfigurationException",
       "when": "Missing issuer, nonce='', or another invalid input; raised before any request.",
       "go": {
-        "status": "missing",
-        "note": "No configuration error for a missing issuer or nonce.",
+        "name": "ErrIssuerRequired",
+        "status": "diverges",
+        "note": "Only a missing, empty or blank issuer is a configuration error (ErrIssuerRequired); WithNonce(\"\") is not refused.",
         "issues": [
-          1218,
           1151
         ]
       },
       "rust": {
-        "status": "missing",
-        "note": "No configuration error for a missing issuer or nonce.",
+        "name": "IdentityError::IdTokenIssuerRequired",
+        "status": "diverges",
+        "note": "Only a missing, empty or blank issuer is a configuration error (IdTokenIssuerRequired); nonce(\"\") is not refused.",
         "issues": [
-          1218,
           1151
         ]
       }

@@ -16,8 +16,9 @@ import (
 
 // ValidateIDToken validates an OpenID Connect ID Token (OIDC Core §3.1.3.7 /
 // §3.3.2.11). It runs the standard JWT validation via [jwt.Validate]
-// (signature, iss, aud, iat and exp) — supply [WithClientID] so the aud check
-// binds the token to the RP and [WithIssuer] for the OP issuer — then applies
+// (signature, iss, aud, iat and exp) — [WithIssuer] is required and the iss
+// claim must exactly match it; supply [WithClientID] so the aud check binds the
+// token to the RP — then applies
 // the ID-Token profile: required sub, rejection of any aud value that is neither
 // the client_id nor listed via [WithTrustedAudiences], and the opt-in azp /
 // nonce / max_age / at_hash / c_hash checks, each run only when the
@@ -26,10 +27,15 @@ import (
 // It returns the validated [jwt.Claims] on success. Base-validation failures
 // surface the jwt package's error types; profile failures surface a
 // *[ProfileError] (matched by errors.Is against [ErrIDTokenProfile]).
-// [WithAZPValidation] without [WithClientID] returns [ErrAZPRequiresClientID]
-// before the token is parsed.
+// Configuration errors come before the token is parsed or any key is used: a
+// missing, empty or blank [WithIssuer] returns [ErrIssuerRequired] (§3.1.3.7
+// step 2; no option turns the check off), then [WithAZPValidation] without
+// [WithClientID] returns [ErrAZPRequiresClientID].
 func ValidateIDToken(ctx context.Context, rawToken string, keySet *jwks.JSONWebKeySet, opts ...Option) (*jwt.Claims, error) {
 	cfg := newConfig(opts...)
+	if err := cfg.validateBase(); err != nil {
+		return nil, err
+	}
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
