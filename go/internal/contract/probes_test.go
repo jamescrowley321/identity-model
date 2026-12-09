@@ -68,6 +68,9 @@ func cannotOmit[F any](f F) vectorFunc {
 	}
 }
 
+// pinAuthorizationURL pins token.AuthorizationURL's positional arguments.
+var pinAuthorizationURL func(string, string, string, ...token.AuthorizeOption) (string, error) = token.AuthorizationURL
+
 const (
 	validVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 	redirectURI   = "https://rp.example.com/cb"
@@ -83,7 +86,10 @@ var entryPointProbes = map[string]probe{
 		},
 	},
 	"authorization-url/entry_points/0": {
-		static: "Go has no authorization URL builder; a function that does not exist cannot be looked up at run time (Go has no symbol reflection).",
+		name: "token.AuthorizationURL(authorizationEndpoint, clientID, redirectURI, ...AuthorizeOption)",
+		check: func(*testing.T) []string {
+			return pinned[func(string, string, string, ...token.AuthorizeOption) (string, error)](token.AuthorizationURL)
+		},
 	},
 	"claims-validators/entry_points/0": {
 		name: "jwt.CombineClaimsValidators([]ClaimsValidator, CombineMode)",
@@ -353,12 +359,16 @@ var inputProbes = map[string]probe{
 	"authorization-code/inputs/redirect_uri": {check: func(*testing.T) []string {
 		return pinned[func(context.Context, string, string, string, string, ...token.Option) (*token.TokenResponse, error)](token.AuthorizationCode)
 	}},
-	"authorization-url/inputs/authorization_endpoint": {
-		static: "No authorization URL builder exists to call (no symbol to reference).",
-	},
-	"authorization-url/inputs/client_id": {
-		static: "No authorization URL builder exists to call (no symbol to reference).",
-	},
+	// Required positional. An empty endpoint is invalid_argument
+	// (ErrInvalidAuthorizationRequest), which the manifest checks as an error
+	// kind, not as a must input.
+	"authorization-url/inputs/authorization_endpoint": {check: func(*testing.T) []string {
+		return pinned(pinAuthorizationURL)
+	}},
+	// Required positional; the manifest gives empty no error meaning.
+	"authorization-url/inputs/client_id": {check: func(*testing.T) []string {
+		return pinned(pinAuthorizationURL)
+	}},
 	"claims-validators/inputs/names / scopes": {check: func(*testing.T) []string {
 		_, errClaims := jwt.RequireClaims()
 		_, errScopes := jwt.RequireScopes()
@@ -531,9 +541,15 @@ var contractCases = map[string]contractCase{
 		ModeOmitted: func(t *testing.T) string { return authCode(t, "code", untyped) },
 		ModeEmpty:   func(t *testing.T) string { return authCode(t, "code", untyped, token.WithCodeVerifier("")) },
 	}},
-	"authorization-url/inputs/redirect_uri": {
-		static: "No authorization URL builder exists to call (no symbol to reference).",
-	},
+	// A pure builder sends no request; an empty redirect_uri is not an
+	// absolute URI (RFC 6749 §3.1.2).
+	"authorization-url/inputs/redirect_uri": {vectors: map[string]vectorFunc{
+		ModeOmitted: cannotOmit(pinAuthorizationURL),
+		ModeEmpty: func(*testing.T) string {
+			_, err := token.AuthorizationURL("https://op.example.com/authorize", "client", "")
+			return refusedAs[*token.ProtocolParameterError](nil, err)
+		},
+	}},
 	// Both presentations: Basic (default) and client_secret_post.
 	"client-authentication/inputs/client_id": {vectors: map[string]vectorFunc{
 		ModeOmitted: cannotOmit(pinClientCredentials),

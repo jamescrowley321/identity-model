@@ -42,7 +42,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rs_identity_model::{
     DiscoveryClient, IdTokenValidationOptions, IdentityError, JwksClient, PkceChallenge,
-    TokenClient, ValidationOptions, validate_id_token,
+    StateError, TokenClient, ValidationOptions, authorization_url, validate_id_token,
+    validate_state,
 };
 use serde_json::Value;
 
@@ -86,21 +87,15 @@ async fn drive_auth_code_flow(
     state: &str,
 ) -> Option<String> {
     let mut cookies = HashMap::new();
-    let auth_url = url::Url::parse_with_params(
-        authorization_endpoint,
-        &[
-            ("client_id", client_id),
-            ("redirect_uri", redirect_uri),
-            ("response_type", "code"),
-            ("scope", "openid profile email"),
-            ("state", state),
-            ("code_challenge", pkce.code_challenge.as_str()),
-            ("code_challenge_method", pkce.code_challenge_method.as_str()),
-            ("nonce", LIVE_NONCE),
-            ("max_age", &LIVE_MAX_AGE.to_string()),
-        ],
-    )
-    .expect("build authorize URL");
+    // The authorize request is the library's own builder (ACG-007).
+    let auth_url = authorization_url(authorization_endpoint, client_id, redirect_uri)
+        .scope("openid profile email")
+        .state(state)
+        .pkce(pkce)
+        .nonce(LIVE_NONCE)
+        .extra_param("max_age", &LIVE_MAX_AGE.to_string())
+        .build()
+        .expect("build authorize URL");
 
     let (landed, status, mut callback) =
         follow_to_callback(http, &mut cookies, http.get(auth_url), redirect_uri)
@@ -238,10 +233,13 @@ async fn validate_id_token_end_to_end() {
         !params.contains_key("error"),
         "authorization error at callback: {callback}"
     );
+    // The library's constant-time state check (ACG-009).
+    let received_state = params.get("state").map(AsRef::as_ref).unwrap_or_default();
+    validate_state(received_state, &state).expect("callback state matches the request");
     assert_eq!(
-        params.get("state").map(AsRef::as_ref),
-        Some(state.as_str()),
-        "callback state mismatch"
+        validate_state(received_state, &format!("{state}x")),
+        Err(IdentityError::State(StateError::Mismatch)),
+        "another request's state must not match"
     );
     let code = params.get("code").expect("callback carried no code");
 

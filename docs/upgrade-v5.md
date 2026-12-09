@@ -1200,6 +1200,18 @@ its `redirect_uri` and for a `resource` passed as an extra parameter. PAR
 anything is sent. In 4.x `redirect_uri="cb#frag"` was
 sent as is. A query component is still allowed.
 
+### The authorization endpoint's query may not repeat a request parameter ([#1004](https://github.com/jamescrowley321/identity-model/issues/1004))
+
+[RFC 6749 §3.1](https://www.rfc-editor.org/rfc/rfc6749#section-3.1): "Request
+and response parameters MUST NOT be included more than once."
+`build_authorization_url` raises `ValueError` when the query of
+`authorization_endpoint` already names a parameter the request sets: any of
+`client_id`, `redirect_uri`, `scope`, `response_type`, `state`, `nonce`,
+`code_challenge`, `code_challenge_method` (even one you don't pass), or the
+name of an extra parameter. Names are compared after percent-decoding. In 4.x
+`build_authorization_url("https://op/authorize?state=old", ..., state="new")`
+sent `state` twice. Other endpoint query parameters (`?tenant=a`) are kept.
+
 ### A client update leaves out server-issued fields and keeps its `client_id`
 
 RFC 7592 §2.2: the update request "MUST NOT include the

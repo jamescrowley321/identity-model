@@ -1,16 +1,17 @@
-//! PKCE code verifier / challenge (RFC 7636) and the authorization URL builder.
+//! PKCE code verifier / challenge (RFC 7636).
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use reqwest::Url;
 use sha2::{Digest, Sha256};
 
-use crate::discovery::ProviderMetadata;
 use crate::{IdentityError, Result};
 
 /// The SHA-256 PKCE transform, which all capable clients MUST use
 /// (RFC 7636 §4.2).
 pub const CHALLENGE_METHOD_S256: &str = "S256";
+
+/// The no-op PKCE transform (RFC 7636 §4.4). Prefer [`CHALLENGE_METHOD_S256`].
+pub const CHALLENGE_METHOD_PLAIN: &str = "plain";
 
 /// Entropy of a generated verifier. 32 bytes encode to 43 base64url characters
 /// with no padding — the RFC 7636 §4.1 minimum.
@@ -24,7 +25,7 @@ const MAX_CODE_VERIFIER_LEN: usize = 128;
 ///
 /// Construct one with [`PkceChallenge::generate`]. Send the [`code_challenge`]
 /// and [`code_challenge_method`] on the authorization request (see
-/// [`authorization_url`]), retain the [`code_verifier`], and present it on the
+/// [`crate::authorization_url`]), retain the [`code_verifier`], and present it on the
 /// token exchange via [`crate::TokenClient::exchange_code`].
 ///
 /// [`code_challenge`]: PkceChallenge::code_challenge
@@ -83,55 +84,6 @@ pub fn valid_code_verifier(verifier: &str) -> bool {
     verifier
         .bytes()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_' | b'~'))
-}
-
-/// Builds an OAuth 2.0 authorization request URL for the authorization code
-/// grant with PKCE (RFC 6749 §4.1.1, RFC 7636 §4.3, AC-4).
-///
-/// The URL targets `metadata.authorization_endpoint` and carries
-/// `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state`, the
-/// OIDC `nonce` when one is given (OIDC Core 1.0 §3.1.2.1), and the PKCE
-/// `code_challenge` / `code_challenge_method`. All values are percent-encoded
-/// by [`reqwest::Url`]. Pass the same nonce to
-/// [`crate::IdTokenValidationOptions`] so the ID Token is bound to this request.
-///
-/// # Errors
-///
-/// [`IdentityError::Configuration`] if `metadata.authorization_endpoint` is
-/// empty or not a valid URL.
-pub fn authorization_url(
-    metadata: &ProviderMetadata,
-    client_id: &str,
-    redirect_uri: &str,
-    scope: &str,
-    state: &str,
-    nonce: Option<&str>,
-    pkce: &PkceChallenge,
-) -> Result<String> {
-    if metadata.authorization_endpoint.is_empty() {
-        return Err(IdentityError::Configuration(
-            "authorization_endpoint is empty".to_string(),
-        ));
-    }
-    let mut url = Url::parse(&metadata.authorization_endpoint).map_err(|e| {
-        IdentityError::Configuration(format!(
-            "invalid authorization_endpoint {:?}: {e}",
-            metadata.authorization_endpoint
-        ))
-    })?;
-    url.query_pairs_mut()
-        .append_pair("response_type", "code")
-        .append_pair("client_id", client_id)
-        .append_pair("redirect_uri", redirect_uri)
-        .append_pair("scope", scope)
-        .append_pair("state", state);
-    if let Some(nonce) = nonce {
-        url.query_pairs_mut().append_pair("nonce", nonce);
-    }
-    url.query_pairs_mut()
-        .append_pair("code_challenge", &pkce.code_challenge)
-        .append_pair("code_challenge_method", &pkce.code_challenge_method);
-    Ok(url.to_string())
 }
 
 #[cfg(test)]
@@ -201,105 +153,5 @@ mod tests {
             valid_code_verifier(&format!("ABCabc012{}", "-._~".repeat(9))),
             "all-unreserved"
         );
-    }
-
-    // AC-4: authorization_url carries all required query parameters.
-    #[test]
-    fn authorization_url_has_required_params() {
-        let metadata: ProviderMetadata = serde_json::from_value(serde_json::json!({
-            "issuer": "https://issuer.example.com",
-            "authorization_endpoint": "https://issuer.example.com/authorize",
-        }))
-        .expect("metadata");
-        let pkce = PkceChallenge::generate().expect("generate");
-        let url = authorization_url(
-            &metadata,
-            "client-1",
-            "https://app.example.com/cb",
-            "openid profile",
-            "xyz-state",
-            Some("n-0S6_WzA2Mj"),
-            &pkce,
-        )
-        .expect("build url");
-
-        let parsed = Url::parse(&url).expect("parse url");
-        let params: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(parsed.path(), "/authorize");
-        assert_eq!(
-            params.get("response_type").map(String::as_str),
-            Some("code")
-        );
-        assert_eq!(
-            params.get("client_id").map(String::as_str),
-            Some("client-1")
-        );
-        assert_eq!(
-            params.get("redirect_uri").map(String::as_str),
-            Some("https://app.example.com/cb")
-        );
-        assert_eq!(
-            params.get("scope").map(String::as_str),
-            Some("openid profile")
-        );
-        assert_eq!(params.get("state").map(String::as_str), Some("xyz-state"));
-        assert_eq!(
-            params.get("nonce").map(String::as_str),
-            Some("n-0S6_WzA2Mj")
-        );
-        assert_eq!(
-            params.get("code_challenge").map(String::as_str),
-            Some(pkce.code_challenge.as_str())
-        );
-        assert_eq!(
-            params.get("code_challenge_method").map(String::as_str),
-            Some("S256")
-        );
-    }
-
-    // Without a nonce the URL carries no nonce parameter at all.
-    #[test]
-    fn authorization_url_omits_absent_nonce() {
-        let metadata: ProviderMetadata = serde_json::from_value(serde_json::json!({
-            "issuer": "https://issuer.example.com",
-            "authorization_endpoint": "https://issuer.example.com/authorize",
-        }))
-        .expect("metadata");
-        let pkce = PkceChallenge::generate().expect("generate");
-        let url = authorization_url(
-            &metadata,
-            "c",
-            "https://app.example.com/cb",
-            "openid",
-            "st",
-            None,
-            &pkce,
-        )
-        .expect("build url");
-        let parsed = Url::parse(&url).expect("parse url");
-        let names: Vec<String> = parsed.query_pairs().map(|(k, _)| k.into_owned()).collect();
-        assert_eq!(
-            names,
-            [
-                "response_type",
-                "client_id",
-                "redirect_uri",
-                "scope",
-                "state",
-                "code_challenge",
-                "code_challenge_method",
-            ]
-        );
-    }
-
-    // AC-4: an empty authorization_endpoint is a configuration error.
-    #[test]
-    fn authorization_url_rejects_empty_endpoint() {
-        let metadata: ProviderMetadata =
-            serde_json::from_value(serde_json::json!({})).expect("metadata");
-        let pkce = PkceChallenge::generate().expect("generate");
-        let err = authorization_url(&metadata, "c", "r", "s", "st", None, &pkce)
-            .expect_err("empty endpoint must error");
-        assert!(matches!(err, IdentityError::Configuration(_)), "{err:?}");
     }
 }
