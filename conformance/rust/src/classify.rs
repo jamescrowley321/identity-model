@@ -101,7 +101,9 @@ pub fn classify_id_token(error: &IdentityError) -> Reason {
 /// `userinfo_failed`, so it can never pass a module expecting the `sub` check.
 pub fn classify_userinfo(error: &IdentityError) -> Reason {
     match error {
-        IdentityError::Validation(_) | IdentityError::UserInfo { .. } => Reason::UserinfoValidation,
+        IdentityError::Validation(_)
+        | IdentityError::UserInfo { .. }
+        | IdentityError::UserInfoSubject(_) => Reason::UserinfoValidation,
         _ => Reason::UserinfoFailed,
     }
 }
@@ -136,8 +138,8 @@ mod tests {
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use rs_identity_model::{
-        Claims, IdTokenValidationOptions, JsonWebKey, ValidationOptions, validate_id_token_claims,
-        validate_token,
+        Claims, IdTokenNonce, IdTokenValidationOptions, JsonWebKey, ValidationOptions,
+        validate_id_token_claims, validate_token,
     };
     use serde_json::{Value, json};
 
@@ -158,14 +160,31 @@ mod tests {
         validate_token(jwt, &key, &ValidationOptions::new()).expect_err("token rejected")
     }
 
-    /// The error the crate's own ID-Token profile check returns for `claims`.
+    /// The error the crate's own ID-Token profile check returns for `claims`,
+    /// for a flow that sent no nonce.
     fn profile_error(
         claims: Value,
         header_alg: &str,
         options: IdTokenValidationOptions,
     ) -> IdentityError {
+        profile_error_with_nonce(claims, header_alg, options, &IdTokenNonce::NotSent)
+    }
+
+    /// The error the crate's own ID-Token profile check returns for `claims`.
+    /// The REQUIRED `iat` and `exp` (OIDC Core 1.0 §2) are added when `claims`
+    /// omits them, so each case is rejected by the rule it names.
+    fn profile_error_with_nonce(
+        mut claims: Value,
+        header_alg: &str,
+        options: IdTokenValidationOptions,
+        nonce: &IdTokenNonce,
+    ) -> IdentityError {
+        let map = claims.as_object_mut().expect("object");
+        map.entry("iat").or_insert(json!(1_699_999_900));
+        map.entry("exp").or_insert(json!(1_700_003_600));
         let claims = Claims::from_json(claims).expect("claims");
-        validate_id_token_claims(&claims, Some(header_alg), &options).expect_err("profile rejects")
+        validate_id_token_claims(&claims, Some(header_alg), &options, nonce)
+            .expect_err("profile rejects")
     }
 
     fn client() -> rs_identity_model::IdTokenValidationOptionsBuilder {
@@ -240,16 +259,22 @@ mod tests {
             ),
             (
                 "nonce mismatch",
-                profile_error(
+                profile_error_with_nonce(
                     with(json!({"nonce": "sent"})),
                     "RS256",
-                    client().nonce("expected").build(),
+                    client().build(),
+                    &IdTokenNonce::Sent("expected".into()),
                 ),
                 Reason::NonceMismatch,
             ),
             (
                 "missing nonce",
-                profile_error(base(), "RS256", client().nonce("expected").build()),
+                profile_error_with_nonce(
+                    base(),
+                    "RS256",
+                    client().build(),
+                    &IdTokenNonce::Sent("expected".into()),
+                ),
                 Reason::NonceMismatch,
             ),
             (
@@ -303,7 +328,7 @@ mod tests {
             ),
             (
                 IdentityError::AudienceMismatch {
-                    expected: "rp".into(),
+                    expected: Some("rp".into()),
                     actual: vec!["other".into()],
                 },
                 Reason::InvalidAudience,
@@ -401,7 +426,7 @@ mod tests {
             .allow_http(true)
             .build()
             .expect("userinfo client")
-            .fetch_with_subject("access-token", "expected-sub")
+            .fetch("access-token", "expected-sub")
             .await
             .expect_err("the fetch is rejected")
     }
@@ -455,7 +480,7 @@ mod tests {
             .allow_http(true)
             .build()
             .expect("userinfo client")
-            .fetch_with_subject("", "expected-sub")
+            .fetch("", "expected-sub")
             .await
             .expect_err("an empty access token is refused");
         assert_eq!(
