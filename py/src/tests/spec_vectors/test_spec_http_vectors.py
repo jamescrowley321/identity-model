@@ -32,6 +32,7 @@ from py_identity_model import (
     IntrospectionErrorKind,
     JwksResponse,
     SignedIntrospectionOptions,
+    TokenErrorKind,
     get_discovery_document,
     jwks_from_dict,
 )
@@ -196,6 +197,13 @@ def _token_exchange_expect(case_id: str, expect: dict, response: Any) -> None:
         return
     assert not response.is_successful, f"{case_id}: expected reject"
     message = response.error or ""
+    if expect["error"] == "invalid_token_response":
+        # A malformed success response, not an OAuth error: the typed kind,
+        # and the error lists each missing member.
+        assert response.error_kind is TokenErrorKind.INVALID_TOKEN_RESPONSE, case_id
+        for name in expect["fields"]:
+            assert name in message, f"{case_id}: {name} not in {message!r}"
+        return
     assert f"status code: {expect['status']}" in message
     if "error_uri" in expect and expect["error_uri"] not in message:
         raise KnownGap(f"{case_id}: error_uri missing from {message!r}")

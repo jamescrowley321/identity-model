@@ -1144,6 +1144,19 @@ a JSON object body is kept on `rejected_token`, so a rotated refresh token is
 not lost. The value of `token_type` is not checked here; compare
 it with the types you support before using the token.
 
+### A token exchange response must carry `issued_token_type` ([#1232](https://github.com/jamescrowley321/identity-model/issues/1232))
+
+RFC 8693 §2.2.1 makes `issued_token_type` REQUIRED in a successful token
+exchange response. `exchange_token` (sync and async) now fails a `2xx`
+response whose `issued_token_type` is missing, `null`, empty or not a string,
+alongside the `access_token` and `token_type` checks it already made. The
+failed `TokenExchangeResponse` lists the missing members in `error` and has
+`error_kind` `TokenErrorKind.INVALID_TOKEN_RESPONSE`, as does a `2xx` body
+that is not a JSON object. In 4.x such a response was successful with
+`issued_token_type` `None`. `TokenExchangeResponse` gains the `error_kind`
+field (`None` on an OAuth error response). A successful response's
+`issued_token_type` is always a non-empty string.
+
 ### Public clients must send a `code_verifier`
 
 RFC 9700 §2.1.1: "Public clients MUST use PKCE". An authorization code

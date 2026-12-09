@@ -212,12 +212,8 @@
     },
     {
       "kind": "invalid_token_response",
-      "python": "Failed response listing the missing members",
+      "python": "Failed response listing the missing members, error_kind TokenErrorKind.INVALID_TOKEN_RESPONSE",
       "when": "A success body without access_token, token_type or issued_token_type.",
-      "python_status": {
-        "status": "diverges",
-        "note": "A missing issued_token_type (REQUIRED, RFC 8693 §2.2.1) is tolerated."
-      },
       "go": {
         "status": "matches",
         "note": "token_type and issued_token_type are required."

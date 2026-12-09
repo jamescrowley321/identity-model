@@ -12,7 +12,7 @@ from ..logging_config import logger
 from ..logging_utils import redact_url
 from .client_auth import apply_client_auth
 from .error_handlers import raise_configuration_error
-from .models import TokenExchangeRequest, TokenExchangeResponse
+from .models import TokenErrorKind, TokenExchangeRequest, TokenExchangeResponse
 from .validators import validate_absolute_uri_without_fragment
 
 
@@ -157,10 +157,30 @@ def _parse_error_response(response: httpx.Response) -> str:
     )
 
 
+#: The success-response members RFC 6749 §5.1 and RFC 8693 §2.2.1 make
+#: REQUIRED, in the order a failure lists them.
+_REQUIRED_MEMBERS = ("access_token", "token_type", "issued_token_type")
+
+
+def _invalid_token_response(error_msg: str) -> TokenExchangeResponse:
+    return TokenExchangeResponse(
+        is_successful=False,
+        error=error_msg,
+        error_kind=TokenErrorKind.INVALID_TOKEN_RESPONSE,
+    )
+
+
 def process_token_exchange_response(
     response: httpx.Response,
 ) -> TokenExchangeResponse:
-    """Process token exchange HTTP response."""
+    """Process token exchange HTTP response.
+
+    A success response that is not a JSON object with non-empty string
+    ``access_token``, ``token_type`` and ``issued_token_type`` members
+    (RFC 6749 §5.1, RFC 8693 §2.2.1) fails with
+    :attr:`TokenErrorKind.INVALID_TOKEN_RESPONSE`, the error naming the
+    missing members.
+    """
     logger.debug("Token exchange response status: %s", response.status_code)
 
     if response.is_success:
@@ -169,41 +189,37 @@ def process_token_exchange_response(
         except (json.JSONDecodeError, ValueError):
             error_msg = "Token exchange response has invalid JSON body"
             logger.error(error_msg)
-            return TokenExchangeResponse(is_successful=False, error=error_msg)
+            return _invalid_token_response(error_msg)
 
         if not isinstance(data, dict):
             error_msg = (
                 f"Token exchange response is not a JSON object: {type(data).__name__}"
             )
             logger.error(error_msg)
-            return TokenExchangeResponse(is_successful=False, error=error_msg)
+            return _invalid_token_response(error_msg)
 
-        # RFC 6749 §5.1 + RFC 8693 §2.2.1: validate REQUIRED fields
-        missing: list[str] = []
-        if not isinstance(data.get("access_token"), str) or not data["access_token"]:
-            missing.append("access_token")
-        if not isinstance(data.get("token_type"), str) or not data["token_type"]:
-            missing.append("token_type")
-
+        # RFC 6749 §5.1 + RFC 8693 §2.2.1: access_token, token_type and
+        # issued_token_type are REQUIRED; a missing, null, empty or
+        # non-string member counts as missing.
+        missing = [
+            name
+            for name in _REQUIRED_MEMBERS
+            if not isinstance(data.get(name), str) or not data[name]
+        ]
         if missing:
             error_msg = (
-                f"Token exchange response missing required fields "
-                f"per RFC 6749 Section 5.1: {', '.join(missing)}"
+                "Token exchange response missing required fields per "
+                "RFC 6749 Section 5.1 and RFC 8693 Section 2.2.1: "
+                f"{', '.join(missing)}"
             )
             logger.error(error_msg)
-            return TokenExchangeResponse(is_successful=False, error=error_msg)
-
-        # RFC 8693 §2.2.1: issued_token_type is REQUIRED but we tolerate
-        # its absence for non-compliant servers; validate type when present
-        issued_token_type = data.get("issued_token_type")
-        if issued_token_type is not None and not isinstance(issued_token_type, str):
-            issued_token_type = None
+            return _invalid_token_response(error_msg)
 
         logger.info("Token exchange successful")
         return TokenExchangeResponse(
             is_successful=True,
             token=data,
-            issued_token_type=issued_token_type,
+            issued_token_type=data["issued_token_type"],
         )
 
     error_msg = _parse_error_response(response)
