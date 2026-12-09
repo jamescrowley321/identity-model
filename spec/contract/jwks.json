@@ -155,20 +155,12 @@
         }
       ],
       "go": {
-        "name": "lookup",
-        "status": "diverges",
-        "note": "Takes the first same-kid signing key whatever its kty/alg/crv.",
-        "issues": [
-          1153
-        ]
+        "name": "lookupSigning",
+        "status": "matches"
       },
       "rust": {
         "name": "find_signing",
-        "status": "diverges",
-        "note": "Takes the first same-kid signing key whatever its kty/alg/crv.",
-        "issues": [
-          1153
-        ]
+        "status": "matches"
       }
     },
     {
