@@ -9,7 +9,7 @@ py-identity-model is a production-grade OIDC/OAuth2.0 helper library for Python 
 
 **Key Design Philosophy:**
 - **Dual API Design**: Synchronous (`py_identity_model`) and asynchronous (`py_identity_model.aio`) APIs with shared business logic
-- **Thread Safety**: Sync API uses thread-local storage for HTTP clients; async API uses singleton with lock protection
+- **Thread Safety**: Sync API uses thread-local storage for HTTP clients; async API keeps one client per running event loop, created under a lock
 - **Modular Architecture**: Clean separation between HTTP layer, business logic (`core/`), and API surface
 - **Production Ready**: Used in production for years as foundation for Flask/FastAPI middleware
 
@@ -104,7 +104,7 @@ py/src/py_identity_model/
 │   ├── token_validation.py # Sync token validation
 │   └── userinfo.py         # Sync UserInfo endpoint operations
 ├── aio/                     # Asynchronous API implementations
-│   ├── http_client.py      # Singleton async HTTP client (lock-protected)
+│   ├── http_client.py      # Default async HTTP client, one per event loop (lock-protected)
 │   ├── discovery.py        # Async discovery document operations
 │   ├── jwks.py             # Async JWKS operations
 │   ├── token_client.py     # Async token endpoint operations
@@ -135,7 +135,7 @@ py/src/py_identity_model/
 
 1. **HTTP Client Management**
    - **Sync API**: Each thread gets its own HTTP client via `threading.local()`. See `sync/http_client.py:get_http_client()`
-   - **Async API**: Single shared client per process with lock-protected initialization. See `aio/http_client.py:get_async_http_client()`
+   - **Async API**: One client per running event loop (httpx pooled connections are loop-bound; #1285), lock-protected initialization. See `aio/http_client.py:get_async_http_client()`
    - Both use `httpx` with connection pooling and configurable timeouts/retries
 
 2. **Business Logic Separation**

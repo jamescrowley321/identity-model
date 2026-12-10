@@ -2,7 +2,7 @@
 
 Optional dependency injection for HTTP client lifecycle management.
 
-All public I/O functions accept an optional `http_client` parameter. When omitted (default), the library uses its built-in client management (module-level singleton for async, thread-local for sync). When provided, the injected client is used instead.
+All public I/O functions accept an optional `http_client` parameter. When omitted (default), the library uses its built-in client management (one client per running event loop for async, thread-local for sync). When provided, the injected client is used instead.
 
 ## Sync Client
 
