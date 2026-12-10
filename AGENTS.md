@@ -305,6 +305,12 @@ This repo is a `uv` workspace. Besides the core `py-identity-model` library
     `release.yml`); the resulting `fastapi-identity-model-v*` tag triggers
     `.github/workflows/release-fastapi.yml`, which publishes to PyPI via
     trusted publishing.
+  - **`py/uv.lock` rides in the release commit.** uv records each workspace
+    member's own version in the lock, so both Python configs (core and
+    fastapi) set `build_command` to `tools/sync_uv_lock_version.py`, which
+    rewrites that one entry (PEP 440 normalized: `0.4.0-a.1` → `0.4.0a1`), and
+    list `py/uv.lock` in `assets` so it lands in the commit the tag points at.
+    Without it every `uv run` after a release rewrites the lock (#1289).
   - **Commit convention:** scope every commit that belongs to a non-Python
     release track. A custom scope-routed parser (`tools/release_parsers.py`)
     drops commits scoped `(fastapi)`, `(go)`, `(rust)`, `(node)`, `(spec)`,
