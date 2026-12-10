@@ -296,29 +296,37 @@ The library default sync client is one process-wide `HTTPClient` built from
 - Each client has its own connection pool
 - Acceptable trade-off for thread safety
 
-#### Asynchronous API: Singleton Client
+#### Asynchronous API: One Pool per Event Loop
 
 All async operations without `http_client=` share the library default
-`AsyncHTTPClient`, whose `httpx.AsyncClient` is created once under a lock.
+`AsyncHTTPClient`. It holds one `httpx.AsyncClient` per running event loop,
+each created on first use on that loop, under a lock. httpx pooled connections
+belong to the loop that opened them, so a pool must not be shared across loops
+(#1285). A process with a single loop, the usual case, has exactly one.
 
 **Benefits:**
-- ✅ **Shared connection pool**: All async operations share connections
-- ✅ **Memory efficient**: Single client for all async operations
+- ✅ **Shared connection pool**: All async operations on a loop share connections
+- ✅ **Safe across loops**: A second loop (for example on a worker thread) never reuses a connection opened on another loop
 - ✅ **No I/O locks**: Lock only used during initialization
 - ✅ **Optimal for async**: Matches async/await concurrency model
 
-**Shared Connection Pool:**
-- Max Connections: 100 (shared across all async operations)
-- Max Keepalive: 20 connections (shared)
+**Connection Pool (per loop):**
+- Max Connections: 100
+- Max Keepalive: 20 connections
 - Timeout: 30 seconds
+
+Call `await close_async_http_client()` on each loop that used the default
+client when shutting it down; it closes that loop's pool only. A client you
+pass as `http_client=` is yours: share it across loops only if you accept the
+same hazard.
 
 #### Performance Comparison
 
-| Aspect | Sync (Thread-Local) | Async (Singleton) |
+| Aspect | Sync (Thread-Local) | Async (Per Loop) |
 |--------|---------------------|-------------------|
-| Clients Created | One per thread | One per process |
-| Connection Pool | Per-thread | Shared process-wide |
-| Memory Usage | Higher (multiple clients) | Lower (single client) |
+| Clients Created | One per thread | One per running event loop |
+| Connection Pool | Per-thread | Per event loop |
+| Memory Usage | Higher (multiple clients) | Lower (one client per loop) |
 | Lock Contention | None (thread-local) | None (during I/O) |
 | Best For | Multi-threaded apps | Async/await apps |
 
