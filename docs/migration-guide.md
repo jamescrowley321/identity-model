@@ -431,8 +431,8 @@ Both sync and async implementations manage HTTP clients differently for optimal 
 
 | Aspect | Sync | Async |
 |--------|------|-------|
-| Client Storage | Thread-local (`threading.local()`) | Singleton per process |
-| Connection Pooling | Per thread | Shared across all async operations |
+| Client Storage | Thread-local (`threading.local()`) | One per running event loop |
+| Connection Pooling | Per thread | Shared across async operations on the same loop |
 | Thread Safety | Isolated per thread | Lock-protected initialization |
 | Resource Management | Auto-created, manually closeable | Auto-created, manually closeable |
 

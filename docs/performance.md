@@ -293,42 +293,47 @@ def get_http_client() -> httpx.Client:
 - Each client has its own connection pool
 - Acceptable trade-off for thread safety
 
-#### Asynchronous API: Singleton Client
+#### Asynchronous API: One Client per Event Loop
 
-All async operations share a single HTTP client per process:
+All async operations on the same event loop share one HTTP client. httpx pooled
+connections belong to the loop that opened them, so each running loop gets its
+own client (#1285). A process with a single loop, the usual case, has exactly one:
 
 ```python
-_async_http_client: httpx.AsyncClient | None = None
-_async_client_lock = threading.Lock()
+_clients_by_loop: WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]
+_async_client_creation_lock = threading.Lock()
 
-async def get_async_http_client() -> httpx.AsyncClient:
-    """Get or create the singleton async HTTP client."""
-    global _async_http_client
-    if _async_http_client is None:
-        with _async_client_lock:  # Thread-safe initialization
-            if _async_http_client is None:
-                _async_http_client = httpx.AsyncClient(...)
-    return _async_http_client
+def get_async_http_client() -> httpx.AsyncClient:
+    """Get or create the default async HTTP client for the running loop."""
+    loop = asyncio.get_running_loop()
+    client = _clients_by_loop.get(loop)
+    if client is None or client.is_closed:
+        with _async_client_creation_lock:  # Thread-safe initialization
+            ...  # double-check, then create and store the loop's client
+    return client
 ```
 
 **Benefits:**
-- ✅ **Shared connection pool**: All async operations share connections
-- ✅ **Memory efficient**: Single client for all async operations
+- ✅ **Shared connection pool**: All async operations on a loop share connections
+- ✅ **Safe across loops**: A second loop (for example on a worker thread) never reuses a connection opened on another loop
 - ✅ **No I/O locks**: Lock only used during initialization
 - ✅ **Optimal for async**: Matches async/await concurrency model
 
-**Shared Connection Pool:**
-- Max Connections: 100 (shared across all async operations)
-- Max Keepalive: 20 connections (shared)
+**Connection Pool (per loop):**
+- Max Connections: 100
+- Max Keepalive: 20 connections
 - Timeout: 30 seconds
+
+Call `await close_async_http_client()` on each loop that used the default client
+when shutting it down; it closes that loop's client only.
 
 #### Performance Comparison
 
-| Aspect | Sync (Thread-Local) | Async (Singleton) |
+| Aspect | Sync (Thread-Local) | Async (Per Loop) |
 |--------|---------------------|-------------------|
-| Clients Created | One per thread | One per process |
-| Connection Pool | Per-thread | Shared process-wide |
-| Memory Usage | Higher (multiple clients) | Lower (single client) |
+| Clients Created | One per thread | One per running event loop |
+| Connection Pool | Per-thread | Per event loop |
+| Memory Usage | Higher (multiple clients) | Lower (one client per loop) |
 | Lock Contention | None (thread-local) | None (during I/O) |
 | Best For | Multi-threaded apps | Async/await apps |
 
