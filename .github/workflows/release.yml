@@ -133,6 +133,11 @@ jobs:
             echo "released=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Backstop only. py/uv.lock is now synced INSIDE the version commit, by
+      # PSR's build_command (tools/sync_uv_lock_version.py) with the lock listed
+      # in `assets` (py/pyproject.toml), so the py-v* tag points at a tree uv
+      # agrees with and this step normally reports "already up to date". It
+      # still catches any other drift, in a commit that lands after the tag.
       - name: Sync uv.lock with released version
         if: steps.release.outputs.released == 'true'
         run: |
