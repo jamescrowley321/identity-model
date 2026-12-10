@@ -316,7 +316,9 @@ belong to the loop that opened them, so a pool must not be shared across loops
 - Timeout: 30 seconds
 
 Call `await close_async_http_client()` on each loop that used the default
-client when shutting it down; it closes that loop's pool only. A client you
+client when shutting it down. It closes that loop's pool, leaves other loops'
+pools open, and also closes the pool created outside any running loop, if there
+is one. A client you
 pass as `http_client=` is yours: share it across loops only if you accept the
 same hazard.
 

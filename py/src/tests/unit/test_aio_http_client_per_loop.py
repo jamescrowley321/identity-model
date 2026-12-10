@@ -20,6 +20,7 @@ import asyncio
 import gc
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -158,6 +159,27 @@ def _run_on_new_thread(coro_factory: Any, timeout: float = 15.0) -> Any:
     return result["value"]
 
 
+@pytest.fixture
+def quiet_finalizers() -> Iterator[None]:
+    """Keep finalizer warnings of orphaned sockets away from pytest.
+
+    A loop closed without closing its client leaves sockets that only garbage
+    collection reclaims, each with a ResourceWarning. That is the scenario
+    under test, not a defect. Automatic collection can run at any point in the
+    test, and pytest turns unraisable warnings into errors
+    (``filterwarnings = error``) outside the reach of a per-test filter. So
+    the hook is replaced for the whole test, and the leftovers are collected
+    before it is restored.
+    """
+    previous = sys.unraisablehook
+    sys.unraisablehook = lambda _unraisable: None
+    try:
+        yield
+        gc.collect()
+    finally:
+        sys.unraisablehook = previous
+
+
 async def _clear_caches() -> None:
     await clear_discovery_cache()
     await clear_jwks_cache()
@@ -206,9 +228,7 @@ class TestDefaultClientPerLoop:
             loop_a.run(close_async_http_client())
             loop_a.stop()
 
-    # Loop A is closed without closing its client, so its pooled sockets can
-    # only be reclaimed by garbage collection: expected for this scenario.
-    @pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+    @pytest.mark.usefixtures("quiet_finalizers")
     def test_refresh_after_first_loop_closed(self, local_idp):
         """A loop that has gone away must not poison the default client, and
         its client is pruned rather than kept alive by its own connections."""
@@ -227,7 +247,6 @@ class TestDefaultClientPerLoop:
 
         assert _run_on_new_thread(refresh_and_validate)["sub"] == "u1"
         assert loop_a.loop not in _clients_by_loop()
-        gc.collect()
 
     def test_each_running_loop_gets_its_own_client(self):
         loop_a, loop_b = _LoopThread(), _LoopThread()
@@ -255,11 +274,12 @@ class TestDefaultClientPerLoop:
         try:
             a = loop_a.run(get())
             b = loop_b.run(get())
-            # Called from loop B, which never touched the shared cleanup
-            # lock first — must not raise "bound to a different event loop".
             loop_a.run(close_async_http_client())
-            loop_b.run(close_async_http_client())
             assert a.is_closed
+            assert not b.is_closed
+            # Closing from a second loop must not raise "bound to a
+            # different event loop" (the old module-level asyncio.Lock).
+            loop_b.run(close_async_http_client())
             assert b.is_closed
             # A closed loop client is replaced on next use.
             assert loop_a.run(get()) is not a
@@ -268,9 +288,32 @@ class TestDefaultClientPerLoop:
             loop_a.stop()
             loop_b.stop()
 
-    # gc.collect() also reaps sockets leaked by unrelated tests on this
-    # worker; their unraisable warnings are not this test's concern.
-    @pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+    def test_close_failure_does_not_leak_the_other_client(self):
+        """If one client's aclose() raises, the other is still closed and
+        the error still reaches the caller."""
+        no_loop_client = get_async_http_client()
+        loop = asyncio.new_event_loop()
+
+        async def get() -> Any:
+            return get_async_http_client()
+
+        loop_client = loop.run_until_complete(get())
+
+        async def boom() -> None:
+            raise RuntimeError("aclose failed")
+
+        loop_client.aclose = boom  # type: ignore[method-assign]
+        try:
+            with pytest.raises(RuntimeError, match="aclose failed"):
+                loop.run_until_complete(close_async_http_client())
+            assert no_loop_client.is_closed
+            assert loop not in _clients_by_loop()
+            assert aio_http._get_default()._http is None
+        finally:
+            loop.close()
+
+    # gc.collect() here can also reap sockets leaked by unrelated tests.
+    @pytest.mark.usefixtures("quiet_finalizers")
     def test_client_forgotten_when_loop_is_collected(self):
         loop = asyncio.new_event_loop()
 

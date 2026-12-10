@@ -121,14 +121,28 @@ class _DefaultAsyncHTTPClient(AsyncHTTPClient):
             self._by_loop.pop(loop, None)
 
     async def close(self) -> None:
-        """Close the calling loop's client, and the no-loop client if any."""
+        """Close the calling loop's client, and the no-loop client if any.
+
+        Other loops' clients stay open. The no-loop client is the one
+        ``.client`` returns outside a running loop; if it was used on a
+        different loop, closing it can raise that loop's error. Each client is
+        closed independently: if one ``aclose()`` fails, the other is still
+        closed, and the first error is raised afterwards.
+        """
         loop = asyncio.get_running_loop()
         with self._creation_lock:
-            clients = [self._by_loop.pop(loop, None), self._http]
+            clients = [
+                http
+                for http in (self._by_loop.pop(loop, None), self._http)
+                if http is not None
+            ]
             self._http = None
-        for http in clients:
-            if http is not None:
-                await http.aclose()
+        results = await asyncio.gather(
+            *(http.aclose() for http in clients), return_exceptions=True
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
     def forget_connections(self) -> None:
         """Drop the underlying clients without closing them (testing only)."""

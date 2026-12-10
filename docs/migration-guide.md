@@ -16,7 +16,7 @@ py-identity-model v1.2.0 introduced full async/await support while maintaining 1
 |--------|-------------|--------------|
 | Import from | `py_identity_model` | `py_identity_model.aio` |
 | Function calls | Regular function calls | `await` function calls |
-| HTTP Client | Thread-local `httpx.Client` | Singleton `httpx.AsyncClient` |
+| HTTP Client | Thread-local `httpx.Client` | One `httpx.AsyncClient` per event loop |
 | HTTP library | `httpx` (sync) | `httpx.AsyncClient` |
 | Best for | Scripts, CLI, Flask, Django | FastAPI, Starlette, high-concurrency apps |
 

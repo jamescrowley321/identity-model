@@ -6,7 +6,8 @@ All public I/O functions accept an optional `http_client` parameter. When it is
 omitted, the library default client is used: one process-wide `HTTPClient` /
 `AsyncHTTPClient` built from `HTTPConfig()`, returned by
 `get_default_http_client()` / `get_default_async_http_client()`. The sync
-default client gives each thread its own `httpx.Client`.
+default client gives each thread its own `httpx.Client`; the async default
+client gives each running event loop its own `httpx.AsyncClient`.
 
 A client only sends requests. It takes its timeout, retries, TLS and JWKS
 size limits from an [`HTTPConfig`](config.md) and holds no cache: the discovery
