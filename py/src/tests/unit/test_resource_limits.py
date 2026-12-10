@@ -336,6 +336,45 @@ class TestAsyncCleanupLock:
         )
         # No error = no race
 
+    def test_close_from_a_second_event_loop(self, monkeypatch: pytest.MonkeyPatch):
+        """Concurrent closes work on one loop and then on another (#944).
+
+        A close guarded by an ``asyncio.Lock`` binds that lock to the first
+        loop on which an ``acquire`` has to wait, so closes on a second loop
+        raised "bound to a different event loop". The closes run concurrently
+        on each loop, and ``aclose`` yields once, so the first loop does
+        contend for any such lock.
+        """
+        real_aclose = httpx.AsyncClient.aclose
+
+        async def yielding_aclose(client: httpx.AsyncClient) -> None:
+            await asyncio.sleep(0)
+            await real_aclose(client)
+
+        monkeypatch.setattr(httpx.AsyncClient, "aclose", yielding_aclose)
+        _reset_async_http_client()
+        loop_a = asyncio.new_event_loop()
+        loop_b = asyncio.new_event_loop()
+
+        async def use_then_close() -> httpx.AsyncClient:
+            client = get_async_http_client()
+            await asyncio.gather(
+                close_async_http_client(),
+                close_async_http_client(),
+                close_async_http_client(),
+            )
+            return client
+
+        try:
+            client_a = loop_a.run_until_complete(use_then_close())
+            client_b = loop_b.run_until_complete(use_then_close())
+            assert client_a.is_closed
+            assert client_b.is_closed
+        finally:
+            loop_a.close()
+            loop_b.close()
+            _reset_async_http_client()
+
     @pytest.mark.asyncio
     async def test_close_then_recreate(self):
         """Client can be recreated after closing."""
