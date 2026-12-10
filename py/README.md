@@ -59,7 +59,7 @@ uv add py-identity-model
 ### Architecture
 
 - **Dual API**: Synchronous (`py_identity_model`) and asynchronous (`py_identity_model.aio`)
-- **Thread-safe**: Sync uses thread-local HTTP clients; async uses singleton with lock protection
+- **Thread-safe**: Sync uses thread-local HTTP clients; async uses one client per running event loop, created under a lock
 - **Modular**: Shared business logic in `core/`, thin sync/async HTTP wrappers
 - **Connection pooling**: httpx-based with configurable timeouts and retry logic
 

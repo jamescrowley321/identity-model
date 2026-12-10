@@ -8,8 +8,10 @@ the library reads no environment variables.
 
 The library default client (:func:`get_default_async_http_client`) is one
 process-wide :class:`AsyncHTTPClient` built from ``HTTPConfig()`` and used by
-every entry point called without ``http_client=``. A forked child gets a new
-default client rather than the parent's connections.
+every entry point called without ``http_client=``. It holds one connection
+pool per running event loop, because httpx pooled connections belong to the
+loop that opened them (#1285). A forked child gets a new default client rather
+than the parent's connections.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import asyncio
 from functools import wraps
 import threading
 from typing import TYPE_CHECKING, Concatenate, ParamSpec
+from weakref import WeakKeyDictionary
 
 import httpx
 
@@ -47,9 +50,20 @@ _P = ParamSpec("_P")
 class _DefaultAsyncHTTPClient(AsyncHTTPClient):
     """The library default async client.
 
-    The underlying ``httpx.AsyncClient`` is created on first use (under a
-    thread lock, so concurrent first use from several threads builds one).
-    :meth:`close` closes it and the next use builds a new one.
+    Holds one underlying ``httpx.AsyncClient`` per running event loop
+    (#1285). httpx pooled connections belong to the loop that opened them: a
+    keep-alive connection opened on loop A and reused on loop B fails with
+    "bound to a different event loop" (or "Event loop is closed" once A is
+    gone). The clients are keyed on the loop in a ``WeakKeyDictionary``, as
+    the cache locks are, so an entry goes when its loop is garbage-collected;
+    entries for closed loops are also pruned on the next creation, since a
+    client that pooled a connection references its loop through the socket
+    transport and would otherwise keep its own key alive. Used with no running
+    loop, it holds one client, as before.
+
+    Each client is created on first use on its loop (under a thread lock, so
+    concurrent first use from several threads builds one). :meth:`close`
+    closes the calling loop's client and the next use builds a new one.
 
     Holds no ``asyncio`` primitive, so it can be closed from any event loop
     (#944): :meth:`close` takes the client out under the thread lock, and
@@ -61,29 +75,80 @@ class _DefaultAsyncHTTPClient(AsyncHTTPClient):
         self._owned = True
         self._trust_scope = owned_trust_scope(config)
         self._closed = False
+        # The client used when no event loop is running.
         self._http: httpx.AsyncClient | None = None
+        self._by_loop: WeakKeyDictionary[
+            asyncio.AbstractEventLoop, httpx.AsyncClient
+        ] = WeakKeyDictionary()
         self._creation_lock = threading.Lock()
 
     @property
     def client(self) -> httpx.AsyncClient:
-        http = self._http
-        if http is not None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        if loop is None:
+            http = self._http
+            if http is not None:
+                return http
+            with self._creation_lock:
+                if self._http is None:
+                    self._http = build_async_httpx_client(self._config)
+                return self._http
+
+        http = self._by_loop.get(loop)
+        if http is not None and not http.is_closed:
             return http
         with self._creation_lock:
-            if self._http is None:
-                self._http = build_async_httpx_client(self._config)
-            return self._http
+            http = self._by_loop.get(loop)
+            if http is not None and not http.is_closed:
+                return http
+            self._prune_closed_loops()
+            http = build_async_httpx_client(self._config)
+            self._by_loop[loop] = http
+            return http
+
+    def _prune_closed_loops(self) -> None:
+        """Forget clients whose loop is closed. Caller holds the creation lock.
+
+        Their connections cannot be closed from here (``aclose`` needs the
+        dead loop), so the client is dropped and its sockets go with garbage
+        collection.
+        """
+        for loop in [loop for loop in self._by_loop if loop.is_closed()]:
+            self._by_loop.pop(loop, None)
 
     async def close(self) -> None:
+        """Close the calling loop's client, and the no-loop client if any.
+
+        Other loops' clients stay open. The no-loop client is the one
+        ``.client`` returns outside a running loop; if it was used on a
+        different loop, closing it can raise that loop's error. Each client is
+        closed independently: if one ``aclose()`` fails, the other is still
+        closed, and the first error is raised afterwards.
+        """
+        loop = asyncio.get_running_loop()
         with self._creation_lock:
-            http, self._http = self._http, None
-        if http is not None:
-            await http.aclose()
+            clients = [
+                http
+                for http in (self._by_loop.pop(loop, None), self._http)
+                if http is not None
+            ]
+            self._http = None
+        results = await asyncio.gather(
+            *(http.aclose() for http in clients), return_exceptions=True
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
     def forget_connections(self) -> None:
-        """Drop the underlying client without closing it (testing only)."""
+        """Drop the underlying clients without closing them (testing only)."""
         with self._creation_lock:
             self._http = None
+            self._by_loop.clear()
 
 
 _default_client: ProcessLocal[_DefaultAsyncHTTPClient] = ProcessLocal(
@@ -101,8 +166,9 @@ def get_default_async_http_client() -> AsyncHTTPClient:
     """Return the library default async client, built from ``HTTPConfig()``.
 
     Used by every async entry point called without ``http_client=``. One
-    instance and one connection pool per process; a forked child builds its
-    own and never uses the parent's connections.
+    instance per process, with one connection pool per running event loop
+    (#1285); a forked child builds its own and never uses the parent's
+    connections.
     """
     return _get_default()
 
@@ -214,6 +280,9 @@ def get_async_http_client() -> httpx.AsyncClient:
     """
     Get the ``httpx.AsyncClient`` of the library default client.
 
+    Inside a running event loop this is that loop's client: each loop gets
+    its own connection pool (#1285). With no running loop, one client.
+
     Returns:
         httpx.AsyncClient: Connection-pooled client built from ``HTTPConfig()``
 
@@ -304,12 +373,14 @@ def resolve_async_http_client(
 
 async def close_async_http_client() -> None:
     """
-    Close the default client's ``httpx.AsyncClient``.
+    Close the default client's ``httpx.AsyncClient`` for the running loop.
 
-    This should be called when shutting down the application to properly
-    clean up resources. Not calling this will leave connections open, but
-    they will be cleaned up when the process exits. The next use builds a
-    new connection pool. Safe to call from any event loop.
+    This should be called when shutting down the application (on each event
+    loop that used the default client) to properly clean up resources. Not
+    calling this will leave connections open, but they will be cleaned up
+    when the process exits. The next use builds a new connection pool. Safe
+    to call from any event loop; it closes only that loop's client, plus the
+    client used outside a running loop, if there is one.
     """
     client = _default_client.peek()
     if client is not None:

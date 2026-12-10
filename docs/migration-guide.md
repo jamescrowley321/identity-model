@@ -16,7 +16,7 @@ py-identity-model v1.2.0 introduced full async/await support while maintaining 1
 |--------|-------------|--------------|
 | Import from | `py_identity_model` | `py_identity_model.aio` |
 | Function calls | Regular function calls | `await` function calls |
-| HTTP Client | Thread-local `httpx.Client` | Singleton `httpx.AsyncClient` |
+| HTTP Client | Thread-local `httpx.Client` | One `httpx.AsyncClient` per event loop |
 | HTTP library | `httpx` (sync) | `httpx.AsyncClient` |
 | Best for | Scripts, CLI, Flask, Django | FastAPI, Starlette, high-concurrency apps |
 
@@ -428,8 +428,8 @@ Both sync and async implementations manage HTTP clients differently for optimal 
 
 | Aspect | Sync | Async |
 |--------|------|-------|
-| Client Storage | Thread-local (`threading.local()`) | Singleton per process |
-| Connection Pooling | Per thread | Shared across all async operations |
+| Client Storage | Thread-local (`threading.local()`) | One per running event loop |
+| Connection Pooling | Per thread | Shared across async operations on the same loop |
 | Thread Safety | Isolated per thread | Lock-protected initialization |
 | Resource Management | Auto-created, manually closeable | Auto-created, manually closeable |
 
@@ -447,16 +447,17 @@ close_http_client()  # Closes client for current thread only
 ```
 
 ### Asynchronous API
-All async operations share a single HTTP client per process:
+All async operations on the same event loop share one HTTP client; each
+running loop gets its own, because httpx pooled connections are loop-bound:
 
 ```python
 from py_identity_model.aio.http_client import get_async_http_client, close_async_http_client
 
-# All async operations share this client
-client = get_async_http_client()  # Singleton
+# All async operations on this loop share this client
+client = get_async_http_client()  # One per running event loop
 
 # Optional cleanup
-await close_async_http_client()  # Closes the shared client
+await close_async_http_client()  # Closes the current loop's client
 ```
 
 **Important:** Sync and async HTTP clients are **completely separate**. Each manages its own connections independently.

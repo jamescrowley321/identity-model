@@ -67,7 +67,7 @@ response = await get_discovery_document(DiscoveryDocumentRequest(issuer=issuer))
 py_identity_model/
 ├── core/          # Shared business logic (protocol-agnostic, no I/O)
 ├── sync/          # Synchronous HTTP wrappers (thread-local clients)
-└── aio/           # Asynchronous HTTP wrappers (singleton client)
+└── aio/           # Asynchronous HTTP wrappers (one client per event loop)
 ```
 
 ## Documentation
