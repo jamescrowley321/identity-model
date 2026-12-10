@@ -312,18 +312,31 @@ async def close_async_http_client() -> None:
     creates a fresh client.
 
     Safe to call from any event loop and from several at once: each call
-    closes only the client belonging to its own loop, plus the process-wide
-    client created outside a running loop, if there is one. A client is
-    detached under a thread lock before it is closed, so concurrent calls
-    close it exactly once and no asyncio lock is bound to a single loop.
+    closes the client belonging to its own loop, and leaves other loops'
+    clients open. It also closes the process-wide client that
+    ``get_async_http_client()`` returns when called outside a running loop,
+    if one was created; if that client was used on a different loop, closing
+    it can raise that loop's error. A client is detached under a thread lock
+    before it is closed, so concurrent calls close it exactly once and no
+    asyncio lock is bound to a single loop.
+
+    Each client is closed independently: if one ``aclose()`` fails, the other
+    is still closed, and the first error is raised afterwards.
     """
     loop = asyncio.get_running_loop()
     with _async_client_creation_lock:
-        clients = [_clients_by_loop.pop(loop, None), _state["client"]]
+        clients = [
+            client
+            for client in (_clients_by_loop.pop(loop, None), _state["client"])
+            if client is not None
+        ]
         _state["client"] = None
-    for client in clients:
-        if client is not None:
-            await client.aclose()
+    results = await asyncio.gather(
+        *(client.aclose() for client in clients), return_exceptions=True
+    )
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
 
 
 def _reset_async_http_client() -> None:

@@ -325,7 +325,8 @@ def get_async_http_client() -> httpx.AsyncClient:
 - Timeout: 30 seconds
 
 Call `await close_async_http_client()` on each loop that used the default client
-when shutting it down; it closes that loop's client only.
+when shutting it down. It closes that loop's client, leaves other loops' clients
+open, and also closes the client created outside any running loop, if there is one.
 
 #### Performance Comparison
 
