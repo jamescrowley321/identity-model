@@ -11,7 +11,7 @@ dependencies = [
     # The code under test, always from this tree (see [tool.uv.sources]).
     "py-identity-model",
     "fastapi>=0.141.1",
-    "uvicorn>=0.54.0",
+    "uvicorn>=0.56.0",
     "httpx>=0.28.1",
     "python-multipart>=0.0.32",
     "cryptography>=50.0.0",
