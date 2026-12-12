@@ -1,3 +1,7 @@
+# Host ports default to the values below; the Makefile sets IM_CONF_*_PORT
+# (and a per-worktree compose project) so worktrees can run side by side.
+# nginx listens on the same port numbers inside the network, so the suite's
+# BASE_URL resolves identically from the host and from the RP containers.
 services:
   cert-init:
     image: alpine:3.20
@@ -23,8 +27,11 @@ services:
     build:
       context: ./nginx
     ports:
-      - "8443:8443"
-      - "8444:8444"
+      - "${IM_CONF_SUITE_PORT:-8443}:${IM_CONF_SUITE_PORT:-8443}"
+      - "${IM_CONF_MTLS_PORT:-8444}:${IM_CONF_MTLS_PORT:-8444}"
+    environment:
+      - IM_CONF_SUITE_PORT=${IM_CONF_SUITE_PORT:-8443}
+      - IM_CONF_MTLS_PORT=${IM_CONF_MTLS_PORT:-8444}
     networks:
       default:
         aliases:
@@ -48,11 +55,11 @@ services:
     # never verified and the tests never FINISHED (fixed in #764).
     image: registry.gitlab.com/openid/conformance-suite:release-v5.3.4
     environment:
-      - BASE_URL=https://localhost.emobix.co.uk:8443
+      - BASE_URL=https://localhost.emobix.co.uk:${IM_CONF_SUITE_PORT:-8443}
       # mTLS endpoints live on a second port; advertise them on the nginx alias
       # host (not the image default localhost:8444) so the RP container can reach
       # them through the proxy for the FAPI 2.0 mtls variant.
-      - BASE_MTLS_URL=https://localhost.emobix.co.uk:8444
+      - BASE_MTLS_URL=https://localhost.emobix.co.uk:${IM_CONF_MTLS_PORT:-8444}
       - MONGODB_HOST=mongodb
       - SPRING_PROFILES_ACTIVE=dev
       - OIDC_GOOGLE_CLIENTID=dummy
@@ -73,11 +80,14 @@ services:
       context: ..
       dockerfile: conformance/Dockerfile
     ports:
-      - "8888:8888"
+      - "${IM_CONF_RP_PORT:-8888}:8888"
     environment:
       - RP_HOST=0.0.0.0
       - RP_PORT=8888
-      - CONFORMANCE_SUITE_BASE_URL=https://localhost.emobix.co.uk:8443
+      # Browser-facing base URL (redirect_uri): the host port the runner uses.
+      - RP_BASE_URL=http://localhost:${IM_CONF_RP_PORT:-8888}
+      - CONFORMANCE_SUITE_BASE_URL=https://localhost.emobix.co.uk:${IM_CONF_SUITE_PORT:-8443}
+      - CONFORMANCE_SUITE_MTLS_BASE_URL=https://localhost.emobix.co.uk:${IM_CONF_MTLS_PORT:-8444}
       # OP-facing address for request_uri (JAR): the OP fetches request objects
       # server-to-server, so it must reach the RP by compose service name.
       - RP_INTERNAL_BASE_URL=http://rp:8888
@@ -99,10 +109,10 @@ services:
       context: ..
       dockerfile: conformance/Dockerfile.fastapi
     ports:
-      - "8889:8889"
+      - "${IM_CONF_RP_FASTAPI_PORT:-8889}:8889"
     environment:
-      - RP_BASE_URL=http://localhost:8889
-      - CONFORMANCE_SUITE_BASE_URL=https://localhost.emobix.co.uk:8443
+      - RP_BASE_URL=http://localhost:${IM_CONF_RP_FASTAPI_PORT:-8889}
+      - CONFORMANCE_SUITE_BASE_URL=https://localhost.emobix.co.uk:${IM_CONF_SUITE_PORT:-8443}
       - SSL_CERT_FILE=/certs/nginx-selfsigned.crt
     volumes:
       - certs:/certs:ro

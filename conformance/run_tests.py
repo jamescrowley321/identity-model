@@ -135,6 +135,28 @@ def apply_rp_public_url(
     }
 
 
+def rebase_rp_urls(client_overrides: dict | None, rp_base_url: str) -> dict | None:
+    """Move the config's browser-facing RP URLs onto ``rp_base_url``.
+
+    The committed configs spell them on the default ``RP_BASE_URL``; a harness
+    published on another host port (per-worktree port offset) needs them on
+    its own origin. Values on any other origin are left alone.
+    """
+    if not client_overrides:
+        return client_overrides
+    default = RP_BASE_URL.rstrip("/") + "/"
+    target = rp_base_url.rstrip("/") + "/"
+
+    def rebase(value: object) -> object:
+        if isinstance(value, str) and value.startswith(default):
+            return target + value[len(default) :]
+        if isinstance(value, list):
+            return [rebase(item) for item in value]
+        return value
+
+    return {key: rebase(value) for key, value in client_overrides.items()}
+
+
 def rp_public_url_unreachable(rp_public_url: str) -> str | None:
     """Return why the harness is not usable at ``rp_public_url``, or ``None``.
 
@@ -1337,7 +1359,7 @@ def run_plan(
     # can verify its private_key_jwt assertions, and supplies the OP's own signing
     # keys (LoadServerJWKs). The private half never leaves the RP.
     client_overrides: dict | None = apply_rp_public_url(
-        config.get("client"), rp_public_url
+        rebase_rp_urls(config.get("client"), rp_base_url), rp_public_url
     )
     server_jwks: dict | None = None
     if fapi2:

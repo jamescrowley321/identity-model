@@ -23,8 +23,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const VECTORS_DIR: &str = "../spec/vectors";
-/// The node-oidc fixture that serves the canned HTTP vectors.
-const VECTOR_OP: &str = "http://localhost:9010";
+/// The node-oidc fixture that serves the canned HTTP vectors: host port
+/// `IM_NODE_OIDC_PORT` (exported by the Makefile), default 9010.
+fn vector_op() -> String {
+    let port = std::env::var("IM_NODE_OIDC_PORT").unwrap_or_else(|_| "9010".to_owned());
+    format!("http://localhost:{port}")
+}
 /// Bounds each request to the fixture itself (not the library's calls).
 const FIXTURE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Placeholder host in fixtures and expected results; the fixture serves it
@@ -759,12 +763,13 @@ async fn run_vector(capability: &str, label: &str, base: &str, v: &HttpVector) {
 #[ignore = "needs the node-oidc fixture: make test-integration-rust"]
 async fn spec_http_vectors() {
     implemented_http_capabilities_cannot_be_skipped();
+    let vector_op = vector_op();
     fixture_client()
-        .get(format!("{VECTOR_OP}/.well-known/openid-configuration"))
+        .get(format!("{vector_op}/.well-known/openid-configuration"))
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .unwrap_or_else(|e| panic!("node-oidc fixture not reachable at {VECTOR_OP}: {e}"));
+        .unwrap_or_else(|e| panic!("node-oidc fixture not reachable at {vector_op}: {e}"));
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock")
@@ -820,7 +825,7 @@ async fn spec_http_vectors() {
                     v.name.clone()
                 };
                 let label = format!("{id} ({key})");
-                let base = format!("{VECTOR_OP}/v/{run}/{capability}/{id}/{key}");
+                let base = format!("{vector_op}/v/{run}/{capability}/{id}/{key}");
                 run_vector(capability, &label, &base, &v).await;
                 executed += 1;
             }
