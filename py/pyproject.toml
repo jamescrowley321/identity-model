@@ -205,7 +205,7 @@ ignore = [
 # excluded paths), the F-07 marker pair, http_client, cache, settings and one
 # shared AuthOptions. New validation options go on AuthOptions, not here.
 "packages/fastapi-identity-model/fastapi_identity_model/middleware.py" = ["PLR0913"]
-"packages/fastapi-identity-model/fastapi_identity_model/ws.py" = ["PLR0913"]
+"packages/fastapi-identity-model/fastapi_identity_model/websocket.py" = ["PLR0913"]
 # Likewise oidc_settings_from_env in the FastAPI package.
 "packages/fastapi-identity-model/fastapi_identity_model/config_helpers.py" = ["TID251"]
 "src/tests/unit/test_ssl_config.py" = [

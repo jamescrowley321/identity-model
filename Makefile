@@ -282,7 +282,10 @@ build-fastapi: ## Build the fastapi-identity-model wheel + sdist
 .PHONY: publish-parity
 publish-parity: ## CONS-2.5: prove the /py build packages byte-for-byte vs the latest PyPI release
 	$(UVROOT) python tools/publish_parity.py --package py-identity-model
-	$(UVROOT) python tools/publish_parity.py --package fastapi-identity-model
+	# rp.py/ws.py renamed in #1146; delete these once a baseline without them is published.
+	$(UVROOT) python tools/publish_parity.py --package fastapi-identity-model \
+		--allow-dropped fastapi_identity_model/rp.py \
+		--allow-dropped fastapi_identity_model/ws.py
 
 .PHONY: mutation-security
 mutation-security: ## Mutation-test changed security modules vs BASE (Epic 19 G.1)
