@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     # The code under test, always from this tree (see [tool.uv.sources]).
     "py-identity-model",
-    "fastapi>=0.141.1",
+    "fastapi>=0.167.0",
     "uvicorn>=0.56.0",
     "httpx>=0.28.1",
     "python-multipart>=0.0.32",
@@ -19,7 +19,7 @@ dependencies = [
     # idna>=3.20 remediates CVE-2026-45409 (IDNA DoS via idna.encode());
     # anyio>=4.14.2 remediates CVE-2026-64847 and CVE-2026-63374;
     # certifi>=2026.10.18 remediates CVE-2026-144304.
-    "idna>=3.20",
+    "idna>=3.22",
     "anyio>=4.14.2",
     "certifi>=2026.10.18",
 ]
@@ -33,7 +33,7 @@ dev = [
     "pytest>=8.3.2",
     "respx>=0.21.0",
     "PyJWT>=2.14.0",
-    "playwright>=1.40",
+    "playwright>=1.66.0",
 ]
 
 [tool.uv]
