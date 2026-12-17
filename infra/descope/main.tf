@@ -12,7 +12,7 @@ terraform {
   required_providers {
     descope = {
       source  = "descope/descope"
-      version = "~> 1.4"
+      version = "~> 1.5"
     }
     # TRANSITIONAL — delete this entry, its provider block below, and its
     # .terraform.lock.hcl entry once the migration apply has run.
