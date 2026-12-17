@@ -53,7 +53,7 @@ jobs:
           python-version: 3.13
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install dependencies
         run: make ci-setup
@@ -76,11 +76,11 @@ jobs:
           COMMITS=$(git log --format="%s" ${BASE_SHA}..${HEAD_SHA})
 
           # Determine bump type based on conventional commits
-          if echo "$COMMITS" | grep -qE "^(feat|fix|perf)(\(.+\))?!:|^BREAKING CHANGE:"; then
+          if grep -qE "^(feat|fix|perf)(\(.+\))?!:|^BREAKING CHANGE:" <<< "$COMMITS"; then
             BUMP="major"
-          elif echo "$COMMITS" | grep -qE "^feat(\(.+\))?:"; then
+          elif grep -qE "^feat(\(.+\))?:" <<< "$COMMITS"; then
             BUMP="minor"
-          elif echo "$COMMITS" | grep -qE "^(fix|perf)(\(.+\))?:"; then
+          elif grep -qE "^(fix|perf)(\(.+\))?:" <<< "$COMMITS"; then
             BUMP="patch"
           else
             BUMP="patch"
@@ -146,7 +146,7 @@ jobs:
           done
 
       - name: Create GitHub Pre-release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ steps.vars.outputs.version }}
           prerelease: true

@@ -187,7 +187,7 @@ capture, for example, skips unless a reachable receiver URL is configured.
 ## Testing Against Zitadel
 
 Zitadel ships as a **local Docker fixture** — no cloud account or credentials
-required. See [`infra/zitadel/README.md`](../../../../infra/zitadel/README.md)
+required. See [`infra/zitadel/README.md`](https://github.com/jamescrowley321/identity-model/blob/main/infra/zitadel/README.md)
 for its clients, test user and capabilities.
 
 ### Running Tests

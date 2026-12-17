@@ -2,6 +2,56 @@
 
 <!-- version list -->
 
+## v4.1.3 (2026-12-10)
+
+### Bug Fixes
+
+- **py**: Close each default async client independently
+  ([#1286](https://github.com/jamescrowley321/identity-model/pull/1286),
+  [`88e0894`](https://github.com/jamescrowley321/identity-model/commit/88e0894f9370f6b87c5eb70634c96c3047fa93c8))
+
+- **py**: Give each event loop its own default async HTTP client
+  ([#1286](https://github.com/jamescrowley321/identity-model/pull/1286),
+  [`88e0894`](https://github.com/jamescrowley321/identity-model/commit/88e0894f9370f6b87c5eb70634c96c3047fa93c8))
+
+### Chores
+
+- Sync uv.lock with 4.1.2 ([#1274](https://github.com/jamescrowley321/identity-model/pull/1274),
+  [`f2d02ce`](https://github.com/jamescrowley321/identity-model/commit/f2d02ce71768922db98924a25352c432133cc833))
+
+- **deps)(deps**: Bump py-identity-model
+  ([#1279](https://github.com/jamescrowley321/identity-model/pull/1279),
+  [`071ab2d`](https://github.com/jamescrowley321/identity-model/commit/071ab2d62f076d34cabb9471d55b71ab25ed4f05))
+
+### Continuous Integration
+
+- Read commit subjects from a here-string in the prerelease bump
+  ([#1274](https://github.com/jamescrowley321/identity-model/pull/1274),
+  [`f2d02ce`](https://github.com/jamescrowley321/identity-model/commit/f2d02ce71768922db98924a25352c432133cc833))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1278](https://github.com/jamescrowley321/identity-model/pull/1278),
+  [`04a76db`](https://github.com/jamescrowley321/identity-model/commit/04a76dbb0a447371265da9cc89ab200092be9d62))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1277](https://github.com/jamescrowley321/identity-model/pull/1277),
+  [`4c68128`](https://github.com/jamescrowley321/identity-model/commit/4c68128ef45fbebf9a061e5d1c51b29acb98a47c))
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1276](https://github.com/jamescrowley321/identity-model/pull/1276),
+  [`59835ed`](https://github.com/jamescrowley321/identity-model/commit/59835edf98319f17e579ad94c4a41bfa51e89a05))
+
+- **deps)(deps**: Bump the github-actions group with 2 updates
+  ([#1275](https://github.com/jamescrowley321/identity-model/pull/1275),
+  [`3f595d1`](https://github.com/jamescrowley321/identity-model/commit/3f595d1f1414f93c056a1ce22b0c3934d3687c4f))
+
+### Documentation
+
+- Link the Zitadel fixture README by URL so the strict MkDocs build passes
+  ([#1273](https://github.com/jamescrowley321/identity-model/pull/1273),
+  [`502f663`](https://github.com/jamescrowley321/identity-model/commit/502f6639e02dae4be1c09f873f85de773ab15a60))
+
+
 ## v4.1.2 (2026-12-05)
 
 ### Bug Fixes

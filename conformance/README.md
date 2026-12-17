@@ -22,11 +22,47 @@ make conformance-build    # Build containers
 make conformance-up       # Start the suite + RP harness
 make conformance-down     # Tear down
 
-# Run conformance tests:
-cd conformance
-python run_tests.py --plan basic-rp
-python run_tests.py --plan config-rp
+# Run conformance tests (from the repo root, in the harness's locked env):
+make conformance-test
+# or one plan at a time:
+uv run --frozen --project conformance python conformance/run_tests.py --plan basic-rp
+
+# The harness's own unit tests (conformance/tests):
+make conformance-test-harness
 ```
+
+## Dependencies
+
+`conformance/` is a uv project with its **own lockfile**, `conformance/uv.lock`.
+Every install path uses it with `--frozen`: both Dockerfiles
+(`uv sync --frozen --no-dev`), the `conformance.yml` and `conformance-hosted.yml`
+workflows, and the `make conformance-*` targets. There is no `requirements.txt`.
+
+- **Runtime** (`[project] dependencies`) — what the RP apps and `run_tests.py`
+  import: fastapi, uvicorn, httpx, python-multipart, cryptography, plus floors on
+  transitive idna, anyio and certifi that keep fixed advisories fixed.
+- **`fastapi-rp` group** — `fastapi-identity-model`, installed only by
+  `Dockerfile.fastapi`, so the plain RP image stays free of it.
+- **`dev` group** — the harness tests' extras (pytest, respx, PyJWT, playwright)
+  and `fastapi-rp`. Installed by `uv run`/`uv sync` by default; the images and
+  CI runs of the suite pass `--no-dev`.
+- **The code under test** — `py-identity-model` and `fastapi-identity-model` are
+  path sources (`../py`, `../py/packages/fastapi-identity-model`), so the
+  harness always tests the libraries in this tree, never a PyPI release.
+
+**Why its own lock and not a member of the `py/` workspace.** The Docker build
+context is the repo root, and `uv sync --frozen` against a workspace lock needs
+every member's `pyproject.toml` present — `py/`, `fastapi-identity-model`, and
+both `py/examples/*` apps — so each image would have to copy those just to
+install. With its own lock, an image copies `conformance/pyproject.toml` and
+`conformance/uv.lock` for the dependency layer, then only the package sources
+it actually tests. It also keeps the harness's web-server stack (uvicorn,
+python-multipart, playwright) out of the published library's resolution, the
+same reason `conformance/tests` is kept out of `py/src/tests`. Dependabot has a
+`uv` entry for `/conformance`, and osv-scanner reads `conformance/uv.lock`.
+
+To change a dependency, edit `conformance/pyproject.toml` and run
+`uv lock --project conformance`; commit both files.
 
 ## SSL Certificate Sharing
 

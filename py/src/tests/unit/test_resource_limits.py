@@ -2,7 +2,7 @@
 
 Covers:
 - #353: JWKS response size limit
-- #357: Async cleanup lock race
+- #357: Async cleanup lock race (the asyncio lock was later removed, #1285)
 - #376: JWKS max key count limit and KeyError guard
 """
 
@@ -13,8 +13,8 @@ from typing import ClassVar
 import httpx
 import pytest
 
+from py_identity_model.aio import http_client as aio_http_client
 from py_identity_model.aio.http_client import (
-    _cleanup_lock,
     _reset_async_http_client,
     close_async_http_client,
     get_async_http_client,
@@ -294,11 +294,14 @@ class TestJwksMissingKeysField:
 
 
 class TestAsyncCleanupLock:
-    """Verify the async cleanup lock is eagerly initialized."""
+    """Verify close is race-free without an event-loop-bound lock."""
 
-    def test_cleanup_lock_is_module_level(self):
-        """The cleanup lock should exist at module level, not lazily created."""
-        assert isinstance(_cleanup_lock, asyncio.Lock)
+    def test_no_module_level_asyncio_lock(self):
+        """A module-level asyncio.Lock binds to the first loop that awaits it,
+        so close from a second loop would raise (#944, #1285)."""
+        assert not any(
+            isinstance(v, asyncio.Lock) for v in vars(aio_http_client).values()
+        )
 
     @pytest.mark.asyncio
     async def test_concurrent_close_does_not_race(self):
