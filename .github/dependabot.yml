@@ -1,19 +1,31 @@
 version: 2
-# Dependabot runs daily and bundles all non-security updates into a single
-# grouped PR per ecosystem via the `groups:` config below. A dedicated
-# dependabot-auto-merge.yml workflow enables auto-merge (`gh pr merge --auto
-# --squash`) on these PRs so they merge themselves once all required CI
-# stages pass. Security alerts create their own PRs outside any group.
+# Dependabot runs weekly and bundles all non-security updates into a single
+# grouped PR per ecosystem and directory via the `groups:` config below. A
+# dedicated dependabot-auto-merge.yml workflow enables auto-merge (`gh pr merge
+# --auto --squash`) on these PRs so they merge themselves once all required CI
+# stages pass.
+#
+# Security updates are not grouped (`applies-to: version-updates`): each one
+# still arrives as its own PR as soon as the advisory lands, whatever the
+# schedule says.
+#
+# The schedule was daily until 2026-12. With one open PR per ecosystem, a daily
+# run superseded the previous day's group: anthropics/claude-code-action alone
+# produced #1276, #1277 and #1278 on three consecutive days.
+#
+# `prefix` plus `include: scope` yields `chore(deps):` / `ci(deps):`. Putting
+# the scope in the prefix as well produced the doubled `ci(deps)(deps):` titles.
 updates:
   - package-ecosystem: "uv"
     directory: "/py"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+      day: "monday"
       time: "03:00"
       timezone: "UTC"
     open-pull-requests-limit: 1
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     labels:
       - "dependencies"
@@ -29,12 +41,13 @@ updates:
   - package-ecosystem: "uv"
     directory: "/conformance"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+      day: "monday"
       time: "03:00"
       timezone: "UTC"
     open-pull-requests-limit: 1
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     labels:
       - "dependencies"
@@ -48,12 +61,13 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+      day: "monday"
       time: "03:00"
       timezone: "UTC"
     open-pull-requests-limit: 1
     commit-message:
-      prefix: "ci(deps)"
+      prefix: "ci"
       include: "scope"
     labels:
       - "dependencies"
