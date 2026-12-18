@@ -14,12 +14,12 @@ output "jwks_url" {
 }
 
 output "client_id" {
-  value       = descope_access_key.m2m.client_id
+  value       = descope_access_key.ci.client_id
   description = "M2M access key client ID"
 }
 
 output "client_secret" {
-  value       = descope_access_key.m2m.cleartext
+  value       = descope_access_key.ci.cleartext
   sensitive   = true
   description = "M2M access key secret (only available at creation time)"
 }
