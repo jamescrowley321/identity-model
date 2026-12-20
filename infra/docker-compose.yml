@@ -8,6 +8,9 @@
 #
 # `make infra-up` / `make infra-down` wrap the node-oidc-provider +
 # identityserver pair the Go/Rust suites default to. See infra/README.md.
+#
+# Host ports default to the values below; the Makefile sets IM_*_PORT (and a
+# per-worktree compose project) so worktrees can run side by side.
 services:
   node-oidc-provider:
     build:
@@ -16,11 +19,10 @@ services:
       # Canned spec vectors served under /v/ (vectors.js).
       additional_contexts:
         spec: ../spec
-    container_name: node-oidc-provider
     ports:
-      - "127.0.0.1:9010:9010"
+      - "127.0.0.1:${IM_NODE_OIDC_PORT:-9010}:9010"
     environment:
-      - ISSUER=http://localhost:9010
+      - ISSUER=http://localhost:${IM_NODE_OIDC_PORT:-9010}
       - PORT=9010
       - SPEC_DIR=/spec
     healthcheck:
@@ -34,13 +36,12 @@ services:
     build:
       context: ./identityserver
       dockerfile: Dockerfile
-    container_name: identityserver
     ports:
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:${IM_IDENTITYSERVER_PORT:-9001}:9001"
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ASPNETCORE_URLS=http://+:9001
-      - ISSUER=http://localhost:9001
+      - ISSUER=http://localhost:${IM_IDENTITYSERVER_PORT:-9001}
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:9001/.well-known/openid-configuration"]
       interval: 2s
@@ -52,10 +53,9 @@ services:
     build:
       context: ./keycloak
       dockerfile: Dockerfile
-    container_name: keycloak-provider
     command: start-dev --import-realm
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${IM_KEYCLOAK_PORT:-8080}:8080"
     environment:
       # Keycloak 26+ bootstrap admin variable names (KEYCLOAK_ADMIN* are deprecated).
       - KC_BOOTSTRAP_ADMIN_USERNAME=admin
@@ -102,18 +102,17 @@ services:
 
   zitadel:
     image: ghcr.io/zitadel/zitadel:v4.20.3@sha256:1b30fea7ed88826dc0a98dacee4e2f2c8b05201fd26f5e4cb5386615b29f7638
-    container_name: zitadel-provider
     # Root so first-instance setup can write the bootstrap PAT into the volume.
     user: "0"
     command: start-from-init --masterkey "LocalFixtureMasterkey32Character" --tlsMode disabled
     ports:
-      - "127.0.0.1:9020:9020"
+      - "127.0.0.1:${IM_ZITADEL_PORT:-9020}:${IM_ZITADEL_PORT:-9020}"
     environment:
-      # Listen on the external port so the issuer (http://localhost:9020) is
+      # Listen on the external port so the issuer (http://localhost:<port>) is
       # the same URL inside the compose network and on the host.
-      - ZITADEL_PORT=9020
+      - ZITADEL_PORT=${IM_ZITADEL_PORT:-9020}
       - ZITADEL_EXTERNALDOMAIN=localhost
-      - ZITADEL_EXTERNALPORT=9020
+      - ZITADEL_EXTERNALPORT=${IM_ZITADEL_PORT:-9020}
       - ZITADEL_EXTERNALSECURE=false
       - ZITADEL_TLS_ENABLED=false
       - ZITADEL_DATABASE_POSTGRES_DSN=postgresql://postgres:zitadel-local-fixture@zitadel-db:5432/zitadel?sslmode=disable
@@ -151,8 +150,8 @@ services:
       context: ./zitadel
       dockerfile: Dockerfile
     environment:
-      - ZITADEL_API_URL=http://zitadel:9020
-      - ZITADEL_ISSUER=http://localhost:9020
+      - ZITADEL_API_URL=http://zitadel:${IM_ZITADEL_PORT:-9020}
+      - ZITADEL_ISSUER=http://localhost:${IM_ZITADEL_PORT:-9020}
       - ZITADEL_PAT_FILE=/zitadel/bootstrap/admin.pat
       - ZITADEL_ENV_OUT=/out/.env.zitadel
     volumes:

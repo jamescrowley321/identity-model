@@ -97,6 +97,12 @@ make test-integration-ory         # Ory
 make test-integration-descope     # Descope
 ```
 
+Each checkout runs its Docker stacks as its own compose projects. To run the
+Docker-backed suites in two worktrees at once, give one of them other host
+ports with `IM_PORT_OFFSET` (for example `make test-integration-node-oidc
+IM_PORT_OFFSET=100`, or `auto`); `make stack-info` prints the project names
+and ports. See [`infra/README.md`](infra/README.md#several-worktrees-at-once).
+
 Go and Rust:
 ```bash
 make lint-go                # vet + golangci-lint

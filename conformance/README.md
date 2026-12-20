@@ -28,9 +28,30 @@ python run_tests.py --plan basic-rp
 python run_tests.py --plan config-rp
 ```
 
+### Several worktrees at once
+
+The `make` targets run the suite as a compose project named after the checkout
+(`im-<path hash>-conformance`) and pass the runner the suite and RP URLs for
+this checkout's ports. To run a second worktree beside the first, offset its
+host ports:
+
+```bash
+make conformance-test IM_PORT_OFFSET=100   # suite on :8543 (mTLS :8544), RP :8988, fastapi RP :8989
+make stack-info IM_PORT_OFFSET=100         # print the project names and ports
+make conformance-down IM_PORT_OFFSET=100
+```
+
+`IM_PORT_OFFSET` defaults to 0 (8443/8444/8888/8889). nginx listens on the same
+port inside the compose network, so the suite's `BASE_URL` resolves from both
+the host and the RP container. The ports can also be set one by one
+(`IM_CONF_SUITE_PORT`, `IM_CONF_MTLS_PORT`, `IM_CONF_RP_PORT`,
+`IM_CONF_RP_FASTAPI_PORT`). `conformance-up` exits with an error naming the
+owning compose project when one of these ports is published by another
+project's container.
+
 ## SSL Certificate Sharing
 
-The local conformance suite uses a self-signed TLS certificate for `localhost.emobix.co.uk:8443`.
+The local conformance suite uses a self-signed TLS certificate for `localhost.emobix.co.uk` (port 8443 by default).
 A `cert-init` Docker service generates this certificate at compose-up time and shares it with
 both the nginx proxy and the RP harness via a named volume.
 

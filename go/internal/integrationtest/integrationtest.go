@@ -17,12 +17,11 @@ const wellKnownSuffix = "/.well-known/openid-configuration"
 // `go test -tags=integration ./...` keeps working after
 // `make infra-up` (repo root).
 const (
-	defaultDiscoveryAddress = "http://localhost:9010" + wellKnownSuffix
-	defaultClientID         = "test-client-credentials"
-	defaultClientSecret     = "test-client-credentials-secret"
-	defaultScope            = "api"
-	defaultPublicClientID   = "test-pkce-public"
-	defaultRedirectURI      = "http://localhost:8080/callback"
+	defaultClientID       = "test-client-credentials"
+	defaultClientSecret   = "test-client-credentials-secret"
+	defaultScope          = "api"
+	defaultPublicClientID = "test-pkce-public"
+	defaultRedirectURI    = "http://localhost:8080/callback"
 	// The node-oidc-provider fixture provisions a dedicated opaque
 	// (reference) token client so introspection/revocation can be exercised
 	// against non-JWT tokens (infra/node-oidc-provider/provider.js). No other
@@ -30,6 +29,16 @@ const (
 	defaultOpaqueClientID     = "test-opaque"
 	defaultOpaqueClientSecret = "test-opaque-secret"
 )
+
+// NodeOIDCBaseURL is the infra/ node-oidc-provider's issuer on this host:
+// port IM_NODE_OIDC_PORT (exported by the Makefile), default 9010.
+func NodeOIDCBaseURL() string {
+	port := os.Getenv("IM_NODE_OIDC_PORT")
+	if port == "" {
+		port = "9010"
+	}
+	return "http://localhost:" + port
+}
 
 // Config selects the provider under test. With TEST_DISCO_ADDRESS unset the
 // full node-oidc-provider default profile applies. Once it is set, every
@@ -58,9 +67,10 @@ type Config struct {
 func Load() Config {
 	disco := os.Getenv("TEST_DISCO_ADDRESS")
 	if disco == "" {
+		defaultDisco := NodeOIDCBaseURL() + wellKnownSuffix
 		return Config{
-			DiscoveryAddress:   defaultDiscoveryAddress,
-			Issuer:             issuerFrom(defaultDiscoveryAddress),
+			DiscoveryAddress:   defaultDisco,
+			Issuer:             issuerFrom(defaultDisco),
 			ClientID:           defaultClientID,
 			ClientSecret:       defaultClientSecret,
 			Scope:              defaultScope,

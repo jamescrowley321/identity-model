@@ -18,6 +18,7 @@ from run_tests import (
     OP_CALLBACK_PROFILES,
     apply_rp_public_url,
     effective_rp_public_url,
+    rebase_rp_urls,
     rp_public_url_problem,
     rp_public_url_unreachable,
 )
@@ -168,3 +169,22 @@ def test_non_json_health_is_refused():
     respx.get(f"{PUBLIC}/health").respond(text="<html>tunnel error</html>")
 
     assert "JSON" in (rp_public_url_unreachable(PUBLIC) or "")
+
+
+def test_rebase_moves_default_origin_urls_to_the_harness_port():
+    config = json.loads((CONFIG_DIR / "backchannel-logout-rp.json").read_text())
+
+    rebased = rebase_rp_urls(config["client"], "http://localhost:8988")
+
+    assert rebased == {
+        **config["client"],
+        "post_logout_redirect_uris": ["http://localhost:8988/post-logout-callback"],
+    }
+
+
+def test_rebase_to_the_default_origin_is_a_no_op():
+    config = json.loads((CONFIG_DIR / "dynamic-rp.json").read_text())
+
+    assert (
+        rebase_rp_urls(config["client"], "http://localhost:8888/") == config["client"]
+    )
