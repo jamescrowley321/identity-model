@@ -21,7 +21,7 @@ from jwt import DecodeError
 import pytest
 from starlette.datastructures import URL, Headers
 
-from fastapi_identity_model import build_ws_authenticator, ws
+from fastapi_identity_model import build_ws_authenticator, websocket
 from py_identity_model import (
     ConfigurationException,
     DiscoveryException,
@@ -53,7 +53,7 @@ def _authenticator(monkeypatch, *, returns=None, raises=None, **kwargs):
             raise raises
         return dict(returns)
 
-    monkeypatch.setattr(ws, "validate_token", fake_validate_token)
+    monkeypatch.setattr(websocket, "validate_token", fake_validate_token)
     return build_ws_authenticator(issuer=ISSUER, audience="cid", **kwargs)
 
 
@@ -91,7 +91,7 @@ async def test_malformed_authorization_header_does_not_fall_through(monkeypatch)
         called["n"] += 1
         return dict(_ACCESS_CLAIMS)
 
-    monkeypatch.setattr(ws, "validate_token", fake_validate_token)
+    monkeypatch.setattr(websocket, "validate_token", fake_validate_token)
     auth = build_ws_authenticator(issuer=ISSUER, audience="cid")
     sock = _FakeWebSocket(
         headers={"Authorization": "Token abc"}, query_params={"access_token": "good"}
@@ -229,7 +229,7 @@ async def test_threads_config_into_validate_token(monkeypatch):
         captured["issuer"] = issuer
         return dict(_ACCESS_CLAIMS)
 
-    monkeypatch.setattr(ws, "validate_token", capturing_validate_token)
+    monkeypatch.setattr(websocket, "validate_token", capturing_validate_token)
 
     def my_validator(_claims):
         return None
@@ -256,7 +256,7 @@ async def test_to_principal_failure_closes_internal_error(monkeypatch):
         raise RuntimeError("boom")
 
     auth = _authenticator(monkeypatch, returns=_ACCESS_CLAIMS)
-    monkeypatch.setattr(ws, "to_principal", _raise)
+    monkeypatch.setattr(websocket, "to_principal", _raise)
     with pytest.raises(WebSocketException) as exc:
         await auth(_FakeWebSocket(query_params={"access_token": "good"}))
     assert exc.value.code == 1011

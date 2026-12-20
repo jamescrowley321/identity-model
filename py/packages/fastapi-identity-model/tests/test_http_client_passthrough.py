@@ -24,8 +24,8 @@ from fastapi_identity_model import (
     TokenValidationMiddleware,
     build_oidc_router,
     build_ws_authenticator,
-    rp,
-    ws,
+    login,
+    websocket,
 )
 import fastapi_identity_model.middleware as mw
 import fastapi_identity_model.token_manager as tm_mod
@@ -122,7 +122,7 @@ async def test_middleware_validates_with_the_given_cache(monkeypatch, cache):
 
 async def _call_ws_authenticator(monkeypatch, **kwargs) -> AsyncMock:
     validate = AsyncMock(return_value=dict(_ACCESS_CLAIMS))
-    monkeypatch.setattr(ws, "validate_token", validate)
+    monkeypatch.setattr(websocket, "validate_token", validate)
     auth = build_ws_authenticator(issuer=ISSUER, audience="cid", **kwargs)
     sock = SimpleNamespace(
         headers=Headers({}),
@@ -186,7 +186,7 @@ def _patch_rp(monkeypatch) -> dict[str, AsyncMock]:
         ),
     }
     for name, mock in mocks.items():
-        monkeypatch.setattr(rp, name, mock)
+        monkeypatch.setattr(login, name, mock)
     return mocks
 
 
@@ -197,8 +197,8 @@ async def _log_in_through_router(monkeypatch, **kwargs) -> dict[str, AsyncMock]:
     app.include_router(build_oidc_router(SETTINGS, **kwargs), prefix="/auth")
 
     async with _asgi_client(app) as client:
-        login = await client.get("/auth/login")
-        query = parse_qs(urlparse(login.headers["location"]).query)
+        login_resp = await client.get("/auth/login")
+        query = parse_qs(urlparse(login_resp.headers["location"]).query)
         mocks["validate_id_token"].return_value = {
             "sub": "u1",
             "nonce": query["nonce"][0],

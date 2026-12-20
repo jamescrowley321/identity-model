@@ -22,11 +22,11 @@ from .dependencies import (
     require_claim,
     require_scope,
 )
+from .login import build_oidc_router, oidc_public_paths
 from .middleware import TokenValidationMiddleware
 from .options import AuthOptions
-from .rp import build_oidc_router, oidc_public_paths
 from .token_manager import TokenManager, TokenManagerError, TokenManagerErrorKind
-from .ws import build_ws_authenticator
+from .websocket import build_ws_authenticator
 
 
 try:

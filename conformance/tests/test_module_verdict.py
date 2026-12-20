@@ -710,7 +710,7 @@ def _router_fixed_details() -> list[str]:
 
     router = (
         Path(__file__).parents[2]
-        / "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py"
+        / "py/packages/fastapi-identity-model/fastapi_identity_model/login.py"
     )
     details: list[str] = []
     for node in ast.walk(ast.parse(router.read_text())):

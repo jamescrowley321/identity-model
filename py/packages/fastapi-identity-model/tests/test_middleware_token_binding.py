@@ -35,7 +35,7 @@ from fastapi_identity_model import (
     build_ws_authenticator,
     get_claims,
     require_scope,
-    ws,
+    websocket,
 )
 from fastapi_identity_model.config_helpers import oidc_settings_from_env
 import fastapi_identity_model.middleware as mw
@@ -550,7 +550,7 @@ def ws_authenticate(monkeypatch, public_jwk):
         )
         return await avalidate_token(jwt, config, presentation=presentation)
 
-    monkeypatch.setattr(ws, "validate_token", _validate)
+    monkeypatch.setattr(websocket, "validate_token", _validate)
 
     async def _authenticate(headers=(), query_params=None, raw_path=None, **options):
         auth = build_ws_authenticator(
@@ -677,7 +677,7 @@ def raw_client(monkeypatch, public_jwk):
 @pytest.fixture
 def raw_ws_authenticate(monkeypatch, public_jwk):
     """Authenticate a handshake to *url* with ``build_ws_authenticator(**kwargs)``."""
-    monkeypatch.setattr(ws, "validate_token", _static_key_validator(public_jwk))
+    monkeypatch.setattr(websocket, "validate_token", _static_key_validator(public_jwk))
 
     async def _authenticate(headers, *, url=WS_URL, **kwargs):
         auth = build_ws_authenticator(**kwargs)
