@@ -81,18 +81,24 @@ func (e *AmbiguousKeyError) Error() string {
 	return fmt.Sprintf("jwks: token has no kid and %d keys could verify alg %q %v", e.Count, e.Alg, e.Kids)
 }
 
-// KeyAlgorithmMismatchError reports that the key resolved for a token declares
-// an alg (KeyAlg, RFC 7517 §4.4) other than the token header alg (Alg), so it
-// is not used (JWKS-010). It applies whether the key was found by kid or
-// selected without one, and is distinct from [KeyNotFoundError] and
+// KeyAlgorithmMismatchError reports that the key resolved for a token is for
+// an alg (KeyAlg) other than the token header alg (Alg), so it is not used.
+// Either the key declares KeyAlg (RFC 7517 §4.4, JWKS-010), whether it was
+// found by kid or selected without one, or, with Bound set, the key declares
+// no alg and an earlier token bound it to KeyAlg (RFC 8725 §3.1, see
+// [JSONWebKeySet.BindAlgorithm]). It is distinct from [KeyNotFoundError] and
 // [AmbiguousKeyError].
 type KeyAlgorithmMismatchError struct {
 	Kid    string
 	KeyAlg string
 	Alg    string
+	Bound  bool
 }
 
 func (e *KeyAlgorithmMismatchError) Error() string {
+	if e.Bound {
+		return fmt.Sprintf("jwks: key %q is bound to alg %q by an earlier token, token alg is %q", e.Kid, e.KeyAlg, e.Alg)
+	}
 	return fmt.Sprintf("jwks: key %q declares alg %q, token alg is %q", e.Kid, e.KeyAlg, e.Alg)
 }
 

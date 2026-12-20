@@ -325,6 +325,7 @@ pub(crate) fn check_declared_alg(key: &JsonWebKey, alg: &str) -> Result<()> {
         kid: key.kid.clone(),
         key_alg: key.alg.clone(),
         alg: alg.to_string(),
+        bound: false,
     })
 }
 
@@ -676,6 +677,7 @@ mod tests {
                     kid: got,
                     key_alg,
                     alg,
+                    bound: false,
                 } => {
                     assert_eq!(
                         (got.as_str(), key_alg.as_str(), alg.as_str()),
@@ -818,7 +820,12 @@ mod tests {
             {"kty":"RSA","kid":"k","use":"sig","alg":"RS512","n":"second","e":"AQAB"}
         ] }"#;
         match same_kid_choice(body, "k", "PS256") {
-            Err(IdentityError::KeyAlgorithmMismatch { kid, key_alg, alg }) => assert_eq!(
+            Err(IdentityError::KeyAlgorithmMismatch {
+                kid,
+                key_alg,
+                alg,
+                bound: false,
+            }) => assert_eq!(
                 (kid.as_str(), key_alg.as_str(), alg.as_str()),
                 ("k", "RS384", "PS256")
             ),

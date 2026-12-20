@@ -88,7 +88,7 @@ use crate::{IdentityError, Result};
 
 use super::claims::{Claims, malformed_claim, missing_claim};
 use super::options::ValidationOptions;
-use super::{TokenKind, now_unix, parse_header_alg, validate_with_jwks};
+use super::{TokenKind, now_unix, parse_header_alg, validate_with_jwks_unbound};
 
 /// The signing algorithms whose `at_hash`/`c_hash` digest is SHA-512 regardless
 /// of a numeric suffix (the EdDSA family). Every other supported `alg` is
@@ -730,13 +730,16 @@ pub async fn validate_id_token(
 
     // An ID Token is not an access token: the access-token typ rule (RFC 9701
     // §8.1) is skipped here and nowhere else.
-    let claims =
-        validate_with_jwks(id_token, jwks, jwks_uri, &base, TokenKind::NotAccessToken).await?;
+    let (claims, binding) =
+        validate_with_jwks_unbound(id_token, jwks, jwks_uri, &base, TokenKind::NotAccessToken)
+            .await?;
     // The signature was verified under exactly this header `alg`, so reading it
     // back is the *verified* algorithm, not an unauthenticated header read.
     let header_alg = parse_header_alg(id_token)?;
 
     validate_id_token_claims(&claims, header_alg.as_deref(), &effective, nonce)?;
+    // RFC 8725 §3.1: bind the key only once the profile checks have passed.
+    binding.commit(jwks, jwks_uri).await?;
     Ok(claims)
 }
 
