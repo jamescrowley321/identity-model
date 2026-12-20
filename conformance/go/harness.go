@@ -455,13 +455,12 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		s.reject(w, log, sess.flow, classify(err, reasonJWKSFailed), err.Error())
 		return
 	}
-	claims, err := idtoken.ValidateIDToken(ctx, tokens.IDToken, keySet,
+	claims, err := idtoken.ValidateIDToken(ctx, tokens.IDToken, keySet, idtoken.SentNonce(sess.nonce),
 		idtoken.WithIssuer(sess.issuer),
 		idtoken.WithClientID(sess.clientID),
 		// azp rules (§3.1.3.7 steps 4-5): a multi-audience token must carry
 		// an azp, and a present azp must be this client.
 		idtoken.WithAZPValidation(),
-		idtoken.WithNonce(sess.nonce),
 		// The suite's static clients register no id_token_signed_response_alg,
 		// so the ID Token must be RS256 (OIDC Registration §2).
 		idtoken.WithAllowedAlgorithms("RS256"),
@@ -478,9 +477,8 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 
 	var userClaims map[string]any
 	if !sess.skipUserInfo && provider.UserInfoEndpoint != "" && tokens.AccessToken != "" {
-		info, err := userinfo.Fetch(ctx, provider.UserInfoEndpoint, tokens.AccessToken,
+		info, err := userinfo.Fetch(ctx, provider.UserInfoEndpoint, tokens.AccessToken, claims.Subject,
 			userinfo.WithHTTPClient(s.cfg.httpClient),
-			userinfo.WithSubjectValidation(claims.Subject),
 		)
 		if err != nil {
 			s.reject(w, log, sess.flow, classify(err, reasonUserInfoValidation), err.Error())

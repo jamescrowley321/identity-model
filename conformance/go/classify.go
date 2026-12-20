@@ -91,7 +91,6 @@ func classify(err error, fallback string) string {
 		discoParse   *discovery.ParseError
 		discoMissing *discovery.MissingFieldsError
 		discoHTTPS   *discovery.HTTPSRequiredError
-		subMismatch  *userinfo.SubjectMismatchError
 		userinfoErr  *userinfo.UserInfoError
 		userinfoReq  *userinfo.RequestError
 		tokenErr     *token.TokenError
@@ -129,7 +128,7 @@ func classify(err error, fallback string) string {
 	case errors.As(err, &discoHTTP), errors.As(err, &discoParse), errors.As(err, &discoMissing),
 		errors.As(err, &discoHTTPS):
 		return reasonDiscoveryFailed
-	case errors.As(err, &subMismatch), errors.As(err, &userinfoErr), errors.As(err, &userinfoReq):
+	case errors.Is(err, userinfo.ErrSubject), errors.As(err, &userinfoErr), errors.As(err, &userinfoReq):
 		return reasonUserInfoValidation
 	case errors.As(err, &tokenErr), errors.As(err, &tokenReq):
 		return reasonTokenExchange
