@@ -21,4 +21,10 @@ COPY --from=build /out/conformance-rp-go /usr/local/bin/conformance-rp-go
 
 EXPOSE 8890
 
+# No USER here on purpose: the harness starts as root only to switch, before it
+# reads any input, to the owner of the RP_LOG_DIR bind mount (the host user
+# `make conformance-test` creates it as), or 65532 when root owns it. It then
+# serves, writes rp-logs and answers the healthcheck as that non-root user, and
+# the runner can remove the logs it wrote (conformance/go/privdrop.go).
+
 ENTRYPOINT ["conformance-rp-go"]

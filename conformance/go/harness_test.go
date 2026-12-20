@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -266,6 +267,7 @@ func newRigWith(t *testing.T, configure func(cfg *serverConfig, op *fakeOP)) *ri
 		opFacingBaseURL: "http://rp.test",
 		logDir:          logDir,
 		httpClient:      client,
+		allowedIssuers:  allowOrigins(op.issuer()),
 	}
 	if configure != nil {
 		configure(&cfg, op)
@@ -572,6 +574,19 @@ func TestUnknownStateFiledUnderLastFlow(t *testing.T) {
 	}
 }
 
+// logOf returns test's rp-log under profile.
+func (rg *rig) logOf(profile, test string) string {
+	rg.t.Helper()
+	data, err := os.ReadFile(filepath.Join(rg.logDir, profile, test+".log"))
+	if err != nil {
+		rg.t.Fatalf("read log: %v", err)
+	}
+	return string(data)
+}
+
+// A replayed callback is refused and logged to the test whose state it
+// carries, but it is a second request against a finished flow, not that flow's
+// outcome: the recorded verdict stands.
 func TestStateIsSingleUse(t *testing.T) {
 	rg := newRig(t)
 	params := rg.authorize("t-replay", nil)
@@ -583,14 +598,16 @@ func TestStateIsSingleUse(t *testing.T) {
 	if resp := rg.get("/callback", cb); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("replayed callback status %d, want 400", resp.StatusCode)
 	}
-	// A rejection after a recorded success cannot turn the verdict into a pass.
-	rg.wantResult("t-replay", map[string]any{"test_id": "t-replay", "status": "conflict", "error": reasonStateValidation})
+	rg.wantResult("t-replay", success("t-replay"))
+	if log := rg.logOf("basic-rp", "t-replay"); !strings.Contains(log, "REJECTED: "+reasonStateValidation) ||
+		!strings.Contains(log, "replayed=true") {
+		t.Fatalf("log has no replayed state_validation rejection:\n%s", log)
+	}
 }
 
 // A replay that arrives while the original callback is still waiting on the
-// OP is rejected; the original callback's later success must not erase that
-// rejection, so the test's verdict is a conflict in this order too.
-func TestReplayDuringPendingCallbackIsConflict(t *testing.T) {
+// OP is refused, and the original callback's outcome is the verdict.
+func TestReplayDuringPendingCallback(t *testing.T) {
 	rg := newRig(t)
 	params := rg.authorize("t-race", nil)
 	entered := make(chan struct{})
@@ -623,7 +640,89 @@ func TestReplayDuringPendingCallbackIsConflict(t *testing.T) {
 	if status := <-first; status != http.StatusOK {
 		t.Fatalf("original callback status %d, want 200", status)
 	}
-	rg.wantResult("t-race", map[string]any{"test_id": "t-race", "status": "conflict", "error": reasonStateValidation})
+	rg.wantResult("t-race", success("t-race"))
+}
+
+// A replay of an earlier test's callback is not filed under the test now
+// running: it carries the earlier test's state, so it is attributed there.
+func TestReplayAfterNewerTestStarted(t *testing.T) {
+	rg := newRig(t)
+	params := rg.authorize("t-old", nil)
+	rg.op.set(func(op *fakeOP) { op.nonces["c"] = params.Get("nonce") })
+	cb := url.Values{"code": {"c"}, "state": {params.Get("state")}}
+	if resp := rg.get("/callback", cb); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first callback status %d", resp.StatusCode)
+	}
+	rg.authorize("t-new", nil)
+	if resp := rg.get("/callback", cb); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("replayed callback status %d, want 400", resp.StatusCode)
+	}
+	rg.wantNoResult("t-new")
+	rg.wantResult("t-old", success("t-old"))
+	if log := rg.logOf("basic-rp", "t-old"); !strings.Contains(log, "replayed=true") {
+		t.Fatalf("t-old log has no replayed rejection:\n%s", log)
+	}
+}
+
+// /discover starts a flow like /authorize, so a callback with an unknown state
+// that follows it is filed under the discover test, not an earlier one.
+func TestUnknownStateAfterDiscoverFiledUnderDiscoverTest(t *testing.T) {
+	rg := newRig(t)
+	rg.authorize("t-before", nil)
+	q := url.Values{"issuer": {rg.op.issuer()}, "test_id": {"t-disc"}, "test_name": {"t-disc"}, "profile": {"config-rp"}}
+	if resp := rg.get("/discover", q); resp.StatusCode != http.StatusOK {
+		t.Fatalf("discover status %d", resp.StatusCode)
+	}
+	if resp := rg.get("/callback", url.Values{"code": {"c"}, "state": {"forged"}}); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("callback status %d, want 400", resp.StatusCode)
+	}
+	rg.wantNoResult("t-before")
+	rg.wantResult("t-disc", map[string]any{"test_id": "t-disc", "status": "conflict", "error": reasonStateValidation})
+	if log := rg.logOf("config-rp", "t-disc"); !strings.Contains(log, "REJECTED: "+reasonStateValidation) {
+		t.Fatalf("t-disc log has no state_validation rejection:\n%s", log)
+	}
+}
+
+// The browser is only sent to an absolute https authorization endpoint.
+func TestAuthorizeEndpointMustBeAbsoluteHTTPS(t *testing.T) {
+	for name, endpoint := range map[string]string{
+		"relative": "/authorize",
+		"http":     "http://op.example/authorize",
+		"no host":  "https:///authorize",
+	} {
+		t.Run(name, func(t *testing.T) {
+			rg := newRigWith(t, func(cfg *serverConfig, op *fakeOP) {
+				cfg.allowedIssuers = allowOrigins("*")
+				op.endpoints = map[string]string{"authorization_endpoint": endpoint}
+			})
+			resp := rg.get("/authorize", authorizeParams(rg.op.issuer(), "t-ep", "t-ep"))
+			if resp.StatusCode != http.StatusBadGateway {
+				t.Fatalf("status %d (Location %q), want 502", resp.StatusCode, resp.Header.Get("Location"))
+			}
+			rg.wantResult("t-ep", rejected("t-ep", reasonMissingEndpoint))
+		})
+	}
+}
+
+// Results and generations are kept for the most recent maxTests tests only.
+func TestResultsBounded(t *testing.T) {
+	rg := newRig(t)
+	discover := func(id string) {
+		q := url.Values{"issuer": {rg.op.issuer()}, "test_id": {id}, "test_name": {id}, "profile": {"config-rp"}}
+		if resp := rg.get("/discover", q); resp.StatusCode != http.StatusOK {
+			t.Fatalf("discover %s status %d", id, resp.StatusCode)
+		}
+	}
+	for i := range maxTests + 1 {
+		discover(fmt.Sprintf("t-%d", i))
+	}
+	rg.wantNoResult("t-0")
+	rg.wantResult("t-1", success("t-1"))
+	last := fmt.Sprintf("t-%d", maxTests)
+	rg.wantResult(last, success(last))
+	// Re-running a recent test does not evict another.
+	discover("t-1")
+	rg.wantResult("t-2", success("t-2"))
 }
 
 func TestOPErrorResponse(t *testing.T) {
@@ -712,9 +811,18 @@ func TestPerTestLogWritten(t *testing.T) {
 	}
 }
 
+// allowOrigins is the allowlist RP_ALLOWED_ISSUER_ORIGINS=<origins> parses to.
+func allowOrigins(origins ...string) issuerAllowlist {
+	a, err := parseAllowedOrigins(strings.Join(origins, ","))
+	if err != nil {
+		panic(err)
+	}
+	return a
+}
+
 // allowOnly restricts the harness to origin's issuers.
 func allowOnly(origin string) func(cfg *serverConfig, _ *fakeOP) {
-	return func(cfg *serverConfig, _ *fakeOP) { cfg.allowedIssuerOrigins = []string{origin} }
+	return func(cfg *serverConfig, _ *fakeOP) { cfg.allowedIssuers = allowOrigins(origin) }
 }
 
 func TestIssuerAllowlist(t *testing.T) {
@@ -741,7 +849,7 @@ func TestIssuerAllowlist(t *testing.T) {
 	})
 	t.Run("an allowlisted issuer logs in", func(t *testing.T) {
 		rg := newRigWith(t, func(cfg *serverConfig, op *fakeOP) {
-			cfg.allowedIssuerOrigins = []string{"https://suite.example", op.issuer()}
+			cfg.allowedIssuers = allowOrigins("https://suite.example", op.issuer())
 		})
 		if resp := rg.login("t-allow"); resp.StatusCode != http.StatusOK {
 			body, _ := io.ReadAll(resp.Body)
@@ -752,7 +860,7 @@ func TestIssuerAllowlist(t *testing.T) {
 	for _, member := range []string{"authorization_endpoint", "token_endpoint", "jwks_uri", "userinfo_endpoint"} {
 		t.Run("refuses a discovered "+member+" outside the allowlist", func(t *testing.T) {
 			rg := newRigWith(t, func(cfg *serverConfig, op *fakeOP) {
-				cfg.allowedIssuerOrigins = []string{op.issuer()}
+				cfg.allowedIssuers = allowOrigins(op.issuer())
 				op.endpoints = map[string]string{member: "https://evil.example/" + member}
 			})
 			id := "t-ep-" + member
@@ -767,8 +875,23 @@ func TestIssuerAllowlist(t *testing.T) {
 			rg.wantResult(aid, rejected(aid, reasonIssuerNotAllowed))
 		})
 	}
-	t.Run("an empty allowlist follows off-origin endpoints", func(t *testing.T) {
-		rg := newRigWith(t, func(_ *serverConfig, op *fakeOP) {
+	t.Run("an unset allowlist refuses every issuer", func(t *testing.T) {
+		rg := newRigWith(t, func(cfg *serverConfig, _ *fakeOP) { cfg.allowedIssuers = issuerAllowlist{} })
+		q := url.Values{"issuer": {rg.op.issuer()}, "test_id": {"t-unset"}, "test_name": {"t-unset"}, "profile": {"config-rp"}}
+		if resp := rg.get("/discover", q); resp.StatusCode != http.StatusBadGateway {
+			t.Fatalf("discover status %d, want 502", resp.StatusCode)
+		}
+		rg.wantResult("t-unset", rejected("t-unset", reasonIssuerNotAllowed))
+		rg.op.mu.Lock()
+		fetches := rg.op.discoFetches
+		rg.op.mu.Unlock()
+		if fetches != 0 {
+			t.Fatalf("OP contacted %d times, want none", fetches)
+		}
+	})
+	t.Run("the * opt-in follows off-origin endpoints", func(t *testing.T) {
+		rg := newRigWith(t, func(cfg *serverConfig, op *fakeOP) {
+			cfg.allowedIssuers = allowOrigins("*")
 			op.endpoints = map[string]string{"userinfo_endpoint": "https://evil.example/userinfo"}
 		})
 		q := url.Values{"issuer": {rg.op.issuer()}, "test_id": {"t-open"}, "test_name": {"t-open"}, "profile": {"config-rp"}}
@@ -779,7 +902,7 @@ func TestIssuerAllowlist(t *testing.T) {
 	})
 	t.Run("an allowlisted issuer without a userinfo_endpoint logs in", func(t *testing.T) {
 		rg := newRigWith(t, func(cfg *serverConfig, op *fakeOP) {
-			cfg.allowedIssuerOrigins = []string{op.issuer()}
+			cfg.allowedIssuers = allowOrigins(op.issuer())
 			op.endpoints = map[string]string{"userinfo_endpoint": ""}
 		})
 		if resp := rg.login("t-nouserinfo"); resp.StatusCode != http.StatusOK {
@@ -791,27 +914,35 @@ func TestIssuerAllowlist(t *testing.T) {
 }
 
 func TestIssuerAllowed(t *testing.T) {
-	allow := []string{"https://suite.example", "https://localhost:8443"}
+	allow := allowOrigins("https://suite.example", "https://localhost:8443", "http://plain.example:80", "https://[::1]:443")
 	cases := map[string]struct {
-		allow  []string
+		allow  issuerAllowlist
 		issuer string
 		want   bool
 	}{
-		"empty allowlist allows any issuer": {allow: nil, issuer: "https://anything.example/x", want: true},
-		"origin match":                      {allow: allow, issuer: "https://suite.example/test/a/plan/", want: true},
-		"origin with port":                  {allow: allow, issuer: "https://localhost:8443/test/", want: true},
-		"host differs":                      {allow: allow, issuer: "https://suite.example.evil.test/", want: false},
-		"prefix trick with userinfo":        {allow: allow, issuer: "https://suite.example@evil.test/", want: false},
-		"port differs":                      {allow: allow, issuer: "https://localhost:9443/", want: false},
-		"scheme differs":                    {allow: allow, issuer: "http://suite.example/", want: false},
-		"host case-insensitive":             {allow: allow, issuer: "https://SUITE.example/", want: true},
-		"unparseable":                       {allow: allow, issuer: "://", want: false},
-		"empty issuer":                      {allow: allow, issuer: "", want: false},
+		"unset allowlist refuses every issuer": {allow: issuerAllowlist{}, issuer: "https://anything.example/x", want: false},
+		"* allows any issuer":                  {allow: allowOrigins("*"), issuer: "https://anything.example/x", want: true},
+		"origin match":                         {allow: allow, issuer: "https://suite.example/test/a/plan/", want: true},
+		"origin with port":                     {allow: allow, issuer: "https://localhost:8443/test/", want: true},
+		"host differs":                         {allow: allow, issuer: "https://suite.example.evil.test/", want: false},
+		"prefix trick with userinfo":           {allow: allow, issuer: "https://suite.example@evil.test/", want: false},
+		"port differs":                         {allow: allow, issuer: "https://localhost:9443/", want: false},
+		"scheme differs":                       {allow: allow, issuer: "http://suite.example/", want: false},
+		"host case-insensitive":                {allow: allow, issuer: "https://SUITE.example/", want: true},
+		"scheme case-insensitive":              {allow: allow, issuer: "HTTPS://suite.example/", want: true},
+		"explicit default https port":          {allow: allow, issuer: "https://suite.example:443/test/", want: true},
+		"explicit default http port":           {allow: allow, issuer: "http://plain.example/x", want: true},
+		"empty port":                           {allow: allow, issuer: "https://suite.example:/x", want: true},
+		"ipv6 default port":                    {allow: allow, issuer: "https://[::1]/x", want: true},
+		"https port on http":                   {allow: allow, issuer: "http://suite.example:443/", want: false},
+		"unparseable":                          {allow: allow, issuer: "://", want: false},
+		"relative":                             {allow: allow, issuer: "/authorize", want: false},
+		"empty issuer":                         {allow: allow, issuer: "", want: false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if got := issuerAllowed(tc.allow, tc.issuer); got != tc.want {
-				t.Fatalf("issuerAllowed(%v, %q) = %v, want %v", tc.allow, tc.issuer, got, tc.want)
+			if got := tc.allow.allows(tc.issuer); got != tc.want {
+				t.Fatalf("%+v.allows(%q) = %v, want %v", tc.allow, tc.issuer, got, tc.want)
 			}
 		})
 	}
@@ -836,14 +967,18 @@ func TestCallbackBodyLimited(t *testing.T) {
 func TestParseAllowedOrigins(t *testing.T) {
 	cases := map[string]struct {
 		in      string
-		want    []string
+		want    issuerAllowlist
 		wantErr bool
 	}{
-		"unset":                {in: "", want: nil},
-		"two origins, trimmed": {in: " https://suite.example , https://localhost:8443/ ", want: []string{"https://suite.example", "https://localhost:8443"}},
+		"unset is an error":    {in: "", wantErr: true},
+		"blank is an error":    {in: " , ", wantErr: true},
+		"* allows any":         {in: " * ", want: issuerAllowlist{anyIssuer: true}},
+		"* mixed is an error":  {in: "*,https://suite.example", wantErr: true},
+		"two origins, trimmed": {in: " https://suite.example , https://localhost:8443/ ", want: issuerAllowlist{origins: []string{"https://suite.example", "https://localhost:8443"}}},
+		"default port dropped": {in: "https://Suite.Example:443", want: issuerAllowlist{origins: []string{"https://suite.example"}}},
 		"path rejected":        {in: "https://suite.example/test", wantErr: true},
 		"no scheme rejected":   {in: "suite.example", wantErr: true},
-		"empty entry ignored":  {in: "https://suite.example,,", want: []string{"https://suite.example"}},
+		"empty entry ignored":  {in: "https://suite.example,,", want: issuerAllowlist{origins: []string{"https://suite.example"}}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -852,7 +987,7 @@ func TestParseAllowedOrigins(t *testing.T) {
 				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
 			}
 			if !tc.wantErr && !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("got %v, want %v", got, tc.want)
+				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
 		})
 	}

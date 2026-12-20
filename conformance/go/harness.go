@@ -34,6 +34,10 @@ const (
 	// maxPending bounds the authorization flows awaiting a callback; the runner
 	// drives one module at a time, so older flows are abandoned.
 	maxPending = 64
+	// maxTests bounds the tests whose outcome and flow generation are kept;
+	// the runner reads a module's result as soon as it finishes, so only the
+	// most recent tests' outcomes are ever asked for.
+	maxTests = 256
 	// maxCallbackBody bounds a form_post authorization response; a real one
 	// (code, state, maybe session_state) is far smaller.
 	maxCallbackBody = 64 << 10
@@ -52,9 +56,9 @@ type serverConfig struct {
 	logDir string
 	// httpClient makes every request to the OP.
 	httpClient *http.Client
-	// allowedIssuerOrigins, when non-empty, is the only set of issuer origins
-	// the harness contacts (RP_ALLOWED_ISSUER_ORIGINS).
-	allowedIssuerOrigins []string
+	// allowedIssuers is the set of issuer origins the harness contacts
+	// (RP_ALLOWED_ISSUER_ORIGINS); the zero value allows none.
+	allowedIssuers issuerAllowlist
 }
 
 // result is a module's recorded outcome, served by /results/{test_id}.
@@ -81,8 +85,10 @@ type session struct {
 }
 
 // flowRef names one flow of a test: the test_id and the generation /authorize
-// gave it. Only the test's current generation may record an outcome, so a stale
-// flow that finishes after a newer one started cannot write into its slot.
+// or /discover gave it. Only the test's current generation may record an
+// outcome, so a stale flow that finishes after a newer one started cannot write
+// into its slot. Generations come from one server-wide counter, so a test
+// evicted and later started again never reuses an earlier flow's generation.
 type flowRef struct {
 	testID string
 	gen    uint64
@@ -93,12 +99,19 @@ type server struct {
 
 	mu      sync.Mutex
 	pending []*session
-	results map[string]result
-	// gens is each test's current flow generation, bumped by /authorize.
-	gens map[string]uint64
-	// lastTestID is the test of the most recent /authorize: a rejection that
-	// carries no usable state is filed under it, and logged to that test's
-	// rp-log (lastProfile, lastTestName).
+	// consumed is the most recent flows whose state a callback has already
+	// used, so a replay is attributed to its own test.
+	consumed []*session
+	results  map[string]result
+	// gens is each test's current flow generation, set by /authorize and
+	// /discover from nextGen.
+	gens    map[string]uint64
+	nextGen uint64
+	// tests is the tests in gens, oldest first, capped at maxTests.
+	tests []string
+	// lastTestID is the test of the most recent /authorize or /discover: a
+	// rejection that carries no known state is filed under it, and logged to
+	// that test's rp-log (lastProfile, lastTestName).
 	lastTestID   string
 	lastProfile  string
 	lastTestName string
@@ -162,14 +175,28 @@ func (s *server) currentFlow(testID string) flowRef {
 	return flowRef{testID: testID, gen: s.gens[testID]}
 }
 
-// newFlowLocked starts a new flow for testID, called with s.mu held. The new
+// startFlowLocked starts a new flow for testID, called with s.mu held. The new
 // flow has no recorded outcome, so it cannot be read as an earlier flow's
 // result, and a new generation, so the test's earlier flows can no longer
-// record.
-func (s *server) newFlowLocked(testID string) flowRef {
+// record. It becomes the flow an unattributed rejection is filed under.
+func (s *server) startFlowLocked(testID, profile, testName string) flowRef {
+	s.lastTestID, s.lastProfile, s.lastTestName = testID, profile, testName
+	if testID == "" {
+		return flowRef{}
+	}
+	if _, known := s.gens[testID]; !known {
+		s.tests = append(s.tests, testID)
+		if len(s.tests) > maxTests {
+			evicted := s.tests[0]
+			s.tests = s.tests[1:]
+			delete(s.gens, evicted)
+			delete(s.results, evicted)
+		}
+	}
 	delete(s.results, testID)
-	s.gens[testID]++
-	return flowRef{testID: testID, gen: s.gens[testID]}
+	s.nextGen++
+	s.gens[testID] = s.nextGen
+	return flowRef{testID: testID, gen: s.nextGen}
 }
 
 // record merges an outcome of flow f into its test's result. It reports false,
@@ -222,8 +249,8 @@ var errIssuerNotAllowed = errors.New("issuer origin is not in RP_ALLOWED_ISSUER_
 // is refused before any request is made, and so is a document whose
 // endpoints the harness would follow leave the allowlist.
 func (s *server) fetchProvider(ctx context.Context, issuer string) (*discovery.ProviderConfiguration, error) {
-	allowed := s.cfg.allowedIssuerOrigins
-	if !issuerAllowed(allowed, issuer) {
+	allowed := s.cfg.allowedIssuers
+	if !allowed.allows(issuer) {
 		return nil, errIssuerNotAllowed
 	}
 	provider, err := discovery.FetchConfiguration(ctx, issuer, discovery.WithHTTPClient(s.cfg.httpClient))
@@ -237,7 +264,7 @@ func (s *server) fetchProvider(ctx context.Context, issuer string) (*discovery.P
 		{"userinfo_endpoint", provider.UserInfoEndpoint},
 	} {
 		// An absent endpoint is left to the step that needs it.
-		if ep.url != "" && !issuerAllowed(allowed, ep.url) {
+		if ep.url != "" && !allowed.allows(ep.url) {
 			return nil, fmt.Errorf("discovered %s %q: %w", ep.name, ep.url, errIssuerNotAllowed)
 		}
 	}
@@ -249,7 +276,7 @@ func (s *server) discover(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	// Each /discover is its own flow, so a retry is judged on its own outcome.
 	s.mu.Lock()
-	flow := s.newFlowLocked(q.Get("test_id"))
+	flow := s.startFlowLocked(q.Get("test_id"), q.Get("profile"), q.Get("test_name"))
 	s.mu.Unlock()
 	log := s.logger(q.Get("profile"), q.Get("test_name"))
 	ctx, cancel := context.WithTimeout(r.Context(), flowTimeout)
@@ -284,10 +311,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 	// of one is turned away as stale instead of being read as a forged state
 	// against this flow.
 	s.mu.Lock()
-	sess.flow = s.newFlowLocked(testID)
-	s.lastTestID = testID
-	s.lastProfile = sess.profile
-	s.lastTestName = sess.testName
+	sess.flow = s.startFlowLocked(testID, sess.profile, sess.testName)
 	s.mu.Unlock()
 
 	for _, flag := range []string{"fapi2", "jarm", "mtls", "signed_request", "use_request_uri"} {
@@ -326,9 +350,13 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		params.Set("code_challenge_method", token.ChallengeMethodS256)
 	}
 
+	// The browser is sent only to an absolute https endpoint (OIDC Discovery
+	// 1.0 §3: authorization_endpoint is an https URL), never a relative
+	// reference resolved against the harness or a cleartext URL.
 	authURL, err := url.Parse(provider.AuthorizationEndpoint)
-	if err != nil || provider.AuthorizationEndpoint == "" {
-		s.refuse(w, log, sess.flow, reasonMissingEndpoint, "discovery has no usable authorization_endpoint")
+	if err != nil || authURL.Scheme != "https" || authURL.Host == "" || authURL.User != nil {
+		s.refuse(w, log, sess.flow, reasonMissingEndpoint,
+			fmt.Sprintf("discovery has no absolute https authorization_endpoint (got %q)", provider.AuthorizationEndpoint))
 		return
 	}
 	merged := authURL.Query()
@@ -356,7 +384,17 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		s.rejectUnattributed(w, reasonCallbackParse, "state parameter is repeated")
 		return
 	}
-	sess := s.takePending(form.Get("state"))
+	sess, replayed := s.takePending(form.Get("state"))
+	if replayed != nil {
+		// A second callback for a flow whose state is already used: refused
+		// and logged to that flow's test, but not that flow's outcome, which
+		// its first callback decides.
+		detail := "state was already used by an earlier callback"
+		s.logger(replayed.profile, replayed.testName).Error("REJECTED: "+reasonStateValidation,
+			"detail", detail, "replayed", true, "generation", replayed.flow.gen)
+		writeError(w, reasonStateValidation, detail)
+		return
+	}
 	if sess == nil {
 		s.rejectUnattributed(w, reasonStateValidation, "unknown or missing state")
 		return
@@ -491,8 +529,8 @@ func (s *server) refuse(w http.ResponseWriter, log *slog.Logger, f flowRef, reas
 	writeJSON(w, http.StatusBadGateway, map[string]string{"error": reason, "detail": detail})
 }
 
-// rejectUnattributed handles a rejection with no usable session (unknown
-// state). It is filed under the most recent flow's test and merged like any
+// rejectUnattributed handles a rejection with no usable session (a state the
+// harness never issued, or none). It is filed under the most recent flow's test and merged like any
 // other outcome, so it never turns that test's verdict into a pass: nothing
 // recorded → the rejection; a rejection recorded → the first stands; a success
 // recorded, before or after → conflict.
@@ -516,24 +554,40 @@ func (s *server) addPending(sess *session) {
 	}
 }
 
-// takePending removes and returns the flow whose state equals state, or nil.
-// Every pending state is compared in constant time, with no early exit, so the
-// comparison leaks nothing about a guessed state.
-func (s *server) takePending(state string) *session {
+// takePending removes and returns the pending flow whose state equals state,
+// moving it to the consumed flows. When no pending flow matches, it returns
+// the consumed flow whose state equals state as replayed (a replay), or two
+// nils (a state never issued). Every state is compared in constant time, with
+// no early exit, so the comparison leaks nothing about a guessed state.
+func (s *server) takePending(state string) (sess, replayed *session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	match := matchState(s.pending, state)
+	if match < 0 {
+		if used := matchState(s.consumed, state); used >= 0 {
+			return nil, s.consumed[used]
+		}
+		return nil, nil
+	}
+	sess = s.pending[match]
+	s.pending = append(s.pending[:match], s.pending[match+1:]...)
+	s.consumed = append(s.consumed, sess)
+	if len(s.consumed) > maxPending {
+		s.consumed = s.consumed[len(s.consumed)-maxPending:]
+	}
+	return sess, nil
+}
+
+// matchState returns the index of the session in sessions whose state equals
+// state, or -1, comparing every one in constant time.
+func matchState(sessions []*session, state string) int {
 	match := -1
-	for i, p := range s.pending {
+	for i, p := range sessions {
 		if subtle.ConstantTimeCompare([]byte(p.state), []byte(state)) == 1 {
 			match = i
 		}
 	}
-	if match < 0 {
-		return nil
-	}
-	sess := s.pending[match]
-	s.pending = append(s.pending[:match], s.pending[match+1:]...)
-	return sess
+	return match
 }
 
 // newSecrets generates the flow's state and nonce, and a PKCE code verifier

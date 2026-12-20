@@ -1,61 +1,104 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 )
 
-// reasonIssuerNotAllowed is recorded when RP_ALLOWED_ISSUER_ORIGINS is set and
-// the issuer a caller names is outside it; the harness then contacts nothing.
+// reasonIssuerNotAllowed is recorded when the issuer a caller names (or an
+// endpoint its discovery document lists) is outside RP_ALLOWED_ISSUER_ORIGINS;
+// the harness then contacts nothing further.
 const reasonIssuerNotAllowed = "issuer_not_allowed"
 
+// allowAnyIssuer is the RP_ALLOWED_ISSUER_ORIGINS value that explicitly lifts
+// the restriction (for a developer running the harness by hand).
+const allowAnyIssuer = "*"
+
+// issuerAllowlist is the set of issuer origins the harness may contact. The
+// zero value allows none, so a harness built without one fails closed.
+type issuerAllowlist struct {
+	// anyIssuer is set only by the explicit "*" opt-in.
+	anyIssuer bool
+	origins   []string
+}
+
+// errAllowlistUnset is parseAllowedOrigins's refusal of an empty value.
+var errAllowlistUnset = errors.New(
+	"RP_ALLOWED_ISSUER_ORIGINS is required: comma-separated issuer origins (scheme://host[:port]), or * to allow any issuer")
+
 // parseAllowedOrigins parses RP_ALLOWED_ISSUER_ORIGINS: a comma-separated list
-// of origins (scheme://host[:port], a trailing "/" tolerated). Empty means no
-// restriction. An entry with a path, query, fragment or user info is an error,
-// so a misconfiguration fails at start-up instead of silently allowing more.
-func parseAllowedOrigins(raw string) ([]string, error) {
-	var origins []string
+// of origins (scheme://host[:port], a trailing "/" tolerated), or "*" alone to
+// allow any issuer. An empty value is an error rather than "no restriction",
+// and so is an entry with a path, query, fragment or user info, so a
+// misconfiguration fails at start-up instead of silently allowing more.
+func parseAllowedOrigins(raw string) (issuerAllowlist, error) {
+	var a issuerAllowlist
+	var wildcard bool
 	for _, entry := range strings.Split(raw, ",") {
 		entry = strings.TrimSpace(entry)
-		if entry == "" {
+		switch entry {
+		case "":
+			continue
+		case allowAnyIssuer:
+			wildcard = true
 			continue
 		}
 		u, err := url.Parse(entry)
 		if err != nil {
-			return nil, fmt.Errorf("RP_ALLOWED_ISSUER_ORIGINS entry %q: %w", entry, err)
+			return issuerAllowlist{}, fmt.Errorf("RP_ALLOWED_ISSUER_ORIGINS entry %q: %w", entry, err)
 		}
 		if u.Scheme == "" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") ||
 			u.RawQuery != "" || u.Fragment != "" {
-			return nil, fmt.Errorf("RP_ALLOWED_ISSUER_ORIGINS entry %q is not an origin (scheme://host[:port])", entry)
+			return issuerAllowlist{}, fmt.Errorf("RP_ALLOWED_ISSUER_ORIGINS entry %q is not an origin (scheme://host[:port])", entry)
 		}
-		origins = append(origins, origin(u))
+		a.origins = append(a.origins, origin(u))
 	}
-	return origins, nil
+	switch {
+	case wildcard && len(a.origins) > 0:
+		return issuerAllowlist{}, errors.New("RP_ALLOWED_ISSUER_ORIGINS: * cannot be combined with origins")
+	case wildcard:
+		return issuerAllowlist{anyIssuer: true}, nil
+	case len(a.origins) == 0:
+		return issuerAllowlist{}, errAllowlistUnset
+	}
+	return a, nil
 }
 
-// issuerAllowed reports whether issuer's origin is one of allowed. An empty
-// allowlist allows every issuer. The comparison is on the parsed scheme and
-// host (case-insensitive host, exact port), never a string prefix, so
-// "https://suite.example@evil.test" or "https://suite.example.evil.test" never
-// match "https://suite.example".
-func issuerAllowed(allowed []string, issuer string) bool {
-	if len(allowed) == 0 {
+// allows reports whether rawURL's origin is in the allowlist. The comparison
+// is on the parsed scheme, host and port (case-insensitive, default port
+// implied), never a string prefix, so "https://suite.example@evil.test" or
+// "https://suite.example.evil.test" never match "https://suite.example". A URL
+// with no scheme or host (a relative reference) never matches an origin.
+func (a issuerAllowlist) allows(rawURL string) bool {
+	if a.anyIssuer {
 		return true
 	}
-	u, err := url.Parse(issuer)
+	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil {
 		return false
 	}
 	got := origin(u)
-	for _, a := range allowed {
-		if a == got {
+	for _, o := range a.origins {
+		if o == got {
 			return true
 		}
 	}
 	return false
 }
 
+// defaultPorts are the ports a URL of each scheme implies when it names none
+// (RFC 9110 §4.2), so "https://host:443" and "https://host" are one origin.
+var defaultPorts = map[string]string{"https": "443", "http": "80"}
+
+// origin is u's scheme://host[:port], lower-cased, with the scheme's default
+// port (or an empty port) dropped.
 func origin(u *url.URL) string {
-	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Host)
+	if port := u.Port(); port == "" || port == defaultPorts[scheme] {
+		host = strings.TrimSuffix(strings.TrimSuffix(host, port), ":")
+	}
+	return scheme + "://" + host
 }

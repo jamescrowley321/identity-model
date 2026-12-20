@@ -73,9 +73,10 @@ func (w *testLogWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Log files are world-readable (0644/0755) on purpose: the harness container
-// runs as root and writes into a bind mount the runner, as the invoking host
-// user, zips into the submission's clientSideData. Writes go through os.Root,
+// Log files are world-readable (0644/0755) on purpose: the harness writes into
+// a bind mount the runner, as the invoking host user, zips into the
+// submission's clientSideData. In the container the harness runs as that
+// directory's owner (dropPrivileges), so the runner can also remove them. Writes go through os.Root,
 // so they cannot leave the log base whatever the path holds.
 const (
 	logDirPerm  fs.FileMode = 0o755
