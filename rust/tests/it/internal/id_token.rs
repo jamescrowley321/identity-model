@@ -146,7 +146,12 @@ fn matches_reason(reason: &str, err: &IdentityError) -> bool {
         "azp_mismatch" => matches!(err, IdentityError::AuthorizedPartyMismatch { .. }),
         "nonce_mismatch" => matches!(err, IdentityError::NonceMismatch),
         "auth_time_stale" => matches!(err, IdentityError::MaxAgeExceeded { .. }),
-        "auth_time_missing" => missing("auth_time"),
+        // A present but non-numeric auth_time is reported as malformed rather
+        // than missing; the vectors fold both into `auth_time_missing`.
+        "auth_time_missing" => {
+            missing("auth_time")
+                || matches!(err, IdentityError::MalformedClaim { claim, .. } if claim == "auth_time")
+        }
         "at_hash_missing" => missing("at_hash"),
         "at_hash_mismatch" => hash_mismatch("at_hash"),
         "c_hash_missing" => missing("c_hash"),

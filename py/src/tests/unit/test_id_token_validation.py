@@ -41,6 +41,9 @@ from py_identity_model.exceptions import (
     IdTokenRequiredClaim,
     IdTokenValidationException,
     InvalidAudienceException,
+    NumericDateClaim,
+    NumericDateClaimError,
+    TokenValidationErrorKind,
     TokenValidationException,
     UntrustedAudienceException,
 )
@@ -1617,6 +1620,92 @@ class TestRequiredTimeClaims:
         with pytest.raises(IdTokenMissingClaimError) as exc_info:
             await aio_validate_id_token(token, _config(), issuer=ISSUER, nonce=None)
         assert exc_info.value.claim is claim
+
+
+# RFC 7519 §2 / §4.1.4-§4.1.6, OIDC Core §2: exp, iat and nbf are JSON numbers.
+# A numeric string is never coerced; a boolean is not a number; a present null
+# names no time. The values are chosen so a coercing decoder would ACCEPT them
+# (far-future exp, past iat/nbf), so only the type check can reject them.
+_FAR_FUTURE = 4_102_444_800
+_NON_NUMERIC_TIME_CLAIMS = [
+    (NumericDateClaim.EXP, str(_FAR_FUTURE)),
+    (NumericDateClaim.EXP, True),
+    (NumericDateClaim.EXP, None),
+    (NumericDateClaim.IAT, "1699999940"),
+    (NumericDateClaim.IAT, True),
+    (NumericDateClaim.IAT, None),
+    (NumericDateClaim.NBF, "1699999940"),
+    (NumericDateClaim.NBF, False),
+    (NumericDateClaim.NBF, None),
+]
+
+_KIND_BY_CLAIM = {
+    NumericDateClaim.EXP: TokenValidationErrorKind.EXPIRATION,
+    NumericDateClaim.IAT: TokenValidationErrorKind.ISSUED_AT,
+    NumericDateClaim.NBF: TokenValidationErrorKind.ISSUED_AT,
+}
+
+
+def _assert_numeric_date_error(err: NumericDateClaimError, claim) -> None:
+    assert (
+        err.claim,
+        err.message,
+        err.token_part,
+        err.details,
+        err.validation_kind,
+    ) == (
+        claim,
+        f"'{claim.value}' claim must be a JSON number (NumericDate)",
+        "payload",
+        {"claim": claim.value},
+        _KIND_BY_CLAIM[claim],
+    )
+
+
+class TestNonNumericTimeClaims:
+    """A non-numeric exp/iat/nbf is rejected with the typed claim error."""
+
+    @pytest.mark.parametrize(("claim", "value"), _NON_NUMERIC_TIME_CLAIMS)
+    @respx.mock
+    def test_sync_wrapper_rejects(self, rsa_keypair, claim, value):
+        clear_discovery_cache()
+        clear_jwks_cache()
+        key_dict, pem = rsa_keypair
+        _mock_disco_and_jwks(key_dict)
+        claims = _valid_id_claims(**{claim.value: value})
+        token = sign_jwt(pem, claims, headers={"kid": key_dict["kid"]})
+
+        with pytest.raises(NumericDateClaimError) as exc_info:
+            validate_id_token(token, _config(), issuer=ISSUER, nonce=None)
+        _assert_numeric_date_error(exc_info.value, claim)
+
+    @pytest.mark.parametrize(("claim", "value"), _NON_NUMERIC_TIME_CLAIMS)
+    @respx.mock
+    async def test_async_wrapper_rejects(self, rsa_keypair, claim, value):
+        await aio_clear_discovery_cache()
+        await aio_clear_jwks_cache()
+        key_dict, pem = rsa_keypair
+        _mock_disco_and_jwks(key_dict)
+        claims = _valid_id_claims(**{claim.value: value})
+        token = sign_jwt(pem, claims, headers={"kid": key_dict["kid"]})
+
+        with pytest.raises(NumericDateClaimError) as exc_info:
+            await aio_validate_id_token(token, _config(), issuer=ISSUER, nonce=None)
+        _assert_numeric_date_error(exc_info.value, claim)
+
+    @respx.mock
+    def test_fractional_numeric_dates_accepted(self, rsa_keypair):
+        """RFC 7519 §2: a NumericDate may be non-integer."""
+        clear_discovery_cache()
+        clear_jwks_cache()
+        key_dict, pem = rsa_keypair
+        _mock_disco_and_jwks(key_dict)
+        issued_at = time.time() - 1.5
+        claims = _valid_id_claims(iat=issued_at, nbf=issued_at, exp=issued_at + 3600.25)
+        token = sign_jwt(pem, claims, headers={"kid": key_dict["kid"]})
+
+        decoded = validate_id_token(token, _config(), issuer=ISSUER, nonce=None)
+        assert decoded == claims
 
 
 _NO_ISSUER_MESSAGE = (

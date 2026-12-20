@@ -18,6 +18,7 @@ PyIdentityModelException
 │       ├── MalformedTokenException
 │       ├── SignatureVerificationException
 │       ├── TokenExpiredException
+│       ├── NumericDateClaimError
 │       ├── InvalidAudienceException
 │       ├── InvalidIssuerException
 │       ├── KeyNotFoundException
@@ -90,6 +91,10 @@ never returned on a failed response.
 ::: py_identity_model.exceptions.SignatureVerificationException
 
 ::: py_identity_model.exceptions.TokenExpiredException
+
+::: py_identity_model.exceptions.NumericDateClaimError
+
+::: py_identity_model.exceptions.NumericDateClaim
 
 ::: py_identity_model.exceptions.InvalidAudienceException
 
