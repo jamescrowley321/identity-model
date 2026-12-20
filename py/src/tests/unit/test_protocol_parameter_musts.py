@@ -2,8 +2,11 @@
 
 RFC 6749 §3.1.2 and RFC 8707 §2 (absolute ``redirect_uri`` / ``resource``
 without a fragment), RFC 7592 §2.2 (client update body) and RFC 9700 §2.1.1
-(public clients use PKCE).
+(public clients use PKCE), OAuth 2.0 Multiple Response Type Encoding
+Practices §3/§5 (no query encoding for front-channel tokens).
 """
+
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -61,6 +64,77 @@ GOOD_URIS = [
 
 def _reason(excinfo: pytest.ExceptionInfo[ProtocolParameterError]) -> tuple:
     return excinfo.value.reason, excinfo.value.parameter
+
+
+FRONT_CHANNEL_TOKEN_TYPES = [
+    "token",
+    "id_token",
+    "code token",
+    "code id_token",
+    "id_token token",
+    "code id_token token",
+    "token  id_token",
+]
+QUERY_SAFE_RESPONSE_TYPES = ["code", "none"]
+
+
+@pytest.mark.unit
+class TestQueryResponseModeForbidden:
+    @pytest.mark.parametrize("response_type", FRONT_CHANNEL_TOKEN_TYPES)
+    def test_query_rejected(self, response_type):
+        with pytest.raises(ProtocolParameterError) as excinfo:
+            build_authorization_url(
+                AUTHORIZE_URL,
+                "app1",
+                REDIRECT_URI,
+                response_type=response_type,
+                response_mode="query",
+            )
+        assert _reason(excinfo) == (
+            ProtocolParameterErrorReason.QUERY_RESPONSE_MODE_FORBIDDEN,
+            "response_mode",
+        )
+
+    @pytest.mark.parametrize("response_type", FRONT_CHANNEL_TOKEN_TYPES)
+    def test_query_on_endpoint_rejected(self, response_type):
+        with pytest.raises(ProtocolParameterError) as excinfo:
+            build_authorization_url(
+                f"{AUTHORIZE_URL}?response_mode=query",
+                "app1",
+                REDIRECT_URI,
+                response_type=response_type,
+            )
+        assert _reason(excinfo) == (
+            ProtocolParameterErrorReason.QUERY_RESPONSE_MODE_FORBIDDEN,
+            "response_mode",
+        )
+
+    @pytest.mark.parametrize("response_mode", ["fragment", "form_post"])
+    @pytest.mark.parametrize("response_type", FRONT_CHANNEL_TOKEN_TYPES)
+    def test_other_modes_accepted(self, response_type, response_mode):
+        url = build_authorization_url(
+            AUTHORIZE_URL,
+            "app1",
+            REDIRECT_URI,
+            response_type=response_type,
+            response_mode=response_mode,
+        )
+        params = parse_qs(urlsplit(url).query)
+        assert params["response_type"] == [response_type]
+        assert params["response_mode"] == [response_mode]
+
+    @pytest.mark.parametrize("response_type", QUERY_SAFE_RESPONSE_TYPES)
+    def test_query_accepted_without_front_channel_token(self, response_type):
+        url = build_authorization_url(
+            AUTHORIZE_URL,
+            "app1",
+            REDIRECT_URI,
+            response_type=response_type,
+            response_mode="query",
+        )
+        params = parse_qs(urlsplit(url).query)
+        assert params["response_type"] == [response_type]
+        assert params["response_mode"] == ["query"]
 
 
 @pytest.mark.unit

@@ -7,6 +7,7 @@ query parameters for the authorization code flow.
 
 from urllib.parse import parse_qsl, urlencode, urlparse
 
+from ..exceptions import ProtocolParameterError, ProtocolParameterErrorReason
 from .validators import validate_absolute_uri_without_fragment
 
 
@@ -22,6 +23,9 @@ _RESERVED_PARAMS = frozenset(
         "code_challenge_method",
     }
 )
+
+# OAuth 2.0 Multiple Response Type Encoding Practices §3, §5.
+_FRONT_CHANNEL_TOKEN_RESPONSE_TYPES = frozenset({"token", "id_token"})
 
 
 def build_authorization_url(  # noqa: PLR0913  # RFC 6749 §4.1.1 + RFC 7636 §4.3 define these params
@@ -68,7 +72,10 @@ def build_authorization_url(  # noqa: PLR0913  # RFC 6749 §4.1.1 + RFC 7636 §4
             *code_challenge_method* is not ``"S256"`` or ``"plain"``.
         ProtocolParameterError: If *redirect_uri*, or a ``resource`` in
             *extra_params*, is not an absolute URI or has a fragment
-            (RFC 6749 §3.1.2, RFC 8707 §2).
+            (RFC 6749 §3.1.2, RFC 8707 §2), or if ``response_mode`` in
+            *extra_params* or the endpoint query is ``query`` while
+            *response_type* includes ``token`` or ``id_token`` (OAuth 2.0
+            Multiple Response Type Encoding Practices §3, §5).
     """
     # Validate authorization_endpoint is non-empty
     if not authorization_endpoint or not authorization_endpoint.strip():
@@ -117,6 +124,8 @@ def build_authorization_url(  # noqa: PLR0913  # RFC 6749 §4.1.1 + RFC 7636 §4
                 f"authorization_endpoint query already carries {name!r} (RFC 6749 §3.1)"
             )
 
+    _reject_query_response_mode(parsed.query, extra_params, response_type)
+
     params: dict[str, str] = {
         "client_id": client_id,
         "redirect_uri": redirect_uri,
@@ -135,6 +144,28 @@ def build_authorization_url(  # noqa: PLR0913  # RFC 6749 §4.1.1 + RFC 7636 §4
 
     separator = _query_separator(authorization_endpoint, parsed.query)
     return f"{authorization_endpoint}{separator}{urlencode(params)}"
+
+
+def _reject_query_response_mode(
+    endpoint_query: str, extra_params: dict[str, str], response_type: str
+) -> None:
+    """Refuse ``response_mode=query`` for front-channel token response types.
+
+    OAuth 2.0 Multiple Response Type Encoding Practices §3, §5: the query
+    encoding MUST NOT be used when the authorization endpoint returns a
+    ``token`` or ``id_token``. Checks the endpoint's own query and
+    *extra_params*.
+    """
+    response_modes = [v for k, v in parse_qsl(endpoint_query) if k == "response_mode"]
+    if "response_mode" in extra_params:
+        response_modes.append(extra_params["response_mode"])
+    if "query" in response_modes and _FRONT_CHANNEL_TOKEN_RESPONSE_TYPES.intersection(
+        response_type.split()
+    ):
+        raise ProtocolParameterError(
+            ProtocolParameterErrorReason.QUERY_RESPONSE_MODE_FORBIDDEN,
+            "response_mode",
+        )
 
 
 def _query_separator(endpoint: str, query: str) -> str:

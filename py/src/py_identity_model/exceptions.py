@@ -757,6 +757,11 @@ class ProtocolParameterErrorReason(Enum):
     """A public client redeems an authorization code without a
     ``code_verifier`` (RFC 9700 §2.1.1)."""
 
+    QUERY_RESPONSE_MODE_FORBIDDEN = "query_response_mode_forbidden"
+    """``response_mode=query`` with a ``response_type`` that returns a
+    ``token`` or ``id_token`` from the authorization endpoint (OAuth 2.0
+    Multiple Response Type Encoding Practices §3, §5)."""
+
 
 class ProtocolParameterError(ConfigurationException):
     """A request parameter breaks a protocol MUST.
@@ -783,6 +788,10 @@ class ProtocolParameterError(ConfigurationException):
             ),
             ProtocolParameterErrorReason.PKCE_REQUIRED: (
                 f"a public client must send a {parameter} (PKCE)"
+            ),
+            ProtocolParameterErrorReason.QUERY_RESPONSE_MODE_FORBIDDEN: (
+                f"{parameter}=query must not be used when response_type "
+                "includes token or id_token"
             ),
         }
         super().__init__(messages[reason])

@@ -1254,6 +1254,16 @@ name of an extra parameter. Names are compared after percent-decoding. In 4.x
 `build_authorization_url("https://op/authorize?state=old", ..., state="new")`
 sent `state` twice. Other endpoint query parameters (`?tenant=a`) are kept.
 
+### `response_mode=query` is rejected for front-channel tokens
+
+OAuth 2.0 Multiple Response Type Encoding Practices §3 and §5: for response
+types that return a `token` or `id_token` from the authorization endpoint,
+"the query encoding MUST NOT be used". `build_authorization_url` raises
+`ProtocolParameterError` (reason `QUERY_RESPONSE_MODE_FORBIDDEN`, parameter
+`response_mode`) when `response_mode="query"` is passed with a `response_type`
+containing `token` or `id_token`. In 4.x the URL was built. Use
+`response_mode="fragment"` (the default for these types) or `"form_post"`.
+
 ### A client update leaves out server-issued fields and keeps its `client_id`
 
 RFC 7592 §2.2: the update request "MUST NOT include the
