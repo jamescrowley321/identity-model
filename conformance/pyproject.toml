@@ -10,10 +10,10 @@ requires-python = ">=3.12"
 dependencies = [
     # The code under test, always from this tree (see [tool.uv.sources]).
     "py-identity-model",
-    "fastapi>=0.168.1",
-    "uvicorn>=0.57.0",
+    "fastapi>=0.168.3",
+    "uvicorn>=0.58.0",
     "httpx>=0.28.1",
-    "python-multipart>=0.0.32",
+    "python-multipart>=0.0.36",
     "cryptography>=50.0.0",
     # Transitive (httpx, fastapi), floored to keep fixed advisories fixed:
     # idna>=3.20 remediates CVE-2026-45409 (IDNA DoS via idna.encode());
