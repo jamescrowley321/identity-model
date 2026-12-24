@@ -1,0 +1,951 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "authorization-code-flow",
+  "title": "Authorization code flow",
+  "layer": "flows",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 6749 \u00a74.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a73.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth"
+    },
+    {
+      "ref": "RFC 7636",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636"
+    },
+    {
+      "ref": "RFC 9207 \u00a72.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc9207#section-2.4"
+    },
+    {
+      "ref": "RFC 9126",
+      "url": "https://www.rfc-editor.org/rfc/rfc9126"
+    },
+    {
+      "ref": "RFC 9101",
+      "url": "https://www.rfc-editor.org/rfc/rfc9101"
+    },
+    {
+      "ref": "JARM \u00a72.4",
+      "url": "https://openid.net/specs/oauth-v2-jarm.html"
+    },
+    {
+      "ref": "RFC 9449 \u00a75, \u00a78.2, \u00a79",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449"
+    },
+    {
+      "ref": "RFC 8705 \u00a73, \u00a74",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705"
+    },
+    {
+      "ref": "OAuth 2.0 Form Post Response Mode",
+      "url": "https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html"
+    }
+  ],
+  "notes": [
+    "A sample of the language-neutral format, written 2026-12-24 for the owner to judge before the other capabilities are converted. Names are proposals until approved.",
+    "PKCE, PAR, JAR, JARM, DPoP and the RFC 9207 iss check are settings of this one flow, not separate flows.",
+    "x-guarded: reading the field on a failed result is an error, so a refusal cannot be read as a success.",
+    "x-secret: never printed or logged.",
+    "x-opaque: a language-native object, described in words; not serialized."
+  ],
+  "types": {
+    "ClientSecret": {
+      "type": "object",
+      "required": [
+        "secret",
+        "method"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "secret": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true
+        },
+        "method": {
+          "enum": [
+            "client_secret_basic",
+            "client_secret_post"
+          ],
+          "default": "client_secret_basic"
+        }
+      }
+    },
+    "PrivateKeyJwt": {
+      "type": "object",
+      "required": [
+        "private_key",
+        "algorithm"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "private_key": {
+          "x-opaque": "a private signing key",
+          "x-secret": true
+        },
+        "algorithm": {
+          "type": "string"
+        },
+        "kid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The assertion's iss and sub. Absent: the client_id."
+        },
+        "lifetime_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "ClientCertificate": {
+      "type": "object",
+      "required": [
+        "certificate_path",
+        "private_key_path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "certificate_path": {
+          "type": "string"
+        },
+        "private_key_path": {
+          "type": "string",
+          "x-secret": true
+        },
+        "password": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        }
+      }
+    },
+    "MtlsClientAuth": {
+      "type": "object",
+      "required": [
+        "certificate",
+        "method"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "certificate": {
+          "$ref": "#/types/ClientCertificate"
+        },
+        "method": {
+          "enum": [
+            "tls_client_auth",
+            "self_signed_tls_client_auth"
+          ],
+          "default": "tls_client_auth"
+        }
+      }
+    },
+    "ClientAuth": {
+      "description": "How the client proves who it is to the authorization server. Absent: a public client. Never derived from the binding.",
+      "oneOf": [
+        {
+          "$ref": "#/types/ClientSecret"
+        },
+        {
+          "$ref": "#/types/PrivateKeyJwt"
+        },
+        {
+          "$ref": "#/types/MtlsClientAuth"
+        }
+      ]
+    },
+    "BearerTokenPolicy": {
+      "description": "What to do when a DPoP request is answered with a token_type that is not DPoP. RFC 9449 section 5 leaves it to the application, so the caller states it; there is no default.",
+      "enum": [
+        "reject",
+        "accept"
+      ]
+    },
+    "ClientBinding": {
+      "description": "How issued tokens are tied to a key the client holds: a DPoP key, a client certificate, or both. Never derived from the client authentication.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "dpop_key": {
+          "x-opaque": "a DPoP key pair",
+          "x-secret": true
+        },
+        "certificate": {
+          "$ref": "#/types/ClientCertificate"
+        },
+        "if_bearer": {
+          "$ref": "#/types/BearerTokenPolicy"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "dpop_key"
+          ]
+        },
+        {
+          "required": [
+            "certificate"
+          ]
+        }
+      ],
+      "dependencies": {
+        "dpop_key": [
+          "if_bearer"
+        ],
+        "if_bearer": [
+          "dpop_key"
+        ]
+      }
+    },
+    "ClientConfig": {
+      "type": "object",
+      "required": [
+        "issuer",
+        "client_id",
+        "redirect_uri"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "format": "uri",
+          "description": "The authorization server. The flow reads its metadata itself; the caller passes no endpoints."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "redirect_uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "scope": {
+          "type": "string",
+          "default": "openid"
+        },
+        "client_auth": {
+          "$ref": "#/types/ClientAuth"
+        },
+        "binding": {
+          "$ref": "#/types/ClientBinding"
+        },
+        "use_par": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "description": "null: push the request when the server's metadata requires it."
+        },
+        "request_object_key": {
+          "x-opaque": "a signing key; set to send a signed request object (JAR)",
+          "x-secret": true
+        },
+        "response_mode": {
+          "enum": [
+            null,
+            "form_post",
+            "jwt",
+            "query.jwt",
+            "form_post.jwt"
+          ],
+          "default": null,
+          "description": "A JARM mode makes a JARM response required at the callback."
+        },
+        "require_iss_parameter": {
+          "type": "boolean",
+          "default": false,
+          "description": "Hardening beyond RFC 9207: reject a callback without iss even when the server does not advertise it. The specification's own rule (reject when advertised) has no switch."
+        },
+        "profile": {
+          "x-opaque": "a profile that validates the pair of client_auth and binding, such as FAPI 2.0"
+        },
+        "trusted_audiences": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "validate_azp": {
+          "type": "boolean",
+          "default": false
+        },
+        "leeway_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        },
+        "discovery_policy": {
+          "x-opaque": "discovery validation policy"
+        },
+        "algorithms": {
+          "x-opaque": "algorithm policy (identity-brain#191)"
+        }
+      }
+    },
+    "AuthorizationFlowState": {
+      "x-wire": true,
+      "description": "What start hands the caller to keep and complete takes back. Plain data; the caller stores it and guarantees single use. Holds no key and no DPoP server nonce.",
+      "type": "object",
+      "required": [
+        "issuer",
+        "client_id",
+        "redirect_uri",
+        "state",
+        "nonce",
+        "code_verifier",
+        "iss_parameter_supported",
+        "response_mode",
+        "max_age",
+        "dpop_jkt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "format": "uri",
+          "description": "The server the request went to."
+        },
+        "client_id": {
+          "type": "string"
+        },
+        "redirect_uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "state": {
+          "type": "string",
+          "x-secret": true,
+          "description": "Generated by start."
+        },
+        "nonce": {
+          "type": "string",
+          "x-secret": true,
+          "description": "Generated by start."
+        },
+        "code_verifier": {
+          "type": "string",
+          "x-secret": true,
+          "description": "Generated by start; the challenge is always S256."
+        },
+        "iss_parameter_supported": {
+          "type": "boolean",
+          "description": "What the server's metadata said at start."
+        },
+        "response_mode": {
+          "enum": [
+            null,
+            "form_post",
+            "jwt",
+            "query.jwt",
+            "form_post.jwt"
+          ],
+          "description": "What start asked for; complete parses by this, never by the callback's shape."
+        },
+        "max_age": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "dpop_jkt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Thumbprint of the DPoP key, when the binding has one. Complete refuses a key with another thumbprint."
+        }
+      }
+    },
+    "DPoPNonceStore": {
+      "x-opaque": "A store the caller owns, holding one DPoP nonce per server: get(server, role) and set(server, role, nonce), where role is authorization_server or resource_server. RFC 9449 sections 8.2 and 9."
+    },
+    "FlowErrorKind": {
+      "enum": [
+        "metadata_unavailable",
+        "pushed_request_failed",
+        "authorization_error",
+        "token_request_failed"
+      ]
+    },
+    "AuthorizationStart": {
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/FlowErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "Where to send the user."
+        },
+        "flow_state": {
+          "oneOf": [
+            {
+              "$ref": "#/types/AuthorizationFlowState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "x-guarded": true
+        }
+      }
+    },
+    "AuthorizationResult": {
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/FlowErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "token": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "The token response."
+        },
+        "dpop_bound": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "Whether the access token's token_type is DPoP. There is no such field for a certificate: a token response does not say."
+        },
+        "claims": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "The validated ID Token claims."
+        },
+        "userinfo": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "start_authorization",
+      "summary": "Generate state, nonce and the PKCE verifier, build the authorization request, and return the URL and the flow state to keep.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "client",
+          "type": "#/types/ClientConfig",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "cache",
+          "type": {
+            "x-opaque": "the validation cache for metadata and keys"
+          },
+          "required": "always",
+          "summary": "Must be passed. An explicit empty value means fetch every time; there is no hidden process-wide cache.",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "dpop_nonces",
+          "type": "#/types/DPoPNonceStore",
+          "required": "conditional",
+          "condition": "client.binding has a DPoP key",
+          "missing": "Configuration error before any request.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a78.2"
+            }
+          ]
+        },
+        {
+          "name": "max_age",
+          "type": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Seconds; sent as max_age and checked against the ID Token's auth_time."
+        }
+      ],
+      "returns": "#/types/AuthorizationStart",
+      "steps": [
+        {
+          "does": "Check the inputs; apply client.profile to the pair of client_auth and binding.",
+          "raised": [
+            "invalid_argument",
+            "profile_violation"
+          ]
+        },
+        {
+          "does": "Read the server's metadata for client.issuer.",
+          "returned": [
+            "metadata_unavailable"
+          ]
+        },
+        {
+          "does": "Generate state, nonce and the PKCE verifier (challenge method S256).",
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.1"
+            }
+          ]
+        },
+        {
+          "does": "Build the request: a URL, a signed request object, or a pushed request and its request_uri URL. A pushed request with a DPoP key reads its nonce from dpop_nonces and stores the one the server returns.",
+          "returned": [
+            "pushed_request_failed"
+          ]
+        },
+        {
+          "does": "Return the URL and the flow state, recording the issuer, whether the server sends iss, and the response mode asked for.",
+          "closes": [
+            "spec/gaps/authorization-callback.md#4"
+          ]
+        }
+      ],
+      "failures": {
+        "configuration": [
+          "invalid_argument",
+          "profile_violation"
+        ],
+        "security": [],
+        "refusal": [
+          "metadata_unavailable",
+          "pushed_request_failed"
+        ]
+      }
+    },
+    {
+      "name": "complete_authorization",
+      "summary": "Take the callback and the stored flow state, run every check in a fixed order, exchange the code and validate the ID Token.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "client",
+          "type": "#/types/ClientConfig",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "flow_state",
+          "type": "#/types/AuthorizationFlowState",
+          "required": "always",
+          "missing": "The call cannot be made. state and iss have no parameters of their own, so the checks cannot be skipped."
+        },
+        {
+          "name": "callback_url",
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "required": "conditional",
+          "condition": "exactly one of callback_url and form_body",
+          "missing": "Configuration error.",
+          "summary": "The full redirect URL as received."
+        },
+        {
+          "name": "form_body",
+          "type": {
+            "type": "string"
+          },
+          "required": "conditional",
+          "condition": "exactly one of callback_url and form_body",
+          "missing": "Configuration error.",
+          "summary": "The raw form-post body as received."
+        },
+        {
+          "name": "dpop_nonces",
+          "type": "#/types/DPoPNonceStore",
+          "required": "conditional",
+          "condition": "client.binding has a DPoP key",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "fetch_userinfo",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false
+        }
+      ],
+      "returns": "#/types/AuthorizationResult",
+      "steps": [
+        {
+          "does": "Check the inputs: one callback input; client's issuer, client_id and redirect_uri equal the flow state's; a DPoP key whose thumbprint is flow_state.dpop_jkt.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Parse the callback by flow_state.response_mode. A JARM response JWT is verified here, its iss against flow_state.issuer, before anything inside it is read. A plain response to a flow that asked for JARM is rejected. A parameter that appears twice is rejected.",
+          "raised": [
+            "callback_malformed",
+            "duplicate_parameter",
+            "jarm_required",
+            "jarm_invalid",
+            "response_mode_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "JARM \u00a72.4"
+            },
+            {
+              "ref": "RFC 6749 \u00a73.1"
+            }
+          ],
+          "closes": [
+            "spec/gaps/authorization-callback.md#5",
+            "spec/gaps/authorization-callback.md#8",
+            "spec/gaps/authorization-callback.md#10"
+          ]
+        },
+        {
+          "does": "Compare state with flow_state.state, in constant time.",
+          "raised": [
+            "state_missing",
+            "state_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a710.12"
+            }
+          ]
+        },
+        {
+          "does": "Check iss. Present: it must equal flow_state.issuer. Absent: rejected when the server's metadata said it sends one, or when client.require_iss_parameter.",
+          "raised": [
+            "issuer_mismatch",
+            "issuer_missing"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9207 \u00a72.4"
+            }
+          ],
+          "closes": [
+            "spec/gaps/authorization-callback.md#2",
+            "spec/gaps/authorization-callback.md#4"
+          ]
+        },
+        {
+          "does": "Only now read error. An error response is returned. A response with neither a code nor an error is rejected.",
+          "raised": [
+            "code_missing"
+          ],
+          "returned": [
+            "authorization_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9207 \u00a72.4"
+            }
+          ],
+          "closes": [
+            "spec/gaps/authorization-callback.md#1",
+            "spec/gaps/authorization-callback.md#6"
+          ]
+        },
+        {
+          "does": "Exchange the code with the PKCE verifier, client_auth, the binding and the authorization server's DPoP nonce; store the nonce the server returns. With a DPoP key, a token_type other than DPoP is rejected or accepted as binding.if_bearer says.",
+          "raised": [
+            "token_not_dpop_bound"
+          ],
+          "returned": [
+            "token_request_failed"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.5"
+            },
+            {
+              "ref": "RFC 9449 \u00a75"
+            },
+            {
+              "ref": "RFC 9449 \u00a78.2"
+            }
+          ]
+        },
+        {
+          "does": "Validate the ID Token: issuer, audience, the stored nonce, max_age, and at_hash against the access token. No ID Token is a failure.",
+          "raised": [
+            "id_token_missing",
+            "id_token_invalid",
+            "nonce_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7"
+            }
+          ]
+        },
+        {
+          "does": "With fetch_userinfo: call UserInfo with the binding and the resource server's DPoP nonce, and compare sub with the ID Token's.",
+          "raised": [
+            "userinfo_sub_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        }
+      ],
+      "failures": {
+        "configuration": [
+          "invalid_argument"
+        ],
+        "security": [
+          "callback_malformed",
+          "duplicate_parameter",
+          "jarm_required",
+          "jarm_invalid",
+          "response_mode_mismatch",
+          "state_missing",
+          "state_mismatch",
+          "issuer_mismatch",
+          "issuer_missing",
+          "code_missing",
+          "token_not_dpop_bound",
+          "id_token_missing",
+          "id_token_invalid",
+          "nonce_mismatch",
+          "userinfo_sub_mismatch"
+        ],
+        "refusal": [
+          "authorization_error",
+          "token_request_failed"
+        ]
+      }
+    }
+  ],
+  "error_kinds": [
+    {
+      "kind": "invalid_argument",
+      "class": "configuration",
+      "when": "An input is missing, empty, contradictory, or does not match the flow state."
+    },
+    {
+      "kind": "profile_violation",
+      "class": "configuration",
+      "when": "The profile rejects the client configuration."
+    },
+    {
+      "kind": "metadata_unavailable",
+      "class": "refusal",
+      "when": "The server's metadata could not be fetched or is invalid."
+    },
+    {
+      "kind": "pushed_request_failed",
+      "class": "refusal",
+      "when": "The pushed authorization request was refused."
+    },
+    {
+      "kind": "callback_malformed",
+      "class": "security",
+      "when": "The callback cannot be parsed."
+    },
+    {
+      "kind": "duplicate_parameter",
+      "class": "security",
+      "when": "A response parameter appears more than once."
+    },
+    {
+      "kind": "jarm_required",
+      "class": "security",
+      "when": "The flow asked for JARM and the response is not a JARM response."
+    },
+    {
+      "kind": "jarm_invalid",
+      "class": "security",
+      "when": "The JARM response JWT fails validation."
+    },
+    {
+      "kind": "response_mode_mismatch",
+      "class": "security",
+      "when": "The callback arrived by a different mode than the flow asked for."
+    },
+    {
+      "kind": "state_missing",
+      "class": "security",
+      "when": "The callback has no state."
+    },
+    {
+      "kind": "state_mismatch",
+      "class": "security",
+      "when": "The callback's state is not the stored one."
+    },
+    {
+      "kind": "issuer_mismatch",
+      "class": "security",
+      "when": "The callback's iss is not the server the request went to."
+    },
+    {
+      "kind": "issuer_missing",
+      "class": "security",
+      "when": "The callback has no iss and one is required."
+    },
+    {
+      "kind": "code_missing",
+      "class": "security",
+      "when": "The callback has neither a code nor an error."
+    },
+    {
+      "kind": "token_not_dpop_bound",
+      "class": "security",
+      "when": "A DPoP request was answered with a token_type other than DPoP, and binding.if_bearer is reject."
+    },
+    {
+      "kind": "id_token_missing",
+      "class": "security",
+      "when": "The token response has no ID Token."
+    },
+    {
+      "kind": "id_token_invalid",
+      "class": "security",
+      "when": "The ID Token fails validation."
+    },
+    {
+      "kind": "nonce_mismatch",
+      "class": "security",
+      "when": "The ID Token's nonce is not the stored one."
+    },
+    {
+      "kind": "userinfo_sub_mismatch",
+      "class": "security",
+      "when": "UserInfo's sub is missing or differs from the ID Token's."
+    },
+    {
+      "kind": "authorization_error",
+      "class": "refusal",
+      "when": "The authorization server returned an error, after state and iss were checked."
+    },
+    {
+      "kind": "token_request_failed",
+      "class": "refusal",
+      "when": "The token endpoint refused the exchange, or could not be reached."
+    }
+  ],
+  "bindings": {
+    "python": {
+      "status": "planned",
+      "module": "py_identity_model.flows",
+      "issues": [
+        "identity-brain#186"
+      ],
+      "operations": {
+        "start_authorization": {
+          "blocking": "py_identity_model.flows.start_authorization",
+          "non_blocking": "py_identity_model.flows.aio.start_authorization"
+        },
+        "complete_authorization": {
+          "blocking": "py_identity_model.flows.complete_authorization",
+          "non_blocking": "py_identity_model.flows.aio.complete_authorization"
+        }
+      },
+      "types": {
+        "AuthorizationFlowState": "AuthorizationFlowState",
+        "ClientConfig": "ClientConfig",
+        "ClientBinding": "ClientBinding",
+        "BearerTokenPolicy": "BearerTokenPolicy"
+      }
+    },
+    "go": {
+      "status": "planned",
+      "note": "Built from this contract under identity-brain#164, after Python 5.0.",
+      "issues": [
+        "identity-brain#164"
+      ],
+      "operations": {}
+    },
+    "rust": {
+      "status": "planned",
+      "note": "Built from this contract under identity-brain#164, after Python 5.0.",
+      "issues": [
+        "identity-brain#164"
+      ],
+      "operations": {}
+    }
+  }
+}

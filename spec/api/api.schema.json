@@ -1,0 +1,402 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:identity-model:api",
+  "description": "One capability of the identity-model public surface, described without reference to any one language: its operations, the types they take and return (as JSON Schema), how failures arrive, and the name each language gives it.",
+  "type": "object",
+  "required": [
+    "capability",
+    "title",
+    "layer",
+    "spec",
+    "types",
+    "operations",
+    "error_kinds",
+    "bindings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "capability": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "layer": {
+      "description": "protocol: one call, everything passed in, nothing remembered. flows: depends on an earlier step; trust decisions live here.",
+      "enum": [
+        "protocol",
+        "flows"
+      ]
+    },
+    "since": {
+      "type": "string"
+    },
+    "spec": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/citation"
+      }
+    },
+    "vectors": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^spec/vectors/[a-z0-9-]+\\.json$"
+      }
+    },
+    "types": {
+      "description": "JSON Schema (draft-07) definitions of every value this capability takes or returns. A type marked x-wire is serialized by callers, so its schema is also its stored format and must be identical in every language. Other types are in-memory values whose fields and meaning are the contract; their spelling follows the language. A property marked x-opaque is a language-native object (a key, an HTTP client) and is not serialized.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/operation"
+      }
+    },
+    "error_kinds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/errorKind"
+      }
+    },
+    "bindings": {
+      "description": "What each language calls each operation and type.",
+      "type": "object",
+      "required": [
+        "python",
+        "go",
+        "rust"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "python": {
+          "$ref": "#/definitions/binding"
+        },
+        "go": {
+          "$ref": "#/definitions/binding"
+        },
+        "rust": {
+          "$ref": "#/definitions/binding"
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "definitions": {
+    "citation": {
+      "type": "object",
+      "required": [
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    },
+    "typeRef": {
+      "description": "A type in this file's types, or in another capability's file.",
+      "type": "string",
+      "pattern": "^([a-z0-9-]+\\.json)?#/types/[A-Za-z][A-Za-z0-9]*$"
+    },
+    "operation": {
+      "type": "object",
+      "required": [
+        "name",
+        "summary",
+        "inputs",
+        "returns",
+        "failures"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Neutral name, snake_case. Each language's spelling is in bindings.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "network": {
+          "description": "Whether the operation makes requests. A networked operation has a blocking and a non-blocking form in languages that distinguish them.",
+          "type": "boolean"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/input"
+          }
+        },
+        "returns": {
+          "$ref": "#/definitions/typeRef"
+        },
+        "steps": {
+          "description": "What the operation does, in order. The order is part of the contract: no language may reorder the steps or let a caller skip one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/step"
+          }
+        },
+        "failures": {
+          "$ref": "#/definitions/failures"
+        }
+      }
+    },
+    "input": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "required"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "type": {
+          "description": "A reference to a type, or an inline JSON Schema for a simple value.",
+          "oneOf": [
+            {
+              "$ref": "#/definitions/typeRef"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "required": {
+          "description": "always: the call cannot be made without it. conditional: required when condition holds. optional: the default applies. A security choice the specification leaves to the application is never optional (design.md 4.10).",
+          "enum": [
+            "always",
+            "conditional",
+            "optional"
+          ]
+        },
+        "condition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "default": {},
+        "missing": {
+          "description": "What happens when a required input is absent or empty.",
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "spec": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/citation"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "required": {
+            "const": "conditional"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "condition"
+        ]
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "does"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "does": {
+          "type": "string",
+          "minLength": 1
+        },
+        "raised": {
+          "description": "Kinds this step fails with as a failed check or a caller mistake: the call yields no value.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        },
+        "returned": {
+          "description": "Kinds this step fails with as a refusal by the server or the network: carried on the result.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        },
+        "spec": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/citation"
+          }
+        },
+        "closes": {
+          "description": "Gap-table rows this step closes, as file#number.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^spec/gaps/[a-z0-9-]+\\.md#[0-9]+$"
+          }
+        }
+      }
+    },
+    "failures": {
+      "description": "The one error rule (design.md 4.4), per operation.",
+      "type": "object",
+      "required": [
+        "configuration",
+        "security",
+        "refusal"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "configuration": {
+          "description": "Caller mistakes: raised before any request.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "security": {
+          "description": "Failed checks: raised (an error value in Go, Err in Rust); never a value that reads as success.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "refusal": {
+          "description": "The server or the network said no: returned on the result, with the kind.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "errorKind": {
+      "type": "object",
+      "required": [
+        "kind",
+        "class",
+        "when"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "class": {
+          "enum": [
+            "configuration",
+            "security",
+            "refusal"
+          ]
+        },
+        "when": {
+          "type": "string",
+          "minLength": 1
+        },
+        "spec": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/citation"
+          }
+        }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "required": [
+        "status",
+        "operations"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "description": "planned: approved here, not built. matches / diverges / missing: measured against the library by a drift test.",
+          "enum": [
+            "planned",
+            "matches",
+            "diverges",
+            "missing"
+          ]
+        },
+        "module": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^identity-(model|brain)#[0-9]+$"
+          }
+        },
+        "operations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "blocking": {
+                "type": "string"
+              },
+              "non_blocking": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "types": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
