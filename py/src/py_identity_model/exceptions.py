@@ -15,8 +15,25 @@ if TYPE_CHECKING:
     from .core.client_auth_method import ClientAuthMethod
 
 
+def _rebuild_exception[E: BaseException](cls: type[E], args: tuple[object, ...]) -> E:
+    """Rebuild an exception for pickle and copy without calling ``__init__``.
+
+    ``BaseException.__reduce__`` rebuilds with ``cls(*args)``, where ``args``
+    is what the class handed to ``Exception.__init__``: the message alone. A
+    subclass whose ``__init__`` takes anything else (a ``kind``, a ``kid``, no
+    argument at all) then fails to unpickle, or rebuilds a different message.
+    ``cls.__new__`` sets ``args`` and runs no ``__init__``; the instance
+    attributes come back from the pickled ``__dict__``.
+    """
+    return cls.__new__(cls, *args)
+
+
 class PyIdentityModelException(Exception):
-    """Base exception for all py-identity-model errors."""
+    """Base exception for all py-identity-model errors.
+
+    Every subclass can be pickled and copied whatever its ``__init__`` takes:
+    the type, ``args`` and every instance attribute are preserved.
+    """
 
     def __init__(self, message: str, details: dict | None = None):
         """
@@ -29,6 +46,10 @@ class PyIdentityModelException(Exception):
         super().__init__(message)
         self.message = message
         self.details = details or {}
+
+    def __reduce__(self) -> tuple[object, ...]:
+        """Pickle and copy by state, never by calling ``__init__`` again."""
+        return _rebuild_exception, (type(self), self.args), vars(self).copy()
 
 
 class ValidationException(PyIdentityModelException):
