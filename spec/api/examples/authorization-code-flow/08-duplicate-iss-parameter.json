@@ -3,9 +3,6 @@
   "capability": "authorization-code-flow",
   "name": "duplicate-iss-parameter",
   "summary": "The callback carries iss twice with different values.",
-  "shows": [
-    "Closes callback gap 5."
-  ],
   "calls": [
     {
       "operation": "complete_authorization",

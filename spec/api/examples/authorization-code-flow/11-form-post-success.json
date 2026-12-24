@@ -4,7 +4,6 @@
   "name": "form-post-success",
   "summary": "The server posts the response to the redirect URI as a form body.",
   "shows": [
-    "Closes callback gap 10: the library takes the form body itself.",
     "Exactly one of callback_url and form_body is given."
   ],
   "calls": [

@@ -24,6 +24,13 @@ identity-brain#191 and is not counted as a change here.
 Section 9 lists ten things the owner has to decide. Section 11 lists where `design.md`
 could not be followed as written.
 
+> **Where a capability has a file in [`api/`](api/README.md), that file is the contract** for
+> its types, the order of its checks and how failures arrive, and this document is only the
+> Python spelling: the names, and where each of today's names goes (section 7). The first is
+> the authorization code flow, [`api/authorization-code-flow.json`](api/authorization-code-flow.json);
+> sections 5.1 to 5.4 here describe the same thing and give way to it where they differ.
+> (Owner, 2026-12-24: one thing to review per capability, a JSON file and its examples.)
+
 ## 1. Today's public surface
 
 Measured 2026-12-24 by importing the packages and reading `__all__`

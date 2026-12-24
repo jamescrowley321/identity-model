@@ -47,7 +47,6 @@
     }
   ],
   "notes": [
-    "A sample of the language-neutral format, written 2026-12-24 for the owner to judge before the other capabilities are converted. Names are proposals until approved.",
     "PKCE, PAR, JAR, JARM, DPoP and the RFC 9207 iss check are settings of this one flow, not separate flows.",
     "x-guarded: reading the field on a failed result is an error, so a refusal cannot be read as a success.",
     "x-secret: never printed or logged.",
@@ -578,23 +577,9 @@
           ]
         },
         {
-          "does": "Return the URL and the flow state, recording the issuer, whether the server sends iss, and the response mode asked for.",
-          "closes": [
-            "spec/gaps/authorization-callback.md#4"
-          ]
+          "does": "Return the URL and the flow state, recording the issuer, whether the server sends iss, and the response mode asked for."
         }
-      ],
-      "failures": {
-        "configuration": [
-          "invalid_argument",
-          "profile_violation"
-        ],
-        "security": [],
-        "refusal": [
-          "metadata_unavailable",
-          "pushed_request_failed"
-        ]
-      }
+      ]
     },
     {
       "name": "complete_authorization",
@@ -683,11 +668,6 @@
             {
               "ref": "RFC 6749 \u00a73.1"
             }
-          ],
-          "closes": [
-            "spec/gaps/authorization-callback.md#5",
-            "spec/gaps/authorization-callback.md#8",
-            "spec/gaps/authorization-callback.md#10"
           ]
         },
         {
@@ -712,10 +692,6 @@
             {
               "ref": "RFC 9207 \u00a72.4"
             }
-          ],
-          "closes": [
-            "spec/gaps/authorization-callback.md#2",
-            "spec/gaps/authorization-callback.md#4"
           ]
         },
         {
@@ -730,10 +706,6 @@
             {
               "ref": "RFC 9207 \u00a72.4"
             }
-          ],
-          "closes": [
-            "spec/gaps/authorization-callback.md#1",
-            "spec/gaps/authorization-callback.md#6"
           ]
         },
         {
@@ -780,181 +752,7 @@
             }
           ]
         }
-      ],
-      "failures": {
-        "configuration": [
-          "invalid_argument"
-        ],
-        "security": [
-          "callback_malformed",
-          "duplicate_parameter",
-          "jarm_required",
-          "jarm_invalid",
-          "response_mode_mismatch",
-          "state_missing",
-          "state_mismatch",
-          "issuer_mismatch",
-          "issuer_missing",
-          "code_missing",
-          "token_not_dpop_bound",
-          "id_token_missing",
-          "id_token_invalid",
-          "nonce_mismatch",
-          "userinfo_sub_mismatch"
-        ],
-        "refusal": [
-          "authorization_error",
-          "token_request_failed"
-        ]
-      }
+      ]
     }
-  ],
-  "error_kinds": [
-    {
-      "kind": "invalid_argument",
-      "class": "configuration",
-      "when": "An input is missing, empty, contradictory, or does not match the flow state."
-    },
-    {
-      "kind": "profile_violation",
-      "class": "configuration",
-      "when": "The profile rejects the client configuration."
-    },
-    {
-      "kind": "metadata_unavailable",
-      "class": "refusal",
-      "when": "The server's metadata could not be fetched or is invalid."
-    },
-    {
-      "kind": "pushed_request_failed",
-      "class": "refusal",
-      "when": "The pushed authorization request was refused."
-    },
-    {
-      "kind": "callback_malformed",
-      "class": "security",
-      "when": "The callback cannot be parsed."
-    },
-    {
-      "kind": "duplicate_parameter",
-      "class": "security",
-      "when": "A response parameter appears more than once."
-    },
-    {
-      "kind": "jarm_required",
-      "class": "security",
-      "when": "The flow asked for JARM and the response is not a JARM response."
-    },
-    {
-      "kind": "jarm_invalid",
-      "class": "security",
-      "when": "The JARM response JWT fails validation."
-    },
-    {
-      "kind": "response_mode_mismatch",
-      "class": "security",
-      "when": "The callback arrived by a different mode than the flow asked for."
-    },
-    {
-      "kind": "state_missing",
-      "class": "security",
-      "when": "The callback has no state."
-    },
-    {
-      "kind": "state_mismatch",
-      "class": "security",
-      "when": "The callback's state is not the stored one."
-    },
-    {
-      "kind": "issuer_mismatch",
-      "class": "security",
-      "when": "The callback's iss is not the server the request went to."
-    },
-    {
-      "kind": "issuer_missing",
-      "class": "security",
-      "when": "The callback has no iss and one is required."
-    },
-    {
-      "kind": "code_missing",
-      "class": "security",
-      "when": "The callback has neither a code nor an error."
-    },
-    {
-      "kind": "token_not_dpop_bound",
-      "class": "security",
-      "when": "A DPoP request was answered with a token_type other than DPoP, and binding.if_bearer is reject."
-    },
-    {
-      "kind": "id_token_missing",
-      "class": "security",
-      "when": "The token response has no ID Token."
-    },
-    {
-      "kind": "id_token_invalid",
-      "class": "security",
-      "when": "The ID Token fails validation."
-    },
-    {
-      "kind": "nonce_mismatch",
-      "class": "security",
-      "when": "The ID Token's nonce is not the stored one."
-    },
-    {
-      "kind": "userinfo_sub_mismatch",
-      "class": "security",
-      "when": "UserInfo's sub is missing or differs from the ID Token's."
-    },
-    {
-      "kind": "authorization_error",
-      "class": "refusal",
-      "when": "The authorization server returned an error, after state and iss were checked."
-    },
-    {
-      "kind": "token_request_failed",
-      "class": "refusal",
-      "when": "The token endpoint refused the exchange, or could not be reached."
-    }
-  ],
-  "bindings": {
-    "python": {
-      "status": "planned",
-      "module": "py_identity_model.flows",
-      "issues": [
-        "identity-brain#186"
-      ],
-      "operations": {
-        "start_authorization": {
-          "blocking": "py_identity_model.flows.start_authorization",
-          "non_blocking": "py_identity_model.flows.aio.start_authorization"
-        },
-        "complete_authorization": {
-          "blocking": "py_identity_model.flows.complete_authorization",
-          "non_blocking": "py_identity_model.flows.aio.complete_authorization"
-        }
-      },
-      "types": {
-        "AuthorizationFlowState": "AuthorizationFlowState",
-        "ClientConfig": "ClientConfig",
-        "ClientBinding": "ClientBinding",
-        "BearerTokenPolicy": "BearerTokenPolicy"
-      }
-    },
-    "go": {
-      "status": "planned",
-      "note": "Built from this contract under identity-brain#164, after Python 5.0.",
-      "issues": [
-        "identity-brain#164"
-      ],
-      "operations": {}
-    },
-    "rust": {
-      "status": "planned",
-      "note": "Built from this contract under identity-brain#164, after Python 5.0.",
-      "issues": [
-        "identity-brain#164"
-      ],
-      "operations": {}
-    }
-  }
+  ]
 }

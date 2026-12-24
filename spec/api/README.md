@@ -1,7 +1,7 @@
 # Public API, language-neutral
 
-**Status: SAMPLE, 2026-12-24.** One capability, written so the owner can judge the format
-before the others are converted. Nothing reads these files yet.
+**Status: format agreed by the owner on 2026-12-24.** One capability is written. Nothing
+reads these files yet; the first story that builds a capability adds the test that does.
 
 Each file describes one capability of the public surface without reference to any one
 language, following [`api.schema.json`](api.schema.json):
@@ -10,9 +10,10 @@ language, following [`api.schema.json`](api.schema.json):
 |---|---|
 | `layer` | `protocol` or `flows` ([`../design.md`](../design.md) 4.1) |
 | `types` | A JSON Schema for every value the capability takes or returns: fields, which are required, defaults |
-| `operations` | Each call: its inputs, what it returns, its steps **in order**, and how each failure arrives |
-| `error_kinds` | The one vocabulary of failures, each classed as configuration, security or refusal (`design.md` 4.4) |
-| `bindings` | What Python, Go and Rust call each operation and type, and whether the library matches yet |
+| `operations` | Each call: its inputs, what it returns, and its steps **in order**. Each step lists the failures it raises and the ones it returns (`design.md` 4.4) |
+
+What each language calls an operation is not recorded here; each library's drift test holds
+its own names against these files.
 
 Four markers extend JSON Schema:
 
@@ -70,7 +71,7 @@ Not shown yet: `callback_malformed`, `state_missing`, `jarm_invalid`, `id_token_
 
 [`../contract/`](../contract/README.md) records the Python 5.0 interface as Python signatures
 and the status of Go and Rust against it; drift tests in all three languages read it. This
-format describes the same surface with typed inputs and outputs and no Python in it. If the
-format is approved, the 17 contract files are converted to it one capability at a time, the
-drift tests move with them, and `spec/contract/` is removed. Until then `spec/contract/` is
-the checked source and this directory is a proposal.
+format describes the same surface with typed inputs and outputs and no Python in it. Files
+are written here in the order the work is built, starting with the flows operations, and
+each story's issue points at its file. A capability's `spec/contract/` file is removed when
+its file here replaces it and the drift tests read the new one.

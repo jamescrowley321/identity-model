@@ -3,9 +3,6 @@
   "capability": "authorization-code-flow",
   "name": "jarm-requested-plain-response",
   "summary": "The flow asked for a JARM response. The callback is a plain code response.",
-  "shows": [
-    "Closes callback gap 8 (owner decision, 2026-12-24: required in 5.0)."
-  ],
   "calls": [
     {
       "operation": "start_authorization",

@@ -3,9 +3,6 @@
   "capability": "authorization-code-flow",
   "name": "callback-with-neither-code-nor-error",
   "summary": "The callback has the right state and iss and nothing else.",
-  "shows": [
-    "Closes callback gap 6."
-  ],
   "calls": [
     {
       "operation": "complete_authorization",

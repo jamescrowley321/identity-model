@@ -3,9 +3,6 @@
   "capability": "authorization-code-flow",
   "name": "error-callback-with-wrong-state",
   "summary": "An attacker sends the user to the callback with error=access_denied and a state that is not the stored one.",
-  "shows": [
-    "Closes callback gap 1: an error callback gets the state and iss checks like any other (RFC 9207 section 2.4)."
-  ],
   "calls": [
     {
       "operation": "complete_authorization",
