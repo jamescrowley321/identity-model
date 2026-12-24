@@ -11,8 +11,8 @@ terraform {
 
   required_providers {
     descope = {
-      source  = "jamescrowley321/descope"
-      version = "~> 1.0"
+      source  = "descope/descope"
+      version = "~> 1.5"
     }
     github = {
       source  = "integrations/github"
@@ -21,9 +21,10 @@ terraform {
   }
 }
 
-provider "descope" {
-  project_id = var.project_id
-}
+# No provider-level project_id: descope/descope deprecates it, and every
+# resource sets project_id itself. The management key comes from the
+# DESCOPE_MANAGEMENT_KEY environment variable, as before.
+provider "descope" {}
 
 provider "github" {
   owner = "jamescrowley321"

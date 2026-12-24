@@ -84,28 +84,30 @@ jobs:
           python-version: "3.13"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install test runner dependencies
-        run: uv pip install --system httpx cryptography
+        # Locked in conformance/uv.lock (the plan runner needs httpx and
+        # cryptography from it).
+        run: uv sync --frozen --no-dev --project conformance
 
       - name: Run Basic RP conformance tests
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan basic-rp \
             --output conformance/results/basic-rp-latest.json \
             --verbose
 
       - name: Run Config RP conformance tests
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan config-rp \
             --output conformance/results/config-rp-latest.json \
             --verbose
 
       - name: Run Form Post Basic RP conformance tests
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan form-post-basic-rp \
             --output conformance/results/form-post-basic-rp-latest.json \
             --verbose
@@ -442,14 +444,16 @@ jobs:
           python-version: "3.13"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install test runner dependencies
-        run: uv pip install --system httpx cryptography
+        # Locked in conformance/uv.lock (the plan runner needs httpx and
+        # cryptography from it).
+        run: uv sync --frozen --no-dev --project conformance
 
       - name: Run Basic RP package regression
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan fastapi-basic-rp \
             --rp-url http://localhost:8889 \
             --output conformance/results/fastapi-basic-rp-latest.json \
@@ -457,7 +461,7 @@ jobs:
 
       - name: Run Config RP package regression
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan fastapi-config-rp \
             --rp-url http://localhost:8889 \
             --output conformance/results/fastapi-config-rp-latest.json \
@@ -465,7 +469,7 @@ jobs:
 
       - name: Run Form Post Basic RP package regression
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan fastapi-form-post-basic-rp \
             --rp-url http://localhost:8889 \
             --output conformance/results/fastapi-form-post-basic-rp-latest.json \

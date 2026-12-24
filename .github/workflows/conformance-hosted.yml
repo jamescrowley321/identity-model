@@ -112,12 +112,12 @@ jobs:
           python-version: "3.13"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install dependencies
-        run: |
-          uv pip install --system -r conformance/requirements.txt
-          uv pip install --system ./py
+        # conformance/uv.lock pins every harness dependency; py-identity-model
+        # is a path source, so the run always tests the library in this tree.
+        run: uv sync --frozen --no-dev --project conformance
 
       # RP_INTERNAL_BASE_URL is the base the harness gives the OP for
       # server-to-server fetches (request_uri); only the on-demand plans use it.
@@ -129,7 +129,7 @@ jobs:
           if [ -n "$RP_PUBLIC_URL" ]; then
             export RP_INTERNAL_BASE_URL="${RP_PUBLIC_URL%/}"
           fi
-          uvicorn app:app --host 0.0.0.0 --port 8888 &
+          uv run --frozen --no-dev uvicorn app:app --host 0.0.0.0 --port 8888 &
           echo "Waiting for RP harness..."
           for i in $(seq 1 30); do
             if curl -sf http://localhost:8888/health > /dev/null 2>&1; then
@@ -148,7 +148,7 @@ jobs:
           CONFORMANCE_SERVER: https://www.certification.openid.net/
           CONFORMANCE_TOKEN: ${{ secrets.CONFORMANCE_TOKEN }}
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan basic-rp \
             --output conformance/results/hosted/basic-rp-latest.json \
             --export-zip conformance/results/hosted/basic-rp-export.zip \
@@ -161,7 +161,7 @@ jobs:
           CONFORMANCE_SERVER: https://www.certification.openid.net/
           CONFORMANCE_TOKEN: ${{ secrets.CONFORMANCE_TOKEN }}
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan config-rp \
             --output conformance/results/hosted/config-rp-latest.json \
             --export-zip conformance/results/hosted/config-rp-export.zip \
@@ -174,7 +174,7 @@ jobs:
           CONFORMANCE_SERVER: https://www.certification.openid.net/
           CONFORMANCE_TOKEN: ${{ secrets.CONFORMANCE_TOKEN }}
         run: |
-          python conformance/run_tests.py \
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan form-post-basic-rp \
             --output conformance/results/hosted/form-post-basic-rp-latest.json \
             --export-zip conformance/results/hosted/form-post-basic-rp-export.zip \
@@ -305,10 +305,10 @@ jobs:
           PLANS: ${{ inputs.plans }}
           RP_PUBLIC_URL: ${{ inputs.rp_public_url }}
         run: |
-          if ! printf '%s\n' "$PLANS" | grep -Eq '^[a-z0-9, -]*$'; then
+          if ! grep -Eq '^[a-z0-9, -]*$' <<<"$PLANS"; then
             echo "::error::plans may contain only lowercase letters, digits, '-', ',' and spaces"; exit 1
           fi
-          if [ -n "$RP_PUBLIC_URL" ] && ! printf '%s' "$RP_PUBLIC_URL" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$'; then
+          if [ -n "$RP_PUBLIC_URL" ] && ! grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$' <<<"$RP_PUBLIC_URL"; then
             echo "::error::rp_public_url must be an http(s) URL"; exit 1
           fi
           rm -f conformance/results/hosted/"$HARNESS"-*-latest.json

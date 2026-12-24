@@ -2,7 +2,7 @@
 
 Covers:
 - #353: JWKS response size limit
-- #357: Async cleanup lock race
+- #357: Async cleanup lock race (the asyncio lock was later removed, #1285)
 - #376: JWKS max key count limit and KeyError guard
 """
 
