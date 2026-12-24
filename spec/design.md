@@ -1,0 +1,273 @@
+# identity-model API design
+
+**Status: DRAFT. Not approved.** Nothing here is a rule until a person approves it
+(identity-brain#186, step 1). No fix that changes public API starts before then.
+
+| | |
+|---|---|
+| Drafted | 2026-12-24 |
+| Python read at | `release/v5` commit `17c55029` |
+| Duende IdentityModel read at | `DuendeSoftware/foss` commit `f6cf6ce1` (2026-12-16), Apache-2.0 |
+| Tracks | identity-brain#186 (this design), identity-brain#191 (algorithm policy) |
+
+[`contract/`](contract/README.md) says *what each capability's inputs, defaults and error kinds
+are*. This document says *where a capability lives and why*, so that the manifests, and the
+Go, Rust and TypeScript libraries that copy them, are drawn along the same lines.
+
+## 1. The problem
+
+The public API grew one capability at a time. Each piece is correct alone. Nothing says where
+a new piece belongs, so some sit in the wrong place and the caller has to assemble them
+safely. Two cases are known; section 2 shows both are still true.
+
+1. **One step split in two.** The authorization callback's `state` and `iss` checks are two
+   functions the caller must know to call, and both return early on an error response.
+2. **Two choices joined into one.** `FAPI2ClientProfile` takes one field for client
+   authentication and works out token binding from it.
+
+## 2. What exists today
+
+Measured on `release/v5` at `17c55029`, 2026-12-24. Paths are under
+`py/src/py_identity_model/` unless they start with `py/packages/`.
+
+| Subject | What the tree does |
+|---|---|
+| Size of the surface | 207 names in the top-level `__all__`, 138 in `aio.__all__` |
+| Layers | `core/` (logic), `sync/`, `aio/` (transport). `core/` never imports `sync/` or `aio/`, and those two never import each other. Nothing enforces this: no import-linter, no test |
+| Flows | None in the library. Every function is a single call; values from an earlier step (`state`, `nonce`, PKCE verifier, DPoP key) are passed in by the caller. The only real flow is in `py/packages/` (fastapi `login.py`), which generates and stores them itself |
+| Callback, known case 1 | `core/state_validation.py:65` and `:156` return `ERROR_RESPONSE` when the callback has an `error` parameter, before `state` or `iss` is compared. No function runs both checks. A caller makes nine calls in the right order to finish a login (fastapi `login.py:377-470`); `login.py:405` rejects an error callback before checking either |
+| Binding, known case 2 | `core/fapi.py:1150`: `client_auth: PrivateKeyJwt \| MtlsClientAuth`. Binding is derived: no mTLS means DPoP is required (`:619`). `private_key_jwt` with mTLS-bound tokens cannot be expressed. `validate_fapi_client_config` (`:649`) accepts that combination; the profile does not (identity-model#1083). Outside the profile, request models already carry `private_key_jwt`, `mtls` and `dpop_key` as independent fields |
+| Errors | Four patterns. Endpoint calls return a response with `is_successful` and an `error_kind`, except PAR, revocation, registration and device, which have no kind. Token, ID Token, logout-token and DPoP validation raise typed exceptions. The callback checks and the FAPI validators return result objects. `build_authorization_url` raises a plain `ValueError`. Post-logout `state` raises while authorize `state` returns |
+| Algorithms | Fixed lists and defaults in at least twelve places: `DEFAULT_ALLOWED_ALGORITHMS` (`core/jwt_signing.py:46`), `FAPI2_ALLOWED_SIGNING_ALGORITHMS` (`core/fapi.py:57`), the `DPoPAlgorithm` enum and its `ES256` default (`core/dpop.py:45`, `:142`), `PS256` defaults for client assertions and request objects (`core/models.py:746`, `:793`), key floors in `core/key_strength.py` |
+| Hidden state | `DPoPKey` remembers server nonces per origin (`core/dpop.py:163-191`): mutable state inside an object named as a key |
+| Middleware | The fastapi package makes at least a dozen decisions a spec rule governs: it generates `state` and `nonce`, fixes PKCE to `S256`, sets the required claims, picks the audience, and orders the callback checks |
+
+## 3. What Duende IdentityModel does
+
+The direction is to stay close to Duende's shape. Checked against its source, not memory.
+
+| Claim | Actual |
+|---|---|
+| Typed request in, typed response out | Holds. `ProtocolRequest` subclasses in, `ProtocolResponse` subclasses out, as extension methods on the HTTP client |
+| Failures are returned, the same way everywhere | Mostly. `IsError` plus `ErrorType` (`None, Protocol, Http, Exception, PolicyViolation`) across token, introspection, revocation, userinfo, device, PAR and registration. Cancellation and caller mistakes throw. `AuthorizeResponse` is not a `ProtocolResponse` |
+| Two libraries, one-way dependency | Holds. `IdentityModel` references nothing; `IdentityModel.OidcClient` depends on it |
+| The protocol library remembers nothing | No. `DiscoveryCache`, `TokenClient` and `IntrospectionClient` hold state, and discovery validation (a trust decision) runs inside the protocol response |
+| The flows library makes the trust checks | **No.** `OidcClient.ProcessResponseAsync` returns the authorize `error` before `state` is compared: our known case 1. It never generates or checks `nonce`, never reads the RFC 9207 `iss`, and ships only a no-validation ID Token validator |
+| Client authentication and token binding are separate | Not modelled. DPoP is a ready-made proof string on the request; mTLS has no request property |
+| Algorithms are a policy | `Policy.ValidSignatureAlgorithms` is settable, but nothing in the library reads it |
+
+**So: copy Duende's shape, not its checks.** The request/response shape, returned errors and
+one-way dependency are sound and proven. The trust checks in the flows layer, the split
+between client authentication and binding, and the algorithm policy are this project's own
+design, with no reference implementation to lean on.
+
+## 4. The design
+
+### 4.1 Two layers
+
+One package per language, two layers, imports one way: **flows → protocol**.
+
+**Protocol.** One call to one endpoint, or one pure computation. Every input is passed in.
+Nothing is remembered between calls. It answers "what did the server say, and is this
+message well-formed and correctly signed".
+
+**Flows.** Anything whose correct answer needs a value from an earlier step: `state`,
+`nonce`, the expected issuer, the PKCE verifier, the DPoP key and its server nonce. It answers
+"is this response the answer to the request I sent, from the party I sent it to". Trust
+decisions live here.
+
+The test for where a rule belongs:
+
+> Can the check be made correctly with only the arguments of this one call? Then it is
+> protocol. Does it compare against something from an earlier step, or decide which party
+> to trust? Then it is a flow.
+
+Stricter than Duende on one point: **the protocol layer holds no state at all.** A cache is a
+value the caller creates and passes in (`ValidationCache` already works this way). A cache is
+never a module global that a protocol call reaches for.
+
+`sync` and `aio` stay as they are: two transports for the same logic, present in both layers.
+They are not layers.
+
+### 4.2 A flow is a value plus two calls
+
+A flow does not own storage. It hands the caller a value to keep and takes it back.
+
+- **Start** takes the client configuration and returns the URL to send the user to and a
+  **flow state**: `state`, `nonce`, PKCE verifier, redirect URI, expected issuer, and the DPoP
+  key reference if there is one. The library generates the random values. The flow state is
+  serializable; the caller stores it (a session, a cookie, a database row).
+- **Complete** takes the callback and the stored flow state, and returns tokens and
+  validated claims, or one typed failure.
+
+Complete runs every check, in a fixed order, and the order is part of the contract:
+
+1. Parse the callback, including a JARM response.
+2. Compare `state`.
+3. Check `iss` (RFC 9207) when the server's metadata says it sends one.
+4. **Only then** look at whether the callback is an error. An error response gets steps 2
+   and 3 like any other.
+5. Exchange the code with the PKCE verifier.
+6. Validate the ID Token with the stored `nonce`.
+
+The two callback functions that exist today become one, and it cannot be called in a way
+that skips a check. The same pattern covers refresh (the flow state carries the DPoP key and
+nonce), logout (`state` on the way back) and device authorization (the device code).
+
+DPoP's server nonce moves out of `DPoPKey` into the flow state. A key is a key.
+
+### 4.3 Client authentication and token binding are two fields
+
+- **Client authentication**: how the client proves who it is to the authorization server.
+  One of: none, client secret (basic or post), `private_key_jwt`, mTLS.
+- **Token binding**: how a token is tied to a key the client holds. One of: none, DPoP,
+  mTLS.
+
+Every request model and every profile takes them as two independent fields. A profile such
+as FAPI 2.0 **validates the pair**; it never derives one from the other. `private_key_jwt`
+with mTLS-bound tokens becomes expressible, which is what identity-model#1083 asks for.
+
+One physical constraint is stated, not hidden: a TLS connection presents one client
+certificate. If mTLS is used for both, it is the same certificate.
+
+### 4.4 One error rule
+
+Today there are four patterns. The rule:
+
+| What happened | How it is reported |
+|---|---|
+| The caller passed something wrong or left out a required input | Raised, as a configuration error, before any network call |
+| The server or the network said no | **Returned**: a typed response with `is_successful` false and an error kind. Every endpoint has a kind, including PAR, revocation, registration and device, which have none today |
+| A security check failed (signature, claim, `state`, `iss`, `nonce`, binding) | Raised in Python, as a typed validation error carrying a kind |
+| Cancellation | Propagates untouched |
+
+What must be the same in every language is the **kind**: one vocabulary, in the manifests.
+How it travels is the language's idiom: an exception in Python, an error value in Go, a
+`Result` in Rust.
+
+Consequences in Python: the two callback checks stop returning `StateValidationResult`, the
+plain `ValueError` in `build_authorization_url` becomes a configuration error, and the
+FAPI validators keep returning a list of violations because reporting all of them at once is
+their purpose.
+
+This row is the one most open to challenge. See decision 2 in section 7.
+
+### 4.5 Algorithms are a policy
+
+Detail belongs to identity-brain#191. The shape the layers must leave room for:
+
+- One **algorithm policy** value: the algorithms allowed for verification, the default and
+  allowed algorithms for each thing the client signs (client assertion, request object, DPoP
+  proof), and the key-strength floors.
+- Every function that today reads a fixed list reads the policy instead. The policy is
+  passed in, like a cache; there is one documented default.
+- **Narrowing is always allowed.** A profile (FAPI 2.0) is a policy, and the effective set is
+  the intersection of the profile and the caller's policy.
+- **Widening beyond a profile is explicit** and named, never a side effect.
+- Algorithm names are strings checked against the policy, not a closed enum, and no type
+  assumes a key or signature size. That is all identity-brain#190 needs from 5.0.
+
+Done means: one setting removes P-256 and Ed25519, and the suite passes. No default changes
+in 5.0.
+
+### 4.6 The core is spec-only
+
+The protocol and flows layers implement what the specifications say, nothing looser. A
+provider that deviates gets an **extension**: a named object that states which rule it
+relaxes and for whom. A caller opts in by name. No provider special case lives in the core,
+and no flag in the core turns a MUST off (this restates rule 3 of the contract manifest).
+
+### 4.7 Middleware makes no security decisions
+
+Framework packages stay separate and import the flows layer. They own what is about the
+framework: sessions, cookies, routes, request and response objects, and where a value is
+stored.
+
+A **security decision** is anything a specification rule governs. Today's fastapi package
+makes these, and each moves:
+
+| Today in the middleware | Moves to |
+|---|---|
+| Generates `state`, `nonce` and the PKCE verifier | Flow start |
+| Fixes PKCE to `S256` | Flow start |
+| Orders the callback checks, and rejects an error before checking | Flow complete |
+| Sets the required claims and `verify_exp` | Flow complete and the validation defaults |
+| Picks the ID Token audience | Flow complete |
+| Skips UserInfo for non-Bearer tokens | Flow |
+| Classifies a token as an ID Token by its claims | Protocol validation |
+
+Deployment wiring stays in the middleware and stays explicit: which paths are public, which
+header carries the client certificate, what the public origin is. Single use of the flow
+state is enforced where it is stored, so the middleware must delete it on first use; the flow
+layer's documentation says so and the shared vectors test it.
+
+### 4.8 What must be the same in every language
+
+| Same everywhere | Free to differ |
+|---|---|
+| The two layers and the import direction | Module and package names |
+| Each capability's entry points and required inputs | Functional options, builders, keyword arguments |
+| The order of checks in a flow | Sync, async, or both |
+| Error kinds | Exceptions, error values, `Result` |
+| The algorithm policy's meaning and its default | How a policy value is built |
+| The shared vectors, including one per fixed gap | Test runner |
+
+### 4.9 How it is enforced
+
+- **Import direction**: a CI check per language that fails when protocol imports flows, or
+  when either imports a framework package.
+- **Behaviour**: every gap fixed under identity-brain#186 adds a shared vector in
+  `vectors/`, so no language can reintroduce it.
+- **Shape**: the existing contract drift tests, extended to error kinds.
+
+## 5. What this changes in 5.0
+
+A first sorting, to show the size. It is not the gap collection (identity-brain#186, step 2),
+which goes rule by rule and may add to it.
+
+**Breaking, so 5.0:**
+- The callback: two functions become one flow call that cannot skip a check.
+- `FAPI2ClientProfile` takes client authentication and binding as two fields
+  (identity-model#1083).
+- The error rule: callback checks raise; four endpoints gain error kinds; `ValueError` goes.
+- The algorithm policy replaces the fixed lists; `DPoPAlgorithm` stops being a closed enum.
+- DPoP nonce state leaves `DPoPKey`.
+- Public names move under the two layers (see decision 1).
+
+**Additive, so 5.1:** refresh, logout and device flows as flow objects; provider extensions;
+the fastapi package rebuilt on the flows layer.
+
+**Held until this is approved**, because each changes behaviour this design may redraw:
+identity-model#1223, identity-model#1255, identity-model#1123, identity-model#1134,
+identity-model#1135.
+
+## 6. Out of scope
+
+- Fixing anything. This document changes no code.
+- Go, Rust and TypeScript implementation (identity-brain#164 builds from this once approved).
+- Changing any algorithm default (identity-brain#192).
+- Async client load and failure testing, except that its findings on caching feed 4.1.
+
+## 7. Decisions needed
+
+Each is phrased so a short answer works. The recommendation is first.
+
+1. **How the layers show in Python.** (a) New public modules `py_identity_model.protocol`
+   and `py_identity_model.flows`, with the 207 top-level names kept as re-exports for 5.x and
+   `core/` made private. (b) Keep the flat namespace and enforce layers internally only.
+   Recommend (a): Go and Rust need the names anyway, and a layer nobody can see will erode.
+2. **Security-check failures in Python: raise or return?** (a) Raise, as token validation
+   does today. (b) Return a result, as the callback checks do today. Recommend (a): a result
+   that is not inspected fails open; an exception that is not caught fails closed.
+3. **`state` before `iss`, or `iss` before `state`?** Recommend `state` first: it ties the
+   response to this user's request, which is what tells the client which issuer to expect.
+   The gap collection must confirm this against RFC 9207 section 2.4 and the security BCP
+   before it is fixed.
+4. **Does the full flow object ship in 5.0, or only the merged callback check?** (a) 5.0 ships
+   start and complete for the authorization code flow only. (b) 5.0 ships one merged callback
+   function and the flow object waits for 5.1. Recommend (a): the merged check alone leaves
+   `nonce` and the verifier with the caller, which is the same problem one step later.
+5. **Is the fastapi rebuild part of 5.0?** Recommend no: 5.0 fixes its callback ordering by
+   calling the new flow, and the rest moves in 5.1.
+6. **Single use of flow state.** Who guarantees it: the storage (recommended, stated in 4.7)
+   or a replay cache inside the flow layer, which would make the flow layer stateful?
