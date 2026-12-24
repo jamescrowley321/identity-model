@@ -1,0 +1,36 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "jwks",
+  "name": "no-kid-and-two-candidate-keys",
+  "summary": "A token has no kid and the set has two RSA signing keys that declare no alg.",
+  "calls": [
+    {
+      "operation": "select_signing_key",
+      "inputs": {
+        "keys": [
+          {
+            "kty": "RSA",
+            "kid": "rsa-b",
+            "n": "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw",
+            "e": "AQAB"
+          },
+          {
+            "kty": "RSA",
+            "kid": "rsa-c",
+            "n": "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqKgq0",
+            "e": "AQAB"
+          }
+        ],
+        "kid": null,
+        "alg": "RS256"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "ambiguous_key",
+          "at_step": 2,
+          "why": "Narrowing by alg and by key type leaves both. The library does not try each key in turn."
+        }
+      }
+    }
+  ]
+}

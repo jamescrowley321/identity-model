@@ -1,0 +1,33 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "request-object",
+  "name": "challenge-without-method",
+  "summary": "A code_challenge with no code_challenge_method.",
+  "shows": [
+    "A plain ValueError in 4.x."
+  ],
+  "calls": [
+    {
+      "operation": "create_request_object",
+      "inputs": {
+        "private_key": "<client signing key, P-256>",
+        "algorithm": "ES256",
+        "client_id": "rp-1",
+        "audience": "https://op.example",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "kid": "rp-key-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 3,
+          "why": "A challenge without its method would be read by the server as plain (RFC 7636 section 4.3)."
+        }
+      }
+    }
+  ]
+}

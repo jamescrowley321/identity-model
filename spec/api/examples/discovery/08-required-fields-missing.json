@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "required-fields-missing",
+  "summary": "The document has no jwks_uri and no subject_types_supported.",
+  "shows": [
+    "Every missing field is reported, in the specification's order."
+  ],
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "given": "A 200 JSON document without those two fields.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "Missing required parameters: jwks_uri, subject_types_supported",
+          "error_kind": "missing_fields",
+          "status_code": null,
+          "missing_fields": [
+            "jwks_uri",
+            "subject_types_supported"
+          ],
+          "requested_issuer": null,
+          "returned_issuer": null,
+          "cache_control": null
+        }
+      }
+    }
+  ]
+}

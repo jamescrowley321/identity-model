@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "refresh-dpop-requested-bearer-returned-reject",
+  "summary": "A refresh sent with a DPoP proof is answered with token_type Bearer. The caller said a bearer token is not acceptable.",
+  "shows": [
+    "Today this is returned as error_kind dpop_token_type_mismatch, and only when the caller opted in.",
+    "The server may already have rotated the refresh token. The rejected_response on the raised error holds the whole answer, so the caller can still keep the new refresh token or revoke it."
+  ],
+  "calls": [
+    {
+      "operation": "refresh_token",
+      "given": "The token endpoint answers 200 with token_type Bearer.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g",
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          },
+          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "token_not_dpop_bound",
+          "at_step": 6,
+          "why": "RFC 9449 section 5: the client discards the response when the protection matters. The caller said it does, so the check fails as a raised error, not as a result that could be read as a refusal by the server. The error carries the token response as rejected_response."
+        }
+      }
+    }
+  ]
+}

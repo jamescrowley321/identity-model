@@ -1,0 +1,30 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "code-request-with-state-nonce-and-pkce",
+  "summary": "A code request with every value the caller generated: state, nonce and an S256 challenge.",
+  "shows": [
+    "response_type was left out, so the default code is sent.",
+    "Nothing here generates or remembers state, nonce or the verifier. The flow does that (authorization-code-flow.json)."
+  ],
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "code_challenge_method": "S256"
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/authorize?client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid+profile&response_type=code&state=Zx3kq0b1uYt8mJ2v&nonce=n-7Rk2pLw9&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
+        }
+      }
+    }
+  ]
+}

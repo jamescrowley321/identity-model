@@ -1,0 +1,50 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "dpop-requested-id-token-issued",
+  "summary": "A client with a DPoP key and if_bearer reject asks for an ID Token. The server answers token_type N_A.",
+  "shows": [
+    "N_A means the issued token is not an access token, so there is nothing for DPoP to bind and the if_bearer check does not apply.",
+    "dpop_bound is false: the result still says what was issued."
+  ],
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "given": "The server answers 200. The issued token is in access_token, as RFC 8693 section 2.2.1 has it for every token type, with issued_token_type id_token and token_type N_A.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "gateway",
+          "subject_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<subject token claims>.<signature>",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "requested_token_type": "urn:ietf:params:oauth:token-type:id_token",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjcyIn0.<ID Token claims>.<signature>",
+            "issued_token_type": "urn:ietf:params:oauth:token-type:id_token",
+            "token_type": "N_A",
+            "expires_in": 300
+          },
+          "issued_token_type": "urn:ietf:params:oauth:token-type:id_token",
+          "dpop_bound": false,
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

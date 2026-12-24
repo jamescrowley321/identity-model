@@ -1,0 +1,36 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "actor-token-without-its-type",
+  "summary": "A caller passes an actor token and leaves out actor_token_type.",
+  "shows": [
+    "Today this is a ValueError that the call catches and returns as a failed result with no kind.",
+    "The request is also invalid against the TokenExchangeRequest schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "svc-orders",
+          "subject_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<subject token claims>.<signature>",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "actor_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<actor token claims>.<signature>",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 8693 section 2.1: actor_token_type is REQUIRED when actor_token is present. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

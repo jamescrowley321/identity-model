@@ -1,0 +1,38 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pushed-authorization-request",
+  "name": "redirect-uri-with-a-fragment",
+  "summary": "The caller passes a redirect URI that has a fragment.",
+  "shows": [
+    "A configuration error with a kind, before any request. A missing redirect_uri raised a plain ValueError in 4.x (identity-model#1123)."
+  ],
+  "calls": [
+    {
+      "operation": "push_authorization_request",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/par",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback#done",
+          "scope": "openid profile",
+          "response_type": "code",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 6749 section 3.1.2: the redirection endpoint URI MUST NOT include a fragment component."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "code-response-in-the-query",
+  "summary": "A code response arrives on the redirect URL.",
+  "shows": [
+    "state and issuer are reported, not checked. A caller who stops here has verified nothing; complete_authorization is the call that compares them."
+  ],
+  "calls": [
+    {
+      "operation": "parse_authorize_callback_response",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "issuer": "https://op.example",
+          "raw": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example",
+          "values": {
+            "code": "SplxlOBeZQQYbYS6WxSbIA",
+            "state": "Zx3kq0b1uYt8mJ2v",
+            "iss": "https://op.example"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "dpop-requested-bearer-returned-reject",
+  "summary": "An exchange sent with a DPoP proof is answered with token_type Bearer. The caller said a bearer token is not acceptable.",
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "given": "The server answers 200 with token_type Bearer.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "gateway",
+          "subject_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<subject token claims>.<signature>",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "token_not_dpop_bound",
+          "at_step": 7,
+          "why": "RFC 9449 section 5: the client discards the response when the protection matters. The caller said it does."
+        }
+      }
+    }
+  ]
+}

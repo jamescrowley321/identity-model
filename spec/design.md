@@ -146,7 +146,7 @@ authentication and token binding gap table.
 ### 4.3 Client authentication and token binding are two fields
 
 - **Client authentication**: how the client proves who it is to the authorization server.
-  One of: none, client secret (basic or post), `private_key_jwt`, mTLS.
+  One of: none, client secret (basic or post), `client_secret_jwt`, `private_key_jwt`, mTLS.
 - **Token binding**: how a token is tied to a key the client holds. None, DPoP, mTLS, or
   both. (The first draft said "one of". No rule forbids both; RFC 8705 section 3 binds
   whenever mTLS is used at the token endpoint, and FAPI 2.0 section 5.3.3.1 item 1 says
@@ -339,5 +339,7 @@ Answered by the owner on 2026-12-24.
 | DPoP on client credentials, device and token exchange | In 5.0: every token-endpoint grant takes the same binding field |
 | Where the flow gets the server's metadata | It reads it itself from the configured issuer; the caller passes no discovery document |
 | The contract before the loop | Every capability's file in `spec/api/` is written and merged before any story is built |
+| `client_secret_jwt` | Supported in 5.0 (it was not implemented and not in the first draft's list) |
+| Where gap collection stops | Every capability is audited rule by rule before 5.0 locks, not only the first two |
 | Defaults for security choices | None. Explicit is always better with security (4.10) |
 | The overall design | Approved by the owner on 2026-12-24. The per-language surface is reviewed separately, from the contract manifests in `spec/contract/` |

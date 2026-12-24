@@ -1,0 +1,199 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "logout",
+  "title": "RP-initiated logout URL",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+      "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+    },
+    {
+      "ref": "OIDC RP-Initiated Logout 1.0 \u00a73",
+      "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+    }
+  ],
+  "notes": [
+    "One pure builder for the URL that sends the user agent to the provider's end-session endpoint. No request is made and nothing is generated or remembered.",
+    "Not in this file: comparing the state that comes back on the post-logout redirect. That needs the value from the earlier step, so it is a flows operation (design.md 4.1). validate_post_logout_state ships in flows in 5.0 and the logout flow (start_logout, complete_logout) is planned for 5.1 (design.md section 7).",
+    "Not in this file: validating a back-channel logout token. That is token validation.",
+    "Every failure is a caller mistake, so every failure is raised and there is no result with is_successful. The result is an object with one field so that it can be shown in an example; a language may return the bare URL string.",
+    "The only kind is today's invalid_argument (InvalidArgumentError). No kind is new.",
+    "The order of the steps and of the parameters in the URL is today's (core/logout_logic.py:217-257).",
+    "Departure: the two plain ValueErrors (an empty endpoint, a reserved name in extra_params) become a configuration error of kind invalid_argument (design.md 4.4).",
+    "No parameter is required, as today: RP-Initiated Logout section 2 marks id_token_hint RECOMMENDED and the rest OPTIONAL. With none given the endpoint is returned as it is.",
+    "UNSURE: state without post_logout_redirect_uri is sent as given today, and the provider has nowhere to return it. design.md 4.10 says no option is offered that does nothing. Should that pair be invalid_argument?",
+    "UNSURE: post_logout_redirect_uri is not checked for syntax today. Section 2 requires only that it equal a registered value, which the provider checks. Should it get the absolute-URI check that redirect_uri gets in authorization-url.json?",
+    "UNSURE: an endpoint whose own query already names one of the six parameters gets a second copy today. RFC 6749 section 3.1 does not govern this endpoint. Should the builder refuse it, as build_authorization_url does?"
+  ],
+  "types": {
+    "EndSessionUrl": {
+      "type": "object",
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "description": "The URL to send the user agent to."
+    },
+    "ExtraParameters": {
+      "description": "Further query parameters, one value per name. A name the builder sets itself is refused.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "id_token_hint",
+            "logout_hint",
+            "client_id",
+            "post_logout_redirect_uri",
+            "state",
+            "ui_locales"
+          ]
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "build_end_session_url",
+      "summary": "Build the end-session endpoint URL from the logout parameters passed in.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "end_session_endpoint",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "always",
+          "missing": "Raised: invalid_argument.",
+          "summary": "From the provider's metadata. Its own query is kept; a fragment is dropped.",
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72.1",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        },
+        {
+          "name": "id_token_hint",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-secret": true
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "A previously issued ID Token. RECOMMENDED by the specification.",
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        },
+        {
+          "name": "client_id",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null
+        },
+        {
+          "name": "post_logout_redirect_uri",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Where the provider sends the user agent afterwards. It must be registered with the provider."
+        },
+        {
+          "name": "state",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Returned on the post-logout redirect. The caller generates and keeps it; the comparison is a flows operation."
+        },
+        {
+          "name": "logout_hint",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null
+        },
+        {
+          "name": "ui_locales",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null
+        },
+        {
+          "name": "extra_params",
+          "type": "#/types/ExtraParameters",
+          "required": "optional",
+          "default": {}
+        }
+      ],
+      "returns": "#/types/EndSessionUrl",
+      "steps": [
+        {
+          "does": "Require a non-empty end_session_endpoint.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Refuse an extra_params name that the builder sets itself: id_token_hint, logout_hint, client_id, post_logout_redirect_uri, state, ui_locales.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Drop the endpoint's fragment."
+        },
+        {
+          "does": "Append the parameters that were given, in the order id_token_hint, logout_hint, client_id, post_logout_redirect_uri, state, ui_locales, then extra_params, form-encoded, to the endpoint's query. With none given, return the endpoint unchanged.",
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout",
+  "name": "endpoint-with-a-query-and-a-fragment",
+  "summary": "The provider's end-session endpoint has a query of its own, and the configured value carries a fragment.",
+  "shows": [
+    "The endpoint's query is kept, the fragment is dropped, and the extra parameter goes last."
+  ],
+  "calls": [
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end?tenant=acme#top",
+        "client_id": "rp-1",
+        "ui_locales": "de en",
+        "extra_params": {
+          "federated": "true"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/session/end?tenant=acme&client_id=rp-1&ui_locales=de+en&federated=true"
+        }
+      }
+    }
+  ]
+}

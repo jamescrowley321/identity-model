@@ -1,0 +1,71 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "bearer-answer-accepted",
+  "summary": "A DPoP client under the profile says a bearer token would be acceptable; another does not say.",
+  "shows": [
+    "Both inputs fail the FapiClientConfig schema: the first on the const, the second on ClientBinding's own rule."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>",
+            "if_bearer": "accept"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "profile_violation",
+          "at_step": 6,
+          "why": "One violation: bearer_token_accepted. Under the profile if_bearer is valid only as reject."
+        }
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "The profile does not supply reject for the caller. A DPoP key with no if_bearer is a configuration error for every client (design.md 4.10)."
+        }
+      }
+    }
+  ]
+}

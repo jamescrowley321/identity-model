@@ -1,0 +1,47 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "inactive-token",
+  "summary": "Introspection succeeded and says the token is not active.",
+  "shows": [
+    "A successful introspection call is not an accepted token. This check fails closed on anything but active true."
+  ],
+  "calls": [
+    {
+      "operation": "check_introspection_binding",
+      "inputs": {
+        "response": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "claims": {
+            "active": false
+          },
+          "jwt_claims": null
+        },
+        "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+        "presentation": {
+          "scheme": "DPoP",
+          "method": "GET",
+          "url": "https://api.example/accounts?limit=10",
+          "dpop_proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>"
+        },
+        "required_binding": "none",
+        "dpop": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "iat_leeway_seconds": 30
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "inactive",
+          "at_step": 3,
+          "why": "RFC 7662 section 2.2: active false means the token is not usable, whatever else the response holds."
+        }
+      }
+    }
+  ]
+}

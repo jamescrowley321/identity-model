@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "issuer-unreachable",
+  "summary": "The issuer's metadata cannot be fetched and the cache holds none.",
+  "shows": [
+    "The token was not judged. A caller should answer 503, not 401."
+  ],
+  "calls": [
+    {
+      "operation": "validate_token",
+      "given": "The connection to https://op.example times out on every attempt.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example"
+        },
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "discovery_unavailable",
+          "at_step": 3,
+          "why": "A validation call returns claims, so it has no result to carry a network failure; it raises, with a kind that says retrying may help."
+        }
+      }
+    }
+  ]
+}

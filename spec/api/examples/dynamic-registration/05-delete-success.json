@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "delete-success",
+  "summary": "The client deregisters itself.",
+  "calls": [
+    {
+      "operation": "delete_client",
+      "given": "The endpoint answers 204 with no body.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register/s6BhdRkqt3",
+          "registration_access_token": "reg-23410913-abewfq.123483"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 204
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout",
+  "name": "no-parameters",
+  "summary": "Nothing but the endpoint is known.",
+  "shows": [
+    "Every parameter is optional (RP-Initiated Logout section 2), so the endpoint comes back unchanged."
+  ],
+  "calls": [
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end"
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/session/end"
+        }
+      }
+    }
+  ]
+}

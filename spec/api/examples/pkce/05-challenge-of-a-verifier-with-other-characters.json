@@ -1,0 +1,25 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pkce",
+  "name": "challenge-of-a-verifier-with-other-characters",
+  "summary": "A caller derives a challenge from a verifier that is standard base64, with + and / and padding.",
+  "shows": [
+    "New in 5.0: today only the length is checked and this verifier is hashed."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "generate_code_challenge",
+      "inputs": {
+        "verifier": "dBjftJeZ4CVP+mB92K27uhbUJU1p1r/wW1gFWFOEjXk="
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 7636 section 4.1: the verifier uses only the unreserved characters. +, / and = are not among them."
+        }
+      }
+    }
+  ]
+}

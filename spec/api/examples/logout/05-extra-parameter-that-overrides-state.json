@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout",
+  "name": "extra-parameter-that-overrides-state",
+  "summary": "A caller passes state a second time through extra_params.",
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end",
+        "post_logout_redirect_uri": "https://rp.example/signed-out",
+        "state": "q7Hn2-Lw0c",
+        "extra_params": {
+          "state": "other"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "A name the builder sets cannot be set again. The input also fails the ExtraParameters schema."
+        }
+      }
+    }
+  ]
+}

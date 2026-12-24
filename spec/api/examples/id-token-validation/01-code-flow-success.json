@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "id-token-validation",
+  "name": "code-flow-success",
+  "summary": "The ID Token from the token endpoint, checked against the nonce that was sent and the access token that came with it.",
+  "shows": [
+    "access_token_issued_with_id_token is false for a token-endpoint ID Token: at_hash may be absent there, and a present one must match.",
+    "The flow layer calls this with the nonce from the flow state; here the caller passes it."
+  ],
+  "calls": [
+    {
+      "operation": "validate_id_token",
+      "given": "The token is signed by key 2026-12 and carries the nonce and an at_hash of the access token.",
+      "inputs": {
+        "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "nonce": "n-7Rk2pLw9",
+        "cache": "<validation cache>",
+        "access_token": "SlAV32hkKG",
+        "access_token_issued_with_id_token": false
+      },
+      "outcome": {
+        "returned": {
+          "iss": "https://op.example",
+          "sub": "user-42",
+          "aud": "rp-1",
+          "exp": 1798156800,
+          "iat": 1798153200,
+          "nonce": "n-7Rk2pLw9",
+          "at_hash": "77QmUPtjPfzWtF2AnpK9RQ"
+        }
+      }
+    }
+  ]
+}

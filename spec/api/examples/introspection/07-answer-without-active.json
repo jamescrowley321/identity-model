@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "introspection",
+  "name": "answer-without-active",
+  "summary": "A 200 answer that is a JSON object with no active member.",
+  "shows": [
+    "4.x returned this as a success (identity-model#782). active is REQUIRED by RFC 7662 section 2.2."
+  ],
+  "calls": [
+    {
+      "operation": "introspect_token",
+      "given": "The endpoint answers 200 {\"scope\": \"accounts:read\"}.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/introspect",
+          "token": "2YotnFZFEjr1zCsicMWpAA",
+          "client_id": "rs-1",
+          "token_type_hint": "access_token",
+          "client_auth": {
+            "secret": "rs-secret-7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        },
+        "cache": null
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "The introspection response has no boolean active",
+          "error_description": null,
+          "error_kind": "invalid_response",
+          "status_code": 200,
+          "claims": null,
+          "jwt_claims": null
+        }
+      }
+    }
+  ]
+}

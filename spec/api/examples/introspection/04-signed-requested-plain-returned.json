@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "introspection",
+  "name": "signed-requested-plain-returned",
+  "summary": "The client asked for a signed response. The server, or something in front of it, answers plain JSON with active true.",
+  "shows": [
+    "A downgrade is refused, not read. The JSON body is never used as a fallback."
+  ],
+  "calls": [
+    {
+      "operation": "introspect_token",
+      "given": "The endpoint answers 200 application/json {\"active\": true}.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/introspect",
+          "token": "2YotnFZFEjr1zCsicMWpAA",
+          "client_id": "rs-1",
+          "client_auth": {
+            "private_key": "<resource server signing key>",
+            "algorithm": "PS256",
+            "kid": "rs-key-1",
+            "audience": "https://op.example"
+          },
+          "signed_response": {
+            "issuer": "https://op.example"
+          }
+        },
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "malformed",
+          "at_step": 5,
+          "why": "The content type is application/json, not application/token-introspection+jwt. The caller asked for a verified answer and this one cannot be verified."
+        }
+      }
+    }
+  ]
+}

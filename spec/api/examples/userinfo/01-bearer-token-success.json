@@ -1,0 +1,36 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "userinfo",
+  "name": "bearer-token-success",
+  "summary": "A bearer access token, and the sub of the ID Token it came with.",
+  "calls": [
+    {
+      "operation": "get_userinfo",
+      "given": "The endpoint answers 200 application/json.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/userinfo",
+          "token": "SlAV32hkKG",
+          "expected_sub": "user-42"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "www_authenticate": null,
+          "dpop_nonce": null,
+          "claims": {
+            "sub": "user-42",
+            "name": "Jane Doe",
+            "email": "jane@example.com",
+            "email_verified": true
+          }
+        }
+      }
+    }
+  ]
+}

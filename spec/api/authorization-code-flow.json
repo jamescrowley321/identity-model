@@ -50,168 +50,10 @@
     "PKCE, PAR, JAR, JARM, DPoP and the RFC 9207 iss check are settings of this one flow, not separate flows.",
     "x-guarded: reading the field on a failed result is an error, so a refusal cannot be read as a success.",
     "x-secret: never printed or logged.",
-    "x-opaque: a language-native object, described in words; not serialized."
+    "x-opaque: a language-native object, described in words; not serialized.",
+    "The profile check is two operations because its client half needs no network and its server half needs the metadata; both raise profile_violation."
   ],
   "types": {
-    "ClientSecret": {
-      "type": "object",
-      "required": [
-        "secret",
-        "method"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "secret": {
-          "type": "string",
-          "minLength": 1,
-          "x-secret": true
-        },
-        "method": {
-          "enum": [
-            "client_secret_basic",
-            "client_secret_post"
-          ],
-          "default": "client_secret_basic"
-        }
-      }
-    },
-    "PrivateKeyJwt": {
-      "type": "object",
-      "required": [
-        "private_key",
-        "algorithm"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "private_key": {
-          "x-opaque": "a private signing key",
-          "x-secret": true
-        },
-        "algorithm": {
-          "type": "string"
-        },
-        "kid": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "issuer": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "The assertion's iss and sub. Absent: the client_id."
-        },
-        "lifetime_seconds": {
-          "type": "integer",
-          "minimum": 1
-        }
-      }
-    },
-    "ClientCertificate": {
-      "type": "object",
-      "required": [
-        "certificate_path",
-        "private_key_path"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "certificate_path": {
-          "type": "string"
-        },
-        "private_key_path": {
-          "type": "string",
-          "x-secret": true
-        },
-        "password": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "x-secret": true
-        }
-      }
-    },
-    "MtlsClientAuth": {
-      "type": "object",
-      "required": [
-        "certificate",
-        "method"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "certificate": {
-          "$ref": "#/types/ClientCertificate"
-        },
-        "method": {
-          "enum": [
-            "tls_client_auth",
-            "self_signed_tls_client_auth"
-          ],
-          "default": "tls_client_auth"
-        }
-      }
-    },
-    "ClientAuth": {
-      "description": "How the client proves who it is to the authorization server. Absent: a public client. Never derived from the binding.",
-      "oneOf": [
-        {
-          "$ref": "#/types/ClientSecret"
-        },
-        {
-          "$ref": "#/types/PrivateKeyJwt"
-        },
-        {
-          "$ref": "#/types/MtlsClientAuth"
-        }
-      ]
-    },
-    "BearerTokenPolicy": {
-      "description": "What to do when a DPoP request is answered with a token_type that is not DPoP. RFC 9449 section 5 leaves it to the application, so the caller states it; there is no default.",
-      "enum": [
-        "reject",
-        "accept"
-      ]
-    },
-    "ClientBinding": {
-      "description": "How issued tokens are tied to a key the client holds: a DPoP key, a client certificate, or both. Never derived from the client authentication.",
-      "type": "object",
-      "additionalProperties": false,
-      "minProperties": 1,
-      "properties": {
-        "dpop_key": {
-          "x-opaque": "a DPoP key pair",
-          "x-secret": true
-        },
-        "certificate": {
-          "$ref": "#/types/ClientCertificate"
-        },
-        "if_bearer": {
-          "$ref": "#/types/BearerTokenPolicy"
-        }
-      },
-      "anyOf": [
-        {
-          "required": [
-            "dpop_key"
-          ]
-        },
-        {
-          "required": [
-            "certificate"
-          ]
-        }
-      ],
-      "dependencies": {
-        "dpop_key": [
-          "if_bearer"
-        ],
-        "if_bearer": [
-          "dpop_key"
-        ]
-      }
-    },
     "ClientConfig": {
       "type": "object",
       "required": [
@@ -239,10 +81,10 @@
           "default": "openid"
         },
         "client_auth": {
-          "$ref": "#/types/ClientAuth"
+          "$ref": "common.json#/types/ClientAuth"
         },
         "binding": {
-          "$ref": "#/types/ClientBinding"
+          "$ref": "common.json#/types/ClientBinding"
         },
         "use_par": {
           "type": [
@@ -514,9 +356,7 @@
         },
         {
           "name": "cache",
-          "type": {
-            "x-opaque": "the validation cache for metadata and keys"
-          },
+          "type": "common.json#/types/ValidationCache",
           "required": "always",
           "summary": "Must be passed. An explicit empty value means fetch every time; there is no hidden process-wide cache.",
           "missing": "The call cannot be made."
@@ -545,21 +385,31 @@
           "required": "optional",
           "default": null,
           "summary": "Seconds; sent as max_age and checked against the ID Token's auth_time."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
         }
       ],
       "returns": "#/types/AuthorizationStart",
       "steps": [
         {
-          "does": "Check the inputs; apply client.profile to the pair of client_auth and binding.",
+          "does": "Check the inputs; apply the client half of client.profile to the pair of client_auth and binding (fapi-profile.json, validate_fapi_profile_client).",
           "raised": [
             "invalid_argument",
             "profile_violation"
           ]
         },
         {
-          "does": "Read the server's metadata for client.issuer.",
+          "does": "Read the server's metadata for client.issuer, then apply the server half of client.profile to it (fapi-profile.json, validate_fapi_profile_server). Nothing has been sent to the authorization endpoint yet.",
           "returned": [
             "metadata_unavailable"
+          ],
+          "raised": [
+            "profile_violation"
           ]
         },
         {
@@ -621,9 +471,7 @@
         },
         {
           "name": "cache",
-          "type": {
-            "x-opaque": "the validation cache for metadata and keys"
-          },
+          "type": "common.json#/types/ValidationCache",
           "required": "always",
           "summary": "Must be passed. An explicit empty value means fetch every time; there is no hidden process-wide cache.",
           "missing": "The call cannot be made."
@@ -642,6 +490,13 @@
           },
           "required": "optional",
           "default": false
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
         }
       ],
       "returns": "#/types/AuthorizationResult",
@@ -653,7 +508,7 @@
           ]
         },
         {
-          "does": "Parse the callback by flow_state.response_mode. A JARM response JWT is verified here, its iss against flow_state.issuer, before anything inside it is read. A plain response to a flow that asked for JARM is rejected. A parameter that appears twice is rejected.",
+          "does": "Parse the callback by flow_state.response_mode. A JARM response JWT is verified here, its iss against flow_state.issuer, before anything inside it is read. A plain response to a flow that asked for JARM is rejected. A parameter that appears twice is rejected. Inside the flow the parser does not raise code_missing: that check waits for step 5, after state and iss.",
           "raised": [
             "callback_malformed",
             "duplicate_parameter",

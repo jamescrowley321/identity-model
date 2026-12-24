@@ -1,0 +1,28 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dpop-proof",
+  "name": "proof-for-an-http-uri",
+  "summary": "A caller asks for a proof for a request to an http URL.",
+  "shows": [
+    "Today a proof is created for this URI. Refusing it is new in 5.0.",
+    "The uri is also invalid against the HttpsUri schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "create_dpop_proof",
+      "inputs": {
+        "key": "<DPoP key>",
+        "method": "POST",
+        "uri": "http://op.example/token"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "RFC 9449 section 2: DPoP MUST always be used in conjunction with HTTPS. No proof is signed."
+        }
+      }
+    }
+  ]
+}

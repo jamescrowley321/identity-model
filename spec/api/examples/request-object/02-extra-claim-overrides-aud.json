@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "request-object",
+  "name": "extra-claim-overrides-aud",
+  "summary": "The caller tries to set aud through extra_claims.",
+  "shows": [
+    "The claims this call sets cannot be replaced, so the audience is always the audience input.",
+    "A plain ValueError in 4.x."
+  ],
+  "calls": [
+    {
+      "operation": "create_request_object",
+      "inputs": {
+        "private_key": "<client signing key, P-256>",
+        "algorithm": "ES256",
+        "client_id": "rp-1",
+        "audience": "https://op.example",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "code_challenge_method": "S256",
+        "kid": "rp-key-1",
+        "extra_claims": {
+          "aud": "https://op.example/token",
+          "max_age": 300
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 5,
+          "why": "aud is set by this call from the audience input."
+        }
+      }
+    }
+  ]
+}

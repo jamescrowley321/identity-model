@@ -1,0 +1,64 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "jarm-responses-that-are-refused",
+  "summary": "Three JARM callbacks that do not get as far as their claims.",
+  "shows": [
+    "Each raises; none returns a result."
+  ],
+  "calls": [
+    {
+      "operation": "process_jarm_response",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?utm_source=op#response=eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwczovL29wLmV4YW1wbGUiLCJhdWQiOiJycC0xIiwiZXhwIjoxNzk4MTU2ODYwLCJjb2RlIjoiUHl5RmF1eDJvN1EwWWZYQlUzMmpody41RlhTUXB2cjhha3Y5Q2VSRFNkMFFBIiwic3RhdGUiOiJTOE5KN3VxazVmWTRFak52UF9HX0Z0eUp1NnBVc3ZIOWpzWW5pOWRNQUp3In0.c2lnbmF0dXJlLW9mLXRoZS1yZXNwb25zZS1qd3Q",
+        "response_mode": "query.jwt",
+        "client_id": "rp-1",
+        "issuer": "https://op.example",
+        "cache": null,
+        "jwks": "<key set of https://op.example>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "jarm_response_missing",
+          "at_step": 2,
+          "why": "The request asked for query.jwt, so the query is read and it has no response parameter. The fragment is not searched: today it is searched first, which lets whoever sends the callback choose."
+        }
+      }
+    },
+    {
+      "operation": "process_jarm_response",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v",
+        "response_mode": "query.jwt",
+        "client_id": "rp-1",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "jarm_response_missing",
+          "at_step": 2,
+          "why": "A plain, unsigned response is not a JARM response. No function decides from the callback which parser to use (is_jarm_response is removed)."
+        }
+      }
+    },
+    {
+      "operation": "process_jarm_response",
+      "given": "The metadata and keys of https://op.example are served. The JWT's kid is not among them.",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?response=eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwczovL2F0dGFja2VyLmV4YW1wbGUiLCJhdWQiOiJycC0xIiwiZXhwIjoxNzk4MTU2ODYwLCJjb2RlIjoiUHl5RmF1eDJvN1EwWWZYQlUzMmpody41RlhTUXB2cjhha3Y5Q2VSRFNkMFFBIiwic3RhdGUiOiJTOE5KN3VxazVmWTRFak52UF9HX0Z0eUp1NnBVc3ZIOWpzWW5pOWRNQUp3In0.c2lnbmF0dXJlLW9mLXRoZS1yZXNwb25zZS1qd3Q",
+        "response_mode": "query.jwt",
+        "client_id": "rp-1",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "key_selection",
+          "at_step": 5,
+          "why": "The JWT was issued and signed by https://attacker.example. Keys are fetched for the issuer the caller passed, never for the one the JWT names (JARM section 5.1), so no key of https://op.example matches. Had the kid matched, step 6 would raise invalid_signature; a JWT that https://op.example did sign with another iss would raise invalid_issuer."
+        }
+      }
+    }
+  ]
+}

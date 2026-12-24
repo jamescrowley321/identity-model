@@ -1,0 +1,191 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "revocation",
+  "title": "Token revocation",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 7009 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
+    },
+    {
+      "ref": "RFC 7009 \u00a72.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.2"
+    },
+    {
+      "ref": "RFC 7009 \u00a72.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.2.1"
+    },
+    {
+      "ref": "RFC 6749 \u00a72.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3"
+    }
+  ],
+  "notes": [
+    "One call to the revocation endpoint. Success means the server answered 2xx; RFC 7009 section 2.2 has it answer 200 for a token that was already invalid, so success does not say the token existed.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
+    "DEPARTS: TokenRevocationResponse gains error_kind, a new enum RevocationErrorKind (design.md 4.4; design-python-api.md 4.7). Today no failure carries a kind (core/revocation_logic.py:69-74, core/error_handlers.py:269-279).",
+    "There is no invalid_response kind: a successful answer has no body to read (RFC 7009 section 2.2).",
+    "DEPARTS: the five request fields client_secret, private_key_jwt, mtls, client_auth_method and their precedence rule become one client_auth value (design.md 4.3).",
+    "DEPARTS: a blank client secret is a configuration error. Today a blank or whitespace-only secret counts as not provided and the request goes out as a public client (core/revocation_logic.py:40-45). A caller who names a method and gives no credential made a mistake.",
+    "UNSURE: the request has no binding field, for the reason given in introspection.json: nothing is issued here, so a binding would be an option that does nothing (design.md 4.10). design-python-api.md section 7 lists binding for TokenRevocationRequest.",
+    "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
+    "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
+  ],
+  "types": {
+    "TokenRevocationRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "token",
+        "client_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "description": "The revocation endpoint."
+        },
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token_type_hint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "client_auth": {
+          "$ref": "common.json#/types/ClientAuth"
+        }
+      }
+    },
+    "RevocationErrorKind": {
+      "description": "Why the server or the network refused. Carried on the result.",
+      "enum": [
+        "network_error",
+        "unexpected_status",
+        "oauth_error"
+      ]
+    },
+    "TokenRevocationResponse": {
+      "description": "No success fields: a successful revocation returns nothing.",
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code. Otherwise a fixed message; never response content."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/RevocationErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The HTTP status of the answer, when there was one."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "revoke_token",
+      "summary": "Ask the authorization server to revoke one token.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/TokenRevocationRequest",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/TokenRevocationResponse",
+      "steps": [
+        {
+          "does": "Check the inputs: a non-empty token; client_auth carries its credential.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7009 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
+            }
+          ]
+        },
+        {
+          "does": "POST token and token_type_hint as a form, authenticated as client_auth says.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7009 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
+            }
+          ]
+        },
+        {
+          "does": "Any 2xx status is success, and the body is not read. Any other status is returned: oauth_error when the body is an OAuth error object (unsupported_token_type, invalid_client), otherwise unexpected_status.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7009 \u00a72.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.2"
+            },
+            {
+              "ref": "RFC 7009 \u00a72.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.2.1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "token-endpoint-on-another-host",
+  "summary": "The document is the right issuer's, and its token endpoint is on a host the caller did not allow.",
+  "shows": [
+    "The caller names the other host and the same document is accepted."
+  ],
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "given": "The document says token_endpoint https://tokens.elsewhere.example/token.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "token_endpoint authority 'https://tokens.elsewhere.example' does not match expected authorities: ['https://op.example']",
+          "error_kind": "invalid_document",
+          "status_code": null,
+          "missing_fields": [],
+          "requested_issuer": null,
+          "returned_issuer": null,
+          "cache_control": null
+        }
+      }
+    },
+    {
+      "operation": "get_discovery_document",
+      "given": "The same document.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example",
+          "policy": {
+            "additional_endpoint_base_addresses": [
+              "https://tokens.elsewhere.example"
+            ]
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "status_code": null,
+          "missing_fields": [],
+          "requested_issuer": null,
+          "returned_issuer": null,
+          "cache_control": "max-age=3600",
+          "issuer": "https://op.example",
+          "jwks_uri": "https://op.example/jwks",
+          "authorization_endpoint": "https://op.example/authorize",
+          "token_endpoint": "https://tokens.elsewhere.example/token",
+          "userinfo_endpoint": "https://op.example/userinfo",
+          "response_types_supported": [
+            "code"
+          ],
+          "subject_types_supported": [
+            "public"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "authorization_response_iss_parameter_supported": true
+        }
+      }
+    }
+  ]
+}

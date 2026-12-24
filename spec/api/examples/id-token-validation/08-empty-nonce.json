@@ -1,0 +1,32 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "id-token-validation",
+  "name": "empty-nonce",
+  "summary": "A caller passes an empty string as the nonce.",
+  "shows": [
+    "The value is also invalid against the ExpectedNonce schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "validate_id_token",
+      "inputs": {
+        "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "nonce": "",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "An empty string is not a nonce that was sent. The caller passes the nonce, null, or a RefreshNonce; nothing is fetched."
+        }
+      }
+    }
+  ]
+}

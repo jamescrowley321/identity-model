@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "update-names-another-client",
+  "summary": "extra_metadata carries a client_id that is not the request's client_id.",
+  "calls": [
+    {
+      "operation": "update_client",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register/s6BhdRkqt3",
+          "registration_access_token": "reg-23410913-abewfq.123483",
+          "client_id": "s6BhdRkqt3",
+          "redirect_uris": [
+            "https://rp.example/callback"
+          ],
+          "extra_metadata": {
+            "client_id": "another-client"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "client_id_mismatch",
+          "at_step": 1,
+          "why": "extra_metadata is merged last, so it would replace the client_id in the body, and RFC 7592 section 2.2 requires the body to carry the client's own client_id. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dpop-proof",
+  "name": "ath-of-a-token-that-is-not-ascii",
+  "summary": "A caller hashes an access token that contains a character outside ASCII.",
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "compute_ath",
+      "inputs": {
+        "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp\u00e9zsPE"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "ath is the hash of the ASCII encoding of the token (RFC 9449 section 4.2). A token that has none is refused, not encoded some other way."
+        }
+      }
+    }
+  ]
+}

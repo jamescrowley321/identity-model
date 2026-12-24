@@ -1,0 +1,53 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pushed-authorization-request",
+  "name": "private-key-jwt-with-certificate-binding",
+  "summary": "private_key_jwt for authentication, with the client certificate the tokens will be bound to presented on the connection.",
+  "shows": [
+    "The combination identity-model#1083 asks for: who the client is and what its tokens are bound to are stated separately, and neither is worked out from the other.",
+    "The address is the endpoint's mtls_endpoint_aliases value; choosing it is the caller's or the flow's job (RFC 8705 section 5)."
+  ],
+  "calls": [
+    {
+      "operation": "push_authorization_request",
+      "given": "The endpoint answers 201.",
+      "inputs": {
+        "request": {
+          "address": "https://mtls.op.example/par",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_type": "code",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "client_auth": {
+            "private_key": "<client signing key>",
+            "algorithm": "PS256",
+            "kid": "rp-key-1",
+            "audience": "https://mtls.op.example"
+          },
+          "binding": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.pem",
+              "private_key_path": "/etc/rp/client.key"
+            }
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 201,
+          "dpop_nonce": null,
+          "request_uri": "urn:ietf:params:oauth:request_uri:6esc_11ACC5bwc014ltc14eY22c",
+          "expires_in": 90
+        }
+      }
+    }
+  ]
+}

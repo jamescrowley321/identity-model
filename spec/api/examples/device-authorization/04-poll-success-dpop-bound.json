@@ -1,0 +1,45 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "poll-success-dpop-bound",
+  "summary": "The user approved. The app holds a DPoP key and passes the nonce it kept from an earlier poll.",
+  "shows": [
+    "New in 5.0: today the device token request has no DPoP key.",
+    "A public client's refresh token is bound to the same key (RFC 9449 section 5); the caller passes that key again when it refreshes."
+  ],
+  "calls": [
+    {
+      "operation": "poll_device_token",
+      "given": "The proof carries the nonce passed in. The server answers 200 with token_type DPoP and repeats the same DPoP-Nonce.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "tv-app",
+          "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS",
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          },
+          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "interval": null,
+          "token": {
+            "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+            "token_type": "DPoP",
+            "expires_in": 3600,
+            "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g"
+          },
+          "dpop_bound": true,
+          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v"
+        }
+      }
+    }
+  ]
+}

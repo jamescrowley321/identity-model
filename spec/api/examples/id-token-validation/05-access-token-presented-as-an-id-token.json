@@ -1,0 +1,28 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "id-token-validation",
+  "name": "access-token-presented-as-an-id-token",
+  "summary": "An at+jwt access token whose audience happens to be the client_id is passed as the ID Token.",
+  "calls": [
+    {
+      "operation": "validate_id_token",
+      "inputs": {
+        "id_token": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "nonce": null,
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "token_type",
+          "at_step": 2,
+          "why": "typ at+jwt names an access token (RFC 9068 section 2.1). Rejected before anything is fetched. Today typ is not read."
+        }
+      }
+    }
+  ]
+}

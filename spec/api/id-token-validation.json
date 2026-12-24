@@ -1,0 +1,523 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "id-token-validation",
+  "title": "ID Token validation",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "OIDC Core 1.0 \u00a73.1.3.7",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a73.3.2.11",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a72",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDToken"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a712.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a73.1.3.6",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse"
+    },
+    {
+      "ref": "OIDC Back-Channel Logout 1.0 \u00a72.4",
+      "url": "https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken"
+    },
+    {
+      "ref": "RFC 9068 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9068#section-2.1"
+    },
+    {
+      "ref": "RFC 8725 \u00a73.11",
+      "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.11"
+    }
+  ],
+  "notes": [
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Source: spec/contract/id-token-validation.json and py/src/py_identity_model at release/v5 17c55029 (sync/id_token.py:35-165, core/id_token_logic.py:159-596, sync/token_validation.py:540-616), read 2026-12-24.",
+    "This is a protocol call although it takes a nonce: the nonce is an argument of the one call. Remembering it between the request and the response is the flow's job (authorization-code-flow.json).",
+    "TokenValidationConfig is the type of token-validation.json; its audience is the client_id. required_binding, dpop and token_issuers are not read: an ID Token arrives with no presentation, and its iss must be the server's own issuer.",
+    "The trusted-audience rule is stated in the notes of token-validation.json.",
+    "Kinds are the lower-case values of Python's TokenValidationErrorKind where it has one (alg_none, invalid_algorithm, invalid_signature, invalid_expiration, invalid_issued_at, invalid_issuer, invalid_audience, invalid_subject, key_selection, nonce_mismatch, invalid_at_hash, invalid_c_hash). invalid_expiration covers a missing, non-numeric and past exp; invalid_issued_at covers a missing or non-numeric iat and an iat or nbf in the future. Where failures share key_selection or the catch-all id_token_validation, the names of spec/contract are used (malformed, token_type, weak_key, key_not_found, ambiguous_key, key_alg_mismatch, claims_validation). New names, because design.md 4.4 gives every failed check a kind and today these have only the catch-all: missing_claim, unsupported_critical_header. New here for the same reason: invalid_azp, invalid_auth_time.",
+    "A validation call that cannot get the metadata or the keys has no result to return the failure on, so it raises: discovery_unavailable and jwks_unavailable (the network or the server; retrying may help; Python DiscoveryException and JwksException) and discovery_invalid and jwks_invalid (the document is wrong; retrying will not help; Python DiscoveryValidationError and JwksValidationError). The four names are new: design.md 4.4 needs one kind vocabulary, and the returned kinds of discovery.json and jwks.json share names (invalid_json, invalid_document) that would not say which fetch failed. The returned kind is carried as detail.",
+    "DEPARTS from today: cache has no default and there is no process-wide cache (design.md 4.1, section 7). An explicit null fetches every time; with it the kid-miss cooldown and the one-algorithm-per-key binding cannot hold, because both are state in the cache.",
+    "DEPARTS from today, and is a defect being fixed in the owner's other session: a Logout Token or an at+jwt access token presented as an ID Token is rejected with token_type. Today neither is: validate_id_token never reads typ, and a Logout Token that carries sub passes every ID Token rule when the caller passed nonce null, because a Logout Token has iss, aud, exp and iat and by rule no nonce. The contract is written as rejecting both. Rule: OIDC Back-Channel Logout 1.0 section 2.4 forbids nonce in a Logout Token precisely so that it cannot be used as an ID Token, and RFC 9068 section 2.1 and RFC 8725 section 3.11 give typ for telling kinds of JWT apart.",
+    "UNSURE: how the other session's fix detects a Logout Token. typ logout+jwt is only RECOMMENDED by Back-Channel Logout section 2.4, so step 2 (the typ header) cannot be the only test. This file adds a second test in step 10: a token whose events claim has the back-channel logout member is a Logout Token. Align the two when that fix lands.",
+    "DEPARTS from today: the client_id (config audience) is required and an empty string is a configuration error before any request. Today it is optional, an empty string means unset, and without it every token fails at the aud check after the keys are fetched. spec/contract/id-token-validation.json already records this as the contract (identity-model#1070, identity-model#961).",
+    "DEPARTS from today: the kind azp_requires_client_id is gone. With the client_id required it cannot happen, and no kind is offered that cannot occur.",
+    "DEPARTS from today: trusted_audiences that is not a list is refused by its type; today a bare string is a configuration error at the audience step, after the keys are fetched.",
+    "Unchanged and explicit already: nonce has no default. The caller passes the nonce it sent, null when it sent none, or the original nonce of a refreshed ID Token. An empty string is a configuration error.",
+    "UNSURE: validate_azp is optional, default false, as today and as ClientConfig.validate_azp in authorization-code-flow.json. OIDC Core 3.1.3.7 steps 4 and 5 are SHOULD and MAY, which makes them a choice the specification leaves to the application; by design.md 4.10 such a choice has no default. Is this one a stated choice, or hardening that is off by default?",
+    "UNSURE: access_token_issued_with_id_token and code_issued_with_id_token default to true, as today, which is the strict side: the hash claim must be present. A caller validating an ID Token from the token endpoint with its access token must pass false or tokens without at_hash are refused (OIDC Core 3.1.3.6 makes at_hash optional there). Should the two be stated with no default whenever access_token or code is given?",
+    "UNSURE: the caller's claims_validator runs in step 11, before the ID Token rules of step 12, as today (sync/token_validation.py:614 runs it inside the shared JWT validation). spec/contract/claims-validators.json says a validator runs only after every standard check passes. Should it move after step 12?",
+    "UNSURE: max_age is compared with auth_time using the config's leeway, as today. Nothing checks that auth_time is not in the future."
+  ],
+  "types": {
+    "RefreshNonce": {
+      "description": "The nonce to expect in an ID Token returned by a refresh: the token may carry none, and one it does carry must equal the nonce of the ID Token from the original authentication (OIDC Core 1.0 section 12.2).",
+      "type": "object",
+      "required": [
+        "original"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "original": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true
+        }
+      }
+    },
+    "ExpectedNonce": {
+      "description": "A required choice with no default. A string: the nonce sent on the authorization request; the token must carry it. null: no nonce was sent; a token that carries one is rejected. RefreshNonce: an ID Token from a refresh.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true
+        },
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/types/RefreshNonce"
+        }
+      ]
+    },
+    "IdTokenClaims": {
+      "description": "The validated claims of the ID Token, as the JSON object it carried.",
+      "type": "object",
+      "required": [
+        "iss",
+        "sub",
+        "aud",
+        "exp",
+        "iat"
+      ],
+      "properties": {
+        "iss": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aud": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "exp": {
+          "type": "number"
+        },
+        "iat": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "validate_id_token",
+      "summary": "Validate an ID Token: that it is one, its signature, issuer, audience and times, the nonce, and the checks the caller's other inputs ask for.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "id_token",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "always",
+          "missing": "The call cannot be made. An empty string is rejected as malformed.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7"
+            }
+          ]
+        },
+        {
+          "name": "token_validation_config",
+          "type": "token-validation.json#/types/TokenValidationConfig",
+          "required": "always",
+          "missing": "The call cannot be made. A config without audience, or in key mode without key or issuer, is a configuration error before any request.",
+          "summary": "audience is the client_id. required_binding, dpop and token_issuers are not read.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 step 3"
+            }
+          ]
+        },
+        {
+          "name": "issuer",
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^https?://[^/?#\\s]+[^?#\\s]*$"
+          },
+          "required": "conditional",
+          "condition": "token_validation_config.perform_disco is true",
+          "missing": "Configuration error before any request.",
+          "summary": "The issuer identifier, not the document URL. The discovery document's issuer and the token's iss must both equal it exactly. Not read in key mode, where the issuer is on the config.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 step 2"
+            }
+          ]
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool. Used only in discovery mode."
+        },
+        {
+          "name": "nonce",
+          "type": "#/types/ExpectedNonce",
+          "required": "always",
+          "missing": "The call cannot be made: there is no default. An empty string is a configuration error.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 step 11"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a72"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a712.2"
+            }
+          ]
+        },
+        {
+          "name": "cache",
+          "type": "common.json#/types/ValidationCache",
+          "required": "always",
+          "summary": "Must be passed. It holds the discovery document, the JWK Set, the kid-miss cooldown and the one-algorithm-per-key bindings. An explicit null means fetch every time and keep nothing. Key mode fetches nothing and does not read it.",
+          "missing": "The call cannot be made. There is no process-wide cache."
+        },
+        {
+          "name": "trusted_audiences",
+          "type": "token-validation.json#/types/TrustedAudiences",
+          "required": "optional",
+          "default": [],
+          "summary": "Empty: the client_id is the only trusted audience.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 step 3"
+            }
+          ]
+        },
+        {
+          "name": "validate_azp",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Hardening beyond the specification's MUSTs: a token with several audiences must carry azp, and a present azp must equal the client_id.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 steps 4-5"
+            }
+          ]
+        },
+        {
+          "name": "access_token",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-secret": true
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The access token that came with the ID Token. Given: at_hash is checked against it. Absent: at_hash is not checked.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.3.2.11"
+            }
+          ]
+        },
+        {
+          "name": "code",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-secret": true
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The authorization code. Given: c_hash is checked against it. Absent: c_hash is not checked.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.3.2.11"
+            }
+          ]
+        },
+        {
+          "name": "access_token_issued_with_id_token",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": true,
+          "summary": "true: the access token came in the same authorization response, so at_hash must be present. false: an ID Token from the token endpoint may omit it; one that is present must still match. No effect without access_token.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.3.2.11"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.6"
+            }
+          ]
+        },
+        {
+          "name": "code_issued_with_id_token",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": true,
+          "summary": "true: the code came in the same authorization response, so c_hash must be present. No effect without code.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.3.2.11"
+            }
+          ]
+        },
+        {
+          "name": "max_age",
+          "type": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The max_age sent on the request, in seconds. Given: auth_time must be present and recent enough.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 step 12"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/IdTokenClaims",
+      "steps": [
+        {
+          "does": "Check the inputs before anything is sent or read from the token: audience is set; discovery mode has an issuer that is a valid issuer URL, https as the discovery policy says, and no key; key mode has a key and an issuer; an issuer list is not empty and has no blank entry; leeway is a finite number that is not negative; token_issuers is not empty, is discovery mode only, and comes with at most one allowed_issuers entry; algorithms is not empty. audience here is the client_id. nonce is not an empty string and a RefreshNonce's original is not empty.",
+          "raised": [
+            "invalid_argument",
+            "https_required"
+          ]
+        },
+        {
+          "does": "Read the typ header without trusting it. A typ that names another kind of JWT is rejected: at+jwt (an access token), logout+jwt (a Logout Token), token-introspection+jwt, secevent+jwt, dpop+jwt, oauth-authz-req+jwt, client-authentication+jwt; compared without regard to case and with or without the application/ prefix. JWT, any other value, or no typ passes. A header that cannot be read passes here and fails at step 5.",
+          "raised": [
+            "token_type"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9068 \u00a72.1"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.11"
+            },
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.4"
+            }
+          ]
+        },
+        {
+          "does": "Discovery mode only. Get the metadata document for issuer under the discovery policy: from the cache when it holds an unexpired one admitted under the same policy and transport trust, otherwise by the steps of get_discovery_document (discovery.json), storing a document the server allows to be cached. Concurrent misses make one request. A document that cannot be fetched is discovery_unavailable; one that fails a check is discovery_invalid.",
+          "raised": [
+            "discovery_unavailable",
+            "discovery_invalid"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.3"
+            }
+          ]
+        },
+        {
+          "does": "Discovery mode only. Get the JWK Set at the document's jwks_uri: from the cache, otherwise by the steps of get_jwks (jwks.json). A set that cannot be fetched is jwks_unavailable; one that is unusable or has no key is jwks_invalid.",
+          "raised": [
+            "jwks_unavailable",
+            "jwks_invalid"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a75"
+            }
+          ]
+        },
+        {
+          "does": "Read the header without trusting it: the token is a compact JWS of three base64url segments whose header and payload are JSON objects, and alg is a string.",
+          "raised": [
+            "malformed",
+            "invalid_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7515 \u00a77.1"
+            },
+            {
+              "ref": "RFC 7519 \u00a77.2"
+            }
+          ]
+        },
+        {
+          "does": "Choose the verification key. Discovery mode: by the steps of select_signing_key (jwks.json). When the token's kid names no signing key in the cached set, refetch the set once first, no more often per jwks_uri than the cache's kid-miss cooldown; if the refetch fails the cached keys stand, and if the kid is still absent the result is key_not_found. Key mode: the configured key, which must not declare another alg.",
+          "raised": [
+            "alg_none",
+            "key_not_found",
+            "ambiguous_key",
+            "key_selection",
+            "key_alg_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a710.1.1"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.2"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.4"
+            }
+          ]
+        },
+        {
+          "does": "Check the header alg against the algorithm policy. none is never allowed. An HS algorithm is allowed only when the policy names it, so a public key is never used as an HMAC secret. Verification is then pinned to this one algorithm.",
+          "raised": [
+            "alg_none",
+            "invalid_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7519 \u00a77.2"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.1"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.2"
+            }
+          ]
+        },
+        {
+          "does": "When allowed_issuers is set: the issuer the token is about to be checked against (the discovery document's, or in key mode the configured one) is in it, and if none can be resolved the token is refused. This runs before the signature is verified, so another tenant's validly signed token is refused before its keys are trusted.",
+          "raised": [
+            "invalid_issuer"
+          ]
+        },
+        {
+          "does": "Verify. Refuse a key under the strength floor for the algorithm (an RSA modulus under 2048 bits, an EC key under 224 bits, an oct key shorter than the HS hash); a weak key is not skipped and causes no refetch. Refuse a crit header that names an extension the library does not implement. Verify the signature with the one key and the one algorithm. Discovery mode: on a signature failure, refetch the JWK Set once, under the same cooldown, and run steps 6 to 9 again with it; a failed refetch or an active cooldown leaves invalid_signature standing.",
+          "raised": [
+            "weak_key",
+            "unsupported_critical_header",
+            "invalid_signature"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7518 \u00a73.3"
+            },
+            {
+              "ref": "RFC 7515 \u00a74.1.11"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a710.1.1"
+            }
+          ]
+        },
+        {
+          "does": "Check the registered claims, in this order. A token whose events claim has the member http://schemas.openid.net/event/backchannel-logout is a Logout Token and is rejected, whatever its typ. Presence: iss, aud, and every name in required_claims. exp, nbf and iat, when present, are JSON numbers. iat and nbf are not in the future and exp is not in the past, each within leeway. iss equals the discovery document's issuer exactly, or in key mode the configured issuer; token_issuers is not read. aud contains the client_id. sub equals subject when subject is set.",
+          "raised": [
+            "token_type",
+            "missing_claim",
+            "invalid_expiration",
+            "invalid_issued_at",
+            "invalid_issuer",
+            "invalid_audience",
+            "invalid_subject"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 steps 2-3, 9-10"
+            },
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.4"
+            }
+          ]
+        },
+        {
+          "does": "Run claims_validator, when one is set, with the claims. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
+          "raised": [
+            "claims_validation"
+          ]
+        },
+        {
+          "does": "Check the ID Token's own rules, in this order. exp and iat are present, which no setting relaxes. sub is present and not empty. aud names at least one audience, and every aud value is the client_id or in trusted_audiences. With validate_azp: several audiences require azp, and a present azp equals the client_id. nonce: with a string, the claim is present and equal, compared in constant time; with null, the claim is absent; with a RefreshNonce, the claim is absent or equal to the original. With max_age: auth_time is a number and now minus auth_time is at most max_age plus leeway. With access_token: at_hash is present, unless access_token_issued_with_id_token is false, and equals the left half of the hash of the access token under the hash of the header alg; an alg with no known hash is refused. With code: c_hash the same way against the code.",
+          "raised": [
+            "invalid_expiration",
+            "invalid_issued_at",
+            "invalid_subject",
+            "invalid_audience",
+            "invalid_azp",
+            "nonce_mismatch",
+            "invalid_auth_time",
+            "invalid_at_hash",
+            "invalid_c_hash",
+            "invalid_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a72"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 steps 3-5, 11-12"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a73.3.2.11"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a712.2"
+            }
+          ]
+        },
+        {
+          "does": "Only now, with every check passed: when the key came from a cached JWK Set and declares no alg, bind it in that cache entry to this token's algorithm. A key already bound to another algorithm refuses the token. Return the claims.",
+          "raised": [
+            "key_alg_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8725 \u00a73.1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

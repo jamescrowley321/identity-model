@@ -1,0 +1,52 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "dpop-bound-token-sent-as-bearer",
+  "summary": "A stolen DPoP-bound token is presented with the Bearer scheme and no proof, to a resource server that requires no binding.",
+  "shows": [
+    "required_binding none does not switch the check off: a bound token is always checked."
+  ],
+  "calls": [
+    {
+      "operation": "check_introspection_binding",
+      "inputs": {
+        "response": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "claims": {
+            "active": true,
+            "sub": "user-42",
+            "scope": "accounts:read",
+            "token_type": "DPoP",
+            "cnf": {
+              "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+            }
+          },
+          "jwt_claims": null
+        },
+        "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+        "presentation": {
+          "scheme": "Bearer",
+          "method": "GET",
+          "url": "https://api.example/accounts"
+        },
+        "required_binding": "none",
+        "dpop": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "iat_leeway_seconds": 30
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "wrong_scheme",
+          "at_step": 5,
+          "why": "RFC 9449 section 7.2: a resource server MUST reject a DPoP-bound access token received as a bearer token."
+        }
+      }
+    }
+  ]
+}

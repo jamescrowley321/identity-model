@@ -1,0 +1,53 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "introspection",
+  "name": "plain-active-token",
+  "summary": "A resource server authenticates with a client secret and asks about an opaque access token.",
+  "shows": [
+    "cache is passed even though nothing is fetched to validate a plain response: there is no default.",
+    "cnf.jkt in the answer is what check_introspection_binding (resource-server-binding.json) compares the DPoP proof with."
+  ],
+  "calls": [
+    {
+      "operation": "introspect_token",
+      "given": "The endpoint answers 200 application/json.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/introspect",
+          "token": "2YotnFZFEjr1zCsicMWpAA",
+          "client_id": "rs-1",
+          "token_type_hint": "access_token",
+          "client_auth": {
+            "secret": "rs-secret-7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        },
+        "cache": null
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "claims": {
+            "active": true,
+            "scope": "accounts:read",
+            "client_id": "rp-1",
+            "sub": "user-42",
+            "iss": "https://op.example",
+            "aud": "https://api.example",
+            "exp": 1798156800,
+            "iat": 1798153200,
+            "token_type": "DPoP",
+            "cnf": {
+              "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+            }
+          },
+          "jwt_claims": null
+        }
+      }
+    }
+  ]
+}

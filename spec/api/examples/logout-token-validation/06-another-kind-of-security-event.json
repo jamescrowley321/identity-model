@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout-token-validation",
+  "name": "another-kind-of-security-event",
+  "summary": "A security event token of another kind, signed by the same issuer for this client.",
+  "shows": [
+    "With typ secevent+jwt it is rejected at step 2."
+  ],
+  "calls": [
+    {
+      "operation": "validate_logout_token",
+      "given": "events is {\"https://schemas.openid.net/secevent/risc/event-type/account-disabled\": {}} and typ is JWT.",
+      "inputs": {
+        "logout_token": "<JWT: header {alg PS256, typ JWT, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_events",
+          "at_step": 12,
+          "why": "events has no back-channel logout member."
+        }
+      }
+    }
+  ]
+}

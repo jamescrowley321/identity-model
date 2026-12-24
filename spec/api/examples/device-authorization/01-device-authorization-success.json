@@ -1,0 +1,36 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "device-authorization-success",
+  "summary": "A television app, a public client, asks for a device code.",
+  "shows": [
+    "No client_auth means a public client: client_id is in the body and nothing else identifies the client."
+  ],
+  "calls": [
+    {
+      "operation": "request_device_authorization",
+      "given": "The server answers 200 with the codes, the verification URIs, expires_in 1800 and interval 5.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/device_authorization",
+          "client_id": "tv-app",
+          "scope": "openid profile"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS",
+          "user_code": "WDJB-MJHT",
+          "verification_uri": "https://op.example/device",
+          "verification_uri_complete": "https://op.example/device?user_code=WDJB-MJHT",
+          "expires_in": 1800,
+          "interval": 5
+        }
+      }
+    }
+  ]
+}

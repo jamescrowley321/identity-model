@@ -1,0 +1,33 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "dpop-bound-token-sent-as-bearer",
+  "summary": "A stolen DPoP-bound access token is presented with the Bearer scheme and no proof.",
+  "calls": [
+    {
+      "operation": "validate_token",
+      "given": "The token is validly signed and carries cnf.jkt.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example"
+        },
+        "issuer": "https://op.example",
+        "cache": "<validation cache>",
+        "presentation": {
+          "scheme": "Bearer",
+          "method": "GET",
+          "url": "https://api.example/orders"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "dpop_binding_failed",
+          "at_step": 12,
+          "why": "The token carries cnf.jkt. A DPoP-bound token received as a bearer token is rejected (RFC 9449 section 7.2), although required_binding is none."
+        }
+      }
+    }
+  ]
+}

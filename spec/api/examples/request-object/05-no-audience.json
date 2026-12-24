@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "request-object",
+  "name": "no-audience",
+  "summary": "The caller leaves the audience empty.",
+  "shows": [
+    "A plain ValueError in 4.x. The schema of the input rejects it too."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "create_request_object",
+      "inputs": {
+        "private_key": "<client signing key, P-256>",
+        "algorithm": "ES256",
+        "client_id": "rp-1",
+        "audience": "",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "code_challenge_method": "S256",
+        "kid": "rp-key-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 9101 section 4: the aud claim is the issuer of the authorization server. Without it the object could be replayed to another server."
+        }
+      }
+    }
+  ]
+}

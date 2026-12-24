@@ -1,0 +1,23 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout",
+  "name": "empty-endpoint",
+  "summary": "The provider's metadata had no end_session_endpoint and the caller passed the empty value on.",
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "",
+        "client_id": "rp-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "Without an endpoint there is no URL. Today this is a plain ValueError."
+        }
+      }
+    }
+  ]
+}

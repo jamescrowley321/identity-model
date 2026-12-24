@@ -1,0 +1,49 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "registration-answer-without-client-id",
+  "summary": "The server answers 201 with metadata and no client_id.",
+  "calls": [
+    {
+      "operation": "register_client",
+      "given": "The endpoint answers 201 {\"redirect_uris\": [\"https://rp.example/callback\"]}.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register",
+          "redirect_uris": [
+            "https://rp.example/callback"
+          ],
+          "grant_types": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types": [
+            "code"
+          ],
+          "client_name": "Example RP",
+          "token_endpoint_auth_method": "private_key_jwt",
+          "jwks_uri": "https://rp.example/jwks.json",
+          "extra_metadata": {
+            "subject_type": "pairwise"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "The registration response has no client_id",
+          "error_description": null,
+          "error_kind": "invalid_response",
+          "status_code": 201,
+          "client_id": null,
+          "client_secret": null,
+          "client_id_issued_at": null,
+          "client_secret_expires_at": null,
+          "registration_access_token": null,
+          "registration_client_uri": null,
+          "metadata": null
+        }
+      }
+    }
+  ]
+}

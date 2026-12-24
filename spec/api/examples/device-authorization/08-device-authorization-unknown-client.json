@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "device-authorization-unknown-client",
+  "summary": "The device authorization endpoint does not know the client.",
+  "shows": [
+    "A refusal by the server is returned with a kind and the server's code in error. Today error is one message quoting the status and the raw body."
+  ],
+  "calls": [
+    {
+      "operation": "request_device_authorization",
+      "given": "The server answers 401 with error invalid_client.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/device_authorization",
+          "client_id": "tv-app-old"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "invalid_client",
+          "error_description": null,
+          "error_kind": "oauth_error",
+          "device_code": null,
+          "user_code": null,
+          "verification_uri": null,
+          "verification_uri_complete": null,
+          "expires_in": null,
+          "interval": null
+        }
+      }
+    }
+  ]
+}

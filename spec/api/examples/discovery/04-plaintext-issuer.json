@@ -1,0 +1,23 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "plaintext-issuer",
+  "summary": "The caller asks for an http issuer that is not on loopback.",
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "http://op.example"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 2,
+          "why": "The caller's own URL breaks the policy, so it is the caller's mistake: raised, and nothing is sent. Today this is returned as an error kind."
+        }
+      }
+    }
+  ]
+}

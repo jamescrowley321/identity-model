@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "introspection",
+  "name": "signed-response-keys-unavailable",
+  "summary": "The response arrives, but the issuer's key set cannot be fetched to verify it.",
+  "shows": [
+    "There is no result to carry this failure, because nothing verified exists to return. It raises."
+  ],
+  "calls": [
+    {
+      "operation": "introspect_token",
+      "given": "The endpoint answers a JWT response. The jwks_uri does not answer.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/introspect",
+          "token": "2YotnFZFEjr1zCsicMWpAA",
+          "client_id": "rs-1",
+          "client_auth": {
+            "private_key": "<resource server signing key>",
+            "algorithm": "PS256",
+            "kid": "rs-key-1",
+            "audience": "https://op.example"
+          },
+          "signed_response": {
+            "issuer": "https://op.example"
+          }
+        },
+        "cache": null
+      },
+      "outcome": {
+        "raised": {
+          "kind": "jwks_unavailable",
+          "at_step": 6,
+          "why": "The discovery document was read; the request for its jwks_uri timed out. cache is null, so nothing earlier could be used."
+        }
+      }
+    }
+  ]
+}

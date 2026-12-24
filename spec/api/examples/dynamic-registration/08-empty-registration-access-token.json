@@ -1,0 +1,28 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "empty-registration-access-token",
+  "summary": "The caller lost the registration access token and passes an empty string.",
+  "shows": [
+    "4.x sent the request with an empty Bearer value."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "delete_client",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register/s6BhdRkqt3",
+          "registration_access_token": ""
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "The token is required and not empty. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

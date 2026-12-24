@@ -1,0 +1,40 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "mtls-authentication-and-no-binding",
+  "summary": "A client authenticates with its certificate and leaves binding out, expecting the certificate to count.",
+  "shows": [
+    "This is the default identity-model#1083 proposed and design.md 4.3 rules out."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.crt",
+              "private_key_path": "/etc/rp/client.key"
+            },
+            "method": "tls_client_auth"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "profile_violation",
+          "at_step": 6,
+          "why": "One violation: sender_constraint_missing. The binding is never worked out from the client authentication; the client writes binding.certificate. The input also fails the FapiClientConfig schema, which requires binding."
+        }
+      }
+    }
+  ]
+}

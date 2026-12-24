@@ -1,0 +1,98 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "private-key-jwt-with-dpop",
+  "summary": "The pairing today's profile derives, now stated: private_key_jwt for authentication, a DPoP key for binding, a bearer answer rejected.",
+  "shows": [
+    "The caller wrote binding and if_bearer. The profile checked them; it set neither."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>",
+            "if_bearer": "reject"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_server",
+      "given": "Nothing is fetched; the flow read the metadata.",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>",
+            "if_bearer": "reject"
+          }
+        },
+        "metadata": {
+          "is_successful": true,
+          "issuer": "https://op.example",
+          "grant_types_supported": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types_supported": [
+            "code"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "private_key_jwt",
+            "tls_client_auth"
+          ],
+          "token_endpoint_auth_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "pushed_authorization_request_endpoint": "https://op.example/par",
+          "authorization_response_iss_parameter_supported": true,
+          "dpop_signing_alg_values_supported": [
+            "ES256",
+            "PS256"
+          ],
+          "tls_client_certificate_bound_access_tokens": true,
+          "authorization_endpoint": "https://op.example/authorize",
+          "token_endpoint": "https://op.example/token"
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    }
+  ]
+}

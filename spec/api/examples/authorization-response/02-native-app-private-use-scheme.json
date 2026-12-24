@@ -1,0 +1,36 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "native-app-private-use-scheme",
+  "summary": "A native application receives the callback on its private-use URI scheme.",
+  "shows": [
+    "Today this raises: only http and https are accepted. In 5.0 any scheme parses (RFC 8252 section 7.1).",
+    "The unrecognised parameter is ignored and kept in values (RFC 6749 section 4.1.2)."
+  ],
+  "calls": [
+    {
+      "operation": "parse_authorize_callback_response",
+      "inputs": {
+        "callback_url": "com.example.app:/oauth2redirect?code=Qcb0Orv1zh30vL1MPRsbm-diHiMwcLyZvn1arpZv-Jxf_11jnpEX3Tgfvk&state=kP9s-2Lm&utm_source=op",
+        "response_mode": "query"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "code": "Qcb0Orv1zh30vL1MPRsbm-diHiMwcLyZvn1arpZv-Jxf_11jnpEX3Tgfvk",
+          "state": "kP9s-2Lm",
+          "issuer": null,
+          "raw": "com.example.app:/oauth2redirect?code=Qcb0Orv1zh30vL1MPRsbm-diHiMwcLyZvn1arpZv-Jxf_11jnpEX3Tgfvk&state=kP9s-2Lm&utm_source=op",
+          "values": {
+            "code": "Qcb0Orv1zh30vL1MPRsbm-diHiMwcLyZvn1arpZv-Jxf_11jnpEX3Tgfvk",
+            "state": "kP9s-2Lm",
+            "utm_source": "op"
+          }
+        }
+      }
+    }
+  ]
+}

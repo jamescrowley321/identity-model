@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "challenge-without-a-method",
+  "summary": "A PKCE challenge is passed and the method is left out.",
+  "shows": [
+    "Each input is valid alone; the pair is checked by step 3."
+  ],
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 3,
+          "why": "There is no default method. Today this is a plain ValueError; in 5.0 it is a configuration error with a kind (identity-model#1123)."
+        }
+      }
+    }
+  ]
+}

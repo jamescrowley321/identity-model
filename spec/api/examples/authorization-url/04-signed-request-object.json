@@ -1,0 +1,41 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "signed-request-object",
+  "summary": "A signed request object goes in the request parameter, with client_id, scope and response_type repeated outside it.",
+  "shows": [
+    "The second call passes the same request object with another client_id and is refused."
+  ],
+  "calls": [
+    {
+      "operation": "build_jar_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA",
+        "scope": "openid",
+        "response_type": "code"
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/authorize?client_id=rp-1&request=eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA&scope=openid&response_type=code"
+        }
+      }
+    },
+    {
+      "operation": "build_jar_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-2",
+        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "client_id_mismatch",
+          "at_step": 2,
+          "why": "The request object's client_id claim is rp-1 and the query would say rp-2 (RFC 9101 section 5)."
+        }
+      }
+    }
+  ]
+}

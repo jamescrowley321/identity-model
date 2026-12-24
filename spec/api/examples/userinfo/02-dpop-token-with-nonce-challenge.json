@@ -1,0 +1,46 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "userinfo",
+  "name": "dpop-token-with-nonce-challenge",
+  "summary": "A DPoP-bound token. The caller has no nonce for this server yet; the server demands one.",
+  "shows": [
+    "The single retry happens inside the call.",
+    "The nonce comes out on the result. The caller stores it for this resource server and passes it in next time; the key holds nothing (RFC 9449 sections 8.2 and 9).",
+    "if_bearer has to be stated because the shared binding type requires it; it has no effect at this endpoint (see the UNSURE note in userinfo.json)."
+  ],
+  "calls": [
+    {
+      "operation": "get_userinfo",
+      "given": "First answer: 401, WWW-Authenticate: DPoP error=\"use_dpop_nonce\", DPoP-Nonce: eyJ7S_zG.eyJH0-Z.HX4w-7v. The call sends a new proof with that nonce. Second answer: 200 application/json, no new nonce.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/userinfo",
+          "token": "SlAV32hkKG",
+          "expected_sub": "user-42",
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          },
+          "dpop_nonce": null
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "www_authenticate": null,
+          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v",
+          "claims": {
+            "sub": "user-42",
+            "name": "Jane Doe",
+            "email": "jane@example.com",
+            "email_verified": true
+          }
+        }
+      }
+    }
+  ]
+}

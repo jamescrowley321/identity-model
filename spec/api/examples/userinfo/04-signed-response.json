@@ -1,0 +1,29 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "userinfo",
+  "name": "signed-response",
+  "summary": "The client is registered for signed UserInfo responses, so the endpoint answers application/jwt.",
+  "shows": [
+    "The call does not verify the JWT and does not read its sub. The raised error carries the JWT; the caller verifies it against the issuer's keys with aud its client_id, then compares sub."
+  ],
+  "calls": [
+    {
+      "operation": "get_userinfo",
+      "given": "The endpoint answers 200 application/jwt with a signed JWT.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/userinfo",
+          "token": "SlAV32hkKG",
+          "expected_sub": "user-42"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "unverifiable_sub",
+          "at_step": 6,
+          "why": "The sub of an unverified JWT proves nothing, so it is not compared and no claim is returned."
+        }
+      }
+    }
+  ]
+}

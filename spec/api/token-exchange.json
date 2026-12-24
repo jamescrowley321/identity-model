@@ -1,0 +1,392 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "token-exchange",
+  "title": "Token exchange",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 8693 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.1"
+    },
+    {
+      "ref": "RFC 8693 \u00a72.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1"
+    },
+    {
+      "ref": "RFC 8693 \u00a72.2.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2"
+    },
+    {
+      "ref": "RFC 8707 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
+    },
+    {
+      "ref": "RFC 9449 \u00a75",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+    },
+    {
+      "ref": "RFC 8705 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+    }
+  ],
+  "notes": [
+    "One request to the token endpoint with the token-exchange grant type (two when the server challenges for a DPoP nonce). The steps after the request is built are those of token-endpoint.json.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Kinds. Returned kinds are token-endpoint.json's TokenErrorKind, as today (TokenExchangeResponse.error_kind is a TokenErrorKind). Raised: invalid_argument, not_absolute_uri and uri_has_fragment are today's (ProtocolParameterErrorReason); token_not_dpop_bound is new, as in token-endpoint.json.",
+    "NEW in 5.0: client_secret_jwt (common.json ClientSecretJwt; owner, 2026-12-24). The assertion is a JWT with an HMAC keyed by the client secret and the claims of private_key_jwt: iss and sub the client_id, aud the stated audience, jti, exp. A secret shorter than the hash output of the algorithm is refused before any request (RFC 7518 section 3.2). Today the method is not implemented and an HMAC algorithm is refused for an assertion.",
+    "DEPARTS: client_auth and binding replace client_secret, private_key_jwt, mtls and client_auth_method. (design.md 4.3; gap 2 of the client authentication and token binding gap table)",
+    "DEPARTS: the request takes binding and dpop_nonce and sends a DPoP proof; the result gains dpop_bound and dpop_nonce. Today the request has no DPoP key. (decision: DPoP on every token-endpoint grant in 5.0; gap 7)",
+    "DEPARTS: with a DPoP key the caller must state binding.if_bearer, and a token_type other than DPoP under reject is raised. (design.md 4.10; gap 4)",
+    "DEPARTS: with a DPoP key, an address that is not https is refused before any request. (gap 8; RFC 9449 section 2)",
+    "DEPARTS: an empty subject_token or subject_token_type, and an actor_token without its type or a type without its token, are raised as invalid_argument before any request. Today each is a plain ValueError that the call catches and returns as a failed result with no kind. (design.md 4.4: a caller mistake is raised before any request)",
+    "DEPARTS: an empty client secret is refused; a public client leaves client_auth out. Today an empty-string secret is treated as no secret. (gap 6)",
+    "DEPARTS: every failed result has an error_kind, and an OAuth error's code and description are in error and error_description. Today a network failure and a status outside 2xx have no kind and error is one message. (design.md 4.4)",
+    "DEPARTS: an empty address is refused before any request. Today it is not checked.",
+    "UNSURE: the token endpoint error kinds are reused from token-endpoint.json and no TokenExchangeErrorKind is defined, because today's response uses TokenErrorKind. The brief asks for an enum per capability.",
+    "UNSURE: an empty string for resource, audience, scope or requested_token_type is treated as absent, as today. Should an empty optional value be a caller mistake instead?",
+    "A response whose token_type is N_A (RFC 8693 section 2.2.1: the issued token is not an access token) is exempt from the if_bearer check: there is no access token to bind. Its dpop_bound is false. (owner, 2026-12-24)",
+    "The raised token_not_dpop_bound error carries the full token response as rejected_response (x-secret), as in token-endpoint.json. http is refused for DPoP with no loopback exception, so a local test server needs TLS. A private_key_jwt or client_secret_jwt client_auth must state its audience.",
+    "The remaining open questions in token-endpoint.json (a catch-all kind, error_uri) apply here unchanged."
+  ],
+  "types": {
+    "TokenExchangeRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "client_id",
+        "subject_token",
+        "subject_token_type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 1,
+          "description": "The token endpoint URL. With binding.dpop_key it must be an https URL."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subject_token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true
+        },
+        "subject_token_type": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A token type identifier, such as urn:ietf:params:oauth:token-type:access_token."
+        },
+        "actor_token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true,
+          "description": "Set for delegation; absent for impersonation."
+        },
+        "actor_token_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resource": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "An absolute URI without a fragment."
+        },
+        "audience": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Space-delimited. Absent: the parameter is not sent."
+        },
+        "requested_token_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "client_auth": {
+          "$ref": "common.json#/types/ClientAuth",
+          "description": "Absent: a public client; client_id is sent in the body and nothing else identifies the client. The value names its own method; no method is worked out from which credentials are present."
+        },
+        "binding": {
+          "$ref": "common.json#/types/ClientBinding",
+          "description": "Absent: no DPoP proof is sent and the client does not depend on a certificate-bound token. Never read to decide the client authentication."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The last DPoP-Nonce this authorization server sent, if the caller has one. Used only with binding.dpop_key."
+        }
+      },
+      "dependencies": {
+        "actor_token": [
+          "actor_token_type"
+        ],
+        "actor_token_type": [
+          "actor_token"
+        ]
+      }
+    },
+    "TokenExchangeResponse": {
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code as sent. For every other kind, a fixed message that quotes no response data."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The server's error_description, for oauth_error only."
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "token-endpoint.json#/types/TokenErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "token": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true,
+          "x-secret": true,
+          "description": "The token response body as the server sent it."
+        },
+        "issued_token_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "The issued_token_type member of the response."
+        },
+        "dpop_bound": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "Whether the access token's token_type is DPoP, compared without regard to case. False for a request sent without a DPoP key. There is no such field for a certificate: a token response does not say."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The latest DPoP-Nonce header the server sent in this call, on success and on failure. Null when it sent none. Not guarded: the caller keeps it for the next request to this server."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "exchange_token",
+      "summary": "Exchange a subject token, with or without an actor token, for another token.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/TokenExchangeRequest",
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the documented default policy. The algorithm of a client assertion or a DPoP proof this call signs must be allowed by it."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/TokenExchangeResponse",
+      "steps": [
+        {
+          "does": "Check the request: address, client_id, subject_token and subject_token_type are present and not empty; actor_token and actor_token_type are both set or both absent, and neither is empty. client_auth and binding are each checked alone and then as a pair: a DPoP key needs binding.if_bearer and if_bearer needs a DPoP key; a binding with neither a key nor a certificate is refused; an mTLS client_auth and binding.certificate must be the same certificate; with a DPoP key the address must be an https URL; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8693 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-2"
+            }
+          ]
+        },
+        {
+          "does": "A resource, when set, must be an absolute URI without a fragment.",
+          "raised": [
+            "not_absolute_uri",
+            "uri_has_fragment"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8693 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.1"
+            },
+            {
+              "ref": "RFC 8707 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
+            }
+          ]
+        },
+        {
+          "does": "Build the form body. Authenticate the client by client_auth alone: a secret as HTTP Basic or in the body as its method says; a client assertion in the body for private_key_jwt (signed with the private key) and for client_secret_jwt (an HMAC keyed by the secret), both with iss and sub the client_id, aud the stated audience and nothing else, a new jti and exp; client_id in the body for mTLS and for a public client. Present the certificate of an mTLS client_auth or of binding.certificate on the connection. With binding.dpop_key, sign a DPoP proof for POST and the address, with no ath, carrying dpop_nonce when one was passed.",
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a72.3.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1"
+            },
+            {
+              "ref": "RFC 6749 \u00a73.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.2.1"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a79",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication"
+            },
+            {
+              "ref": "RFC 7518 \u00a73.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7518#section-3.2"
+            },
+            {
+              "ref": "RFC 10070 \u00a74",
+              "url": "https://www.rfc-editor.org/rfc/rfc10070#section-4"
+            },
+            {
+              "ref": "RFC 8705 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-2"
+            },
+            {
+              "ref": "RFC 9449 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+            },
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        },
+        {
+          "does": "POST the request. Transport failures are retried as the HTTP client's configuration says; every attempt carries a new client assertion and a new DPoP proof.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.3"
+            }
+          ]
+        },
+        {
+          "does": "With binding.dpop_key: when the answer is a use_dpop_nonce error with a DPoP-Nonce header, send the request once more with a new proof carrying that nonce. One retry, inside this call. Record the latest DPoP-Nonce header of either answer for the result.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a78",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8"
+            },
+            {
+              "ref": "RFC 9449 \u00a78.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.2"
+            }
+          ]
+        },
+        {
+          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member is an OAuth error. Any other status outside 2xx is an unexpected status. A 2xx body that is not a JSON object with non-empty string access_token, token_type and issued_token_type is an invalid response.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status",
+            "invalid_response"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a75.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-5.2"
+            },
+            {
+              "ref": "RFC 8693 \u00a72.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1"
+            },
+            {
+              "ref": "RFC 8693 \u00a72.2.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2"
+            }
+          ]
+        },
+        {
+          "does": "With binding.dpop_key: compare token_type with DPoP, without regard to case. A token_type of N_A, compared without regard to case, means the issued token is not an access token: the check does not apply, nothing is raised whatever if_bearer says, and dpop_bound is false. Not DPoP and if_bearer is reject: raise; the raised error carries the full token response as rejected_response (x-secret), so a token the server already issued, such as a rotated refresh token, is not lost. Not DPoP and if_bearer is accept: go on, and dpop_bound is false. Without a DPoP key this step does nothing.",
+          "raised": [
+            "token_not_dpop_bound"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+            },
+            {
+              "ref": "RFC 6749 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-7.1"
+            },
+            {
+              "ref": "RFC 8693 \u00a72.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1"
+            }
+          ]
+        },
+        {
+          "does": "Return the token response with dpop_bound and the server's latest dpop_nonce."
+        }
+      ]
+    }
+  ]
+}

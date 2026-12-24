@@ -1,0 +1,24 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "neither-code-nor-error",
+  "summary": "The callback has a state and an iss and nothing else.",
+  "shows": [
+    "The AuthorizeCallbackResponse schema cannot express this response either: success requires one of code, access_token and id_token."
+  ],
+  "calls": [
+    {
+      "operation": "parse_authorize_callback_response",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "code_missing",
+          "at_step": 6,
+          "why": "Gap 6: today this parses as a successful response with no code. A response that is neither a success nor an error has no result."
+        }
+      }
+    }
+  ]
+}

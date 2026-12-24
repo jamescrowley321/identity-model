@@ -1,0 +1,53 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi",
+  "name": "request-with-plain-pkce-and-a-long-nonce",
+  "summary": "A pushed authorization request with three faults, from a public client with no binding.",
+  "shows": [
+    "Five violations in one result, in the order of steps 3 to 6."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_authorization_request",
+      "inputs": {
+        "request": {
+          "client_id": "rp-1",
+          "redirect_uri": "http://rp.example/callback",
+          "response_type": "code",
+          "code_challenge": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "code_challenge_method": "plain",
+          "nonce": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "client_auth": null,
+          "binding": null
+        }
+      },
+      "outcome": {
+        "returned": {
+          "violations": [
+            {
+              "code": "pkce_method_not_s256",
+              "message": "PKCE method must be 'S256', got 'plain'"
+            },
+            {
+              "code": "nonce_too_long",
+              "message": "nonce is 80 characters; FAPI 2.0 Security Profile \u00a75.3.3.2 limits it to 64"
+            },
+            {
+              "code": "redirect_uri_not_https",
+              "message": "redirect_uri must use HTTPS, got 'http://rp.example/callback'; http is allowed only for a native app's loopback redirect (FAPI 2.0 Security Profile \u00a75.3.2.2, RFC 8252 \u00a77.3)"
+            },
+            {
+              "code": "client_auth_missing",
+              "message": "Client authentication is required: private_key_jwt or mTLS (FAPI 2.0 Security Profile \u00a75.3.3.1)"
+            },
+            {
+              "code": "sender_constraint_missing",
+              "message": "Sender-constrained tokens required: a DPoP key or a certificate in binding (FAPI 2.0 Security Profile \u00a75.3.3.1)"
+            }
+          ],
+          "is_compliant": false
+        }
+      }
+    }
+  ]
+}

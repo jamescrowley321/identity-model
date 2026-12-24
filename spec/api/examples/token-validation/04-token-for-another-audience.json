@@ -1,0 +1,28 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "token-for-another-audience",
+  "summary": "A validly signed access token issued for a different resource server.",
+  "calls": [
+    {
+      "operation": "validate_token",
+      "given": "The token's aud is https://billing.example.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example"
+        },
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_audience",
+          "at_step": 10,
+          "why": "aud does not contain https://api.example."
+        }
+      }
+    }
+  ]
+}

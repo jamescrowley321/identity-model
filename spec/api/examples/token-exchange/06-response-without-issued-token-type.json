@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "response-without-issued-token-type",
+  "summary": "The server answers 200 and leaves out issued_token_type.",
+  "shows": [
+    "RFC 8693 section 2.2.1: issued_token_type is REQUIRED. This is today's behaviour; the kind is today's invalid_token_response under its 5.0 name."
+  ],
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "given": "The server answers 200 with access_token and token_type only.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "gateway",
+          "subject_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<subject token claims>.<signature>",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "Token exchange response missing required fields: issued_token_type",
+          "error_description": null,
+          "error_kind": "invalid_response",
+          "token": null,
+          "issued_token_type": null,
+          "dpop_bound": null,
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

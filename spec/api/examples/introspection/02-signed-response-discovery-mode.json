@@ -1,0 +1,53 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "introspection",
+  "name": "signed-response-discovery-mode",
+  "summary": "The client asks for a JWT response and verifies it with keys found through the issuer's discovery document.",
+  "shows": [
+    "The verified token_introspection object is claims; the JWT's own claims are jwt_claims.",
+    "The keys come through the cache the caller passed."
+  ],
+  "calls": [
+    {
+      "operation": "introspect_token",
+      "given": "The endpoint answers 200 application/token-introspection+jwt, typ token-introspection+jwt, alg PS256, signed with a key in the issuer's key set, aud rs-1.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/introspect",
+          "token": "2YotnFZFEjr1zCsicMWpAA",
+          "client_id": "rs-1",
+          "client_auth": {
+            "private_key": "<resource server signing key>",
+            "algorithm": "PS256",
+            "kid": "rs-key-1",
+            "audience": "https://op.example"
+          },
+          "signed_response": {
+            "issuer": "https://op.example"
+          }
+        },
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "claims": {
+            "active": true,
+            "scope": "accounts:read",
+            "client_id": "rp-1",
+            "sub": "user-42"
+          },
+          "jwt_claims": {
+            "iss": "https://op.example",
+            "aud": "rs-1",
+            "iat": 1798153260
+          }
+        }
+      }
+    }
+  ]
+}

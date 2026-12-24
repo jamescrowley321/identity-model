@@ -1,0 +1,626 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "fapi",
+  "title": "FAPI 2.0 validators",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "FAPI 2.0 Security Profile \u00a75.3.2.1, \u00a75.3.2.2",
+      "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+    },
+    {
+      "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1, \u00a75.3.3.2",
+      "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+    },
+    {
+      "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+      "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+    },
+    {
+      "ref": "FAPI 2.0 Message Signing \u00a75.3.2",
+      "url": "https://openid.net/specs/fapi-message-signing-2_0-final.html"
+    },
+    {
+      "ref": "RFC 9101 \u00a74, \u00a75",
+      "url": "https://www.rfc-editor.org/rfc/rfc9101"
+    },
+    {
+      "ref": "RFC 9449 \u00a75",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+    },
+    {
+      "ref": "RFC 8705 \u00a73, \u00a74",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705"
+    },
+    {
+      "ref": "RFC 8252 \u00a77.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
+    },
+    {
+      "ref": "RFC 8414 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc8414#section-2"
+    },
+    {
+      "ref": "OIDC Discovery 1.0 \u00a73",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html"
+    }
+  ],
+  "notes": [
+    "Three pure validators for the FAPI 2.0 Security Profile and, for a signed request, Message Signing. Each takes everything in, makes no request, and returns EVERY violation at once: that is their purpose, so they are the one place where a failed check is returned as a value and not raised (design.md 4.4). is_compliant is true only when the list is empty.",
+    "The client profile, which validates the PAIR of client_auth and binding for one client against one server and raises, is not here. It depends on what the flow has read and decides whether the flow may go on, so it lives in flows: fapi-profile.json. It reports with the FAPIViolation type of this file.",
+    "There is no separate Message Signing validator today and none is added: validate_fapi_authorization_request applies Message Signing section 5.3.2 when the request is a signed request object. Verifying a signed response is process_jarm_response (authorization-response.json).",
+    "The order of the steps, and so of the violations in the list, is today's (core/fapi.py:328-374, :396-533, :554-690, :899-937).",
+    "FAPIViolationCode is today's enum, lower-cased, less one and plus three. It also lists the codes that only the profile reports, because the profile uses this type.",
+    "Departure: validate_fapi_client_config takes the pair, client_auth and binding, in place of private_key_jwt, mtls and dpop_key (core/fapi.py:649). validate_fapi_authorization_request reads the same pair from the request. Rule: client authentication and token binding are two independent fields on every request (design.md 4.3).",
+    "Departure: the binding is never derived from the client authentication. Today mTLS client authentication with no DPoP key passes the sender-constraint check, because the certificate is assumed to bind the token (core/fapi.py:621). In 5.0 an absent binding is sender_constraint_missing whatever client_auth is; a client that depends on its certificate says so with binding.certificate. Rule: design.md 4.3, never derived from one another.",
+    "Departure: the code mtls_with_dpop is removed. Security Profile section 5.3.3.1 item 1 says one or both; the text does not support it and only the profile raised it.",
+    "Departure, new code bearer_token_accepted: a binding with a DPoP key and if_bearer accept is a violation. Under FAPI 2.0 sender-constrained tokens are required, so the protection matters and RFC 9449 section 5 requires the response to be discarded (design-python-api.md 3.1). Today the profile sets require_dpop_token_type itself and the validators do not look.",
+    "Departure: a client secret, basic or post, and client_secret_jwt (in 5.0 by the owner's decision of 2026-12-24) are reported as client_auth_method_not_allowed. Today a secret has no field on validate_fapi_client_config and an explicit client_auth_method is what is reported. Rule: section 5.3.3.1 item 2 allows only mTLS and private_key_jwt.",
+    "Departure: validate_fapi_client_config and validate_fapi_authorization_request raise invalid_argument for a value that is not a valid configuration at all: an empty issuer, a DPoP key without if_bearer (or if_bearer without a DPoP key), or an mTLS client authentication certificate that differs from binding.certificate. Today they raise nothing. Rule: a caller mistake is raised; a security choice with no default is a configuration error when left out (design.md 4.10).",
+    "Departure: the allowed signing algorithms come from the algorithm policy; the constant FAPI2_ALLOWED_SIGNING_ALGORITHMS is no longer exported (design.md 4.5, identity-brain#191). No default changes.",
+    "Departure, new codes request_object_key_missing and response_mode_not_jarm: reported only by the profile with message_signing set (fapi-profile.json). No validator in this file reports them.",
+    "UNSURE: pkce_verifier_missing, request_uri_missing, refresh_token_missing and client_auth_type_invalid are reported today only by FAPI2ClientProfile's request-building methods and constructor, which 5.0 removes. design-python-api.md 4.18 says the enum loses mtls_with_dpop only, so they are kept. Should the four go?",
+    "UNSURE: assertion_audience_not_issuer. Today PrivateKeyJwt.issuer is required and is the assertion's aud (core/models.py:731-738), and the check is that it equals the issuer. common.json describes PrivateKeyJwt.issuer as the assertion's iss and sub, optional, absent meaning the client_id. If common.json is right the caller can no longer set a wrong audience and this code has no producer; if the code is right common.json is wrong. One of the two has to change.",
+    "UNSURE: the server metadata and the authorization request are described here as local types that list the fields read, because the discovery and pushed-authorization capability files were not there to reference when this was written. They should become references to those files' types.",
+    "UNSURE: the algorithms input is added to the validators because each reads the fixed FAPI list today (design.md 4.5: every function that today reads a fixed list reads the policy instead). The brief asks for it where a call verifies or creates a signature, which these do not."
+  ],
+  "types": {
+    "FAPIViolationCode": {
+      "enum": [
+        "response_type_not_code",
+        "pkce_challenge_missing",
+        "pkce_method_not_s256",
+        "pkce_verifier_missing",
+        "nonce_too_long",
+        "nonce_invalid",
+        "redirect_uri_invalid",
+        "redirect_uri_not_https",
+        "client_id_missing",
+        "client_auth_missing",
+        "client_auth_type_invalid",
+        "client_auth_method_not_allowed",
+        "algorithm_not_allowed",
+        "key_not_allowed",
+        "sender_constraint_missing",
+        "bearer_token_accepted",
+        "assertion_audience_not_issuer",
+        "request_object_lifetime_invalid",
+        "request_object_invalid",
+        "request_object_encrypted",
+        "request_object_client_id_mismatch",
+        "request_object_issuer_mismatch",
+        "request_object_key_missing",
+        "response_mode_not_jarm",
+        "request_uri_missing",
+        "refresh_token_missing",
+        "endpoint_missing",
+        "endpoint_invalid",
+        "discovery_failed",
+        "required_metadata_missing",
+        "server_grant_type_unsupported",
+        "server_response_type_unsupported",
+        "server_client_auth_unsupported",
+        "server_auth_signing_alg_unsupported",
+        "server_id_token_alg_unsupported",
+        "server_pkce_unsupported",
+        "server_par_unsupported",
+        "server_iss_parameter_unsupported",
+        "server_sender_constraint_unsupported",
+        "server_dpop_alg_unsupported",
+        "server_request_object_alg_unsupported"
+      ],
+      "description": "Which rule a violation breaks. Match on the code; the message is for people and may change."
+    },
+    "FAPIViolation": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/types/FAPIViolationCode"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "FAPIValidationResult": {
+      "description": "Every violation found, in the order of the steps. is_compliant is derived and cannot be set.",
+      "type": "object",
+      "required": [
+        "violations",
+        "is_compliant"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "violations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/FAPIViolation"
+          }
+        },
+        "is_compliant": {
+          "type": "boolean"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "is_compliant": {
+              "const": true
+            },
+            "violations": {
+              "maxItems": 0
+            }
+          }
+        },
+        {
+          "properties": {
+            "is_compliant": {
+              "const": false
+            },
+            "violations": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "AlgorithmPolicy": {
+      "x-opaque": "algorithm policy (identity-brain#191)"
+    },
+    "FapiServerMetadata": {
+      "description": "The discovery capability's response, as far as these validators read it. Other fields are allowed and ignored. The last five are read only by the profile (fapi-profile.json).",
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "grant_types_supported": {
+          "description": "A metadata array. A value that is not an array of strings advertises nothing."
+        },
+        "response_types_supported": {
+          "description": "A metadata array. A value that is not an array of strings advertises nothing."
+        },
+        "token_endpoint_auth_methods_supported": {
+          "description": "A metadata array. A value that is not an array of strings advertises nothing."
+        },
+        "token_endpoint_auth_signing_alg_values_supported": {
+          "description": "A metadata array. A value that is not an array of strings advertises nothing."
+        },
+        "id_token_signing_alg_values_supported": {
+          "description": "A metadata array. A value that is not an array of strings advertises nothing."
+        },
+        "code_challenge_methods_supported": {
+          "description": "A metadata array. A value that is not an array of strings advertises nothing."
+        },
+        "pushed_authorization_request_endpoint": {
+          "description": "A URL string. Absent, empty or not a string: no pushed authorization requests."
+        },
+        "authorization_response_iss_parameter_supported": {
+          "description": "Only the boolean true counts (RFC 9207 section 3)."
+        },
+        "dpop_signing_alg_values_supported": {
+          "description": "A metadata array. A value that is not an array of strings advertises nothing."
+        },
+        "tls_client_certificate_bound_access_tokens": {
+          "description": "Only the boolean true counts (RFC 8705 section 3.3)."
+        },
+        "authorization_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mtls_endpoint_aliases": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "request_object_signing_alg_values_supported": {
+          "description": "A metadata array. A value that is not an array of strings advertises nothing."
+        }
+      }
+    },
+    "FapiAuthorizationRequest": {
+      "description": "The pushed authorization request of the pushed-authorization capability, as far as the validator reads it: either the plain parameters or a signed request object, with the client's two fields. Other fields are allowed and ignored.",
+      "type": "object",
+      "required": [
+        "client_id",
+        "client_auth",
+        "binding"
+      ],
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "client_auth": {
+          "oneOf": [
+            {
+              "$ref": "common.json#/types/ClientAuth"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "binding": {
+          "oneOf": [
+            {
+              "$ref": "common.json#/types/ClientBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request": {
+          "type": "string",
+          "x-secret": true,
+          "description": "A signed request object (RFC 9101). Present: the parameters are read from its claims."
+        },
+        "response_type": {},
+        "code_challenge": {},
+        "code_challenge_method": {},
+        "nonce": {},
+        "redirect_uri": {}
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "validate_fapi_discovery",
+      "summary": "Report every way the server's metadata falls short of what FAPI 2.0 requires a server to offer.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "discovery",
+          "type": "#/types/FapiServerMetadata",
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "algorithms",
+          "type": "#/types/AlgorithmPolicy",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the FAPI 2.0 set (PS256, ES256, EdDSA). A policy can only narrow it; the effective set is the intersection (design.md 4.5).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/FAPIValidationResult",
+      "steps": [
+        {
+          "does": "A discovery response that is not successful: return the single violation discovery_failed and stop."
+        },
+        {
+          "does": "Grant and response type. grant_types_supported, when present, must include authorization_code (server_grant_type_unsupported); absent takes its default and passes. response_types_supported must be present (required_metadata_missing) and include code (server_response_type_unsupported).",
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a73",
+              "url": "https://openid.net/specs/openid-connect-discovery-1_0.html"
+            },
+            {
+              "ref": "RFC 8414 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc8414#section-2"
+            }
+          ]
+        },
+        {
+          "does": "Client authentication. token_endpoint_auth_methods_supported must be present and include private_key_jwt, tls_client_auth or self_signed_tls_client_auth (server_client_auth_unsupported); absent means client_secret_basic, which FAPI forbids. When private_key_jwt is offered, token_endpoint_auth_signing_alg_values_supported must be present and include an allowed algorithm (server_auth_signing_alg_unsupported).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.2.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            },
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "does": "ID Token algorithms. id_token_signing_alg_values_supported must be present (required_metadata_missing) and include an allowed algorithm (server_id_token_alg_unsupported).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "does": "The authorization endpoint. code_challenge_methods_supported must include S256 (server_pkce_unsupported). pushed_authorization_request_endpoint must be a non-empty URL string (server_par_unsupported). authorization_response_iss_parameter_supported must be true (server_iss_parameter_unsupported).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.2.2",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            },
+            {
+              "ref": "RFC 9207 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc9207#section-3"
+            }
+          ]
+        },
+        {
+          "does": "Sender constraint. Either dpop_signing_alg_values_supported includes an allowed algorithm or tls_client_certificate_bound_access_tokens is true (server_sender_constraint_unsupported).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.2.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "does": "Return every violation found in steps 2 to 6."
+        }
+      ]
+    },
+    {
+      "name": "validate_fapi_authorization_request",
+      "summary": "Report every way a pushed authorization request, plain or signed, breaks the FAPI 2.0 rules for a client's request.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/FapiAuthorizationRequest",
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "native_app",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Allow an http redirect URI on the loopback interface.",
+          "spec": [
+            {
+              "ref": "RFC 8252 \u00a77.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
+            }
+          ]
+        },
+        {
+          "name": "algorithms",
+          "type": "#/types/AlgorithmPolicy",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the FAPI 2.0 set (PS256, ES256, EdDSA). A policy can only narrow it; the effective set is the intersection (design.md 4.5).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/FAPIValidationResult",
+      "steps": [
+        {
+          "does": "Check that the request's binding is a valid value: a DPoP key with if_bearer stated, and the same certificate when both client_auth and binding carry one.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "A signed request only. A request object that is not a string or not a JWT (request_object_invalid), or is encrypted (request_object_encrypted): report that one violation and skip to step 5, because its claims cannot be read. Otherwise, without verifying the signature: the client_id claim must equal the request's client_id (request_object_client_id_mismatch); an iss claim must equal it too (request_object_issuer_mismatch); the header alg must be allowed (algorithm_not_allowed); exp and nbf must be numbers with exp minus nbf from 1 to 3600 seconds (request_object_lifetime_invalid).",
+          "spec": [
+            {
+              "ref": "RFC 9101 \u00a74, \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9101"
+            },
+            {
+              "ref": "FAPI 2.0 Message Signing \u00a75.3.2",
+              "url": "https://openid.net/specs/fapi-message-signing-2_0-final.html"
+            },
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "does": "The authorization parameters, from the request's fields or from the request object's claims: response_type is code (response_type_not_code); code_challenge is a non-empty string (pkce_challenge_missing); code_challenge_method is S256 (pkce_method_not_s256); nonce, when present, is a string (nonce_invalid) of at most 64 characters (nonce_too_long).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.3.2",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "does": "redirect_uri is a string with a host (redirect_uri_invalid) and is https, or with native_app an http loopback URI (redirect_uri_not_https).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.2.2",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            },
+            {
+              "ref": "RFC 8252 \u00a77.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
+            }
+          ]
+        },
+        {
+          "does": "Client authentication, from client_auth alone: none (client_auth_missing); a client secret or client_secret_jwt (client_auth_method_not_allowed); for private_key_jwt an allowed algorithm (algorithm_not_allowed) and a key of at least 2048 bits for RSA or Ed25519 for EdDSA (key_not_allowed).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            },
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "does": "Token binding, from binding alone: none (sender_constraint_missing); a DPoP key whose algorithm is not allowed (algorithm_not_allowed); if_bearer accept (bearer_token_accepted).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            },
+            {
+              "ref": "RFC 9449 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+            }
+          ]
+        },
+        {
+          "does": "Return every violation found. The request object's signature and aud are not checked: the aud check needs the issuer, which this call does not take."
+        }
+      ]
+    },
+    {
+      "name": "validate_fapi_client_config",
+      "summary": "Report every way a client's authentication and token binding, taken as two separate values, break FAPI 2.0.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "issuer",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "always",
+          "missing": "Raised: invalid_argument.",
+          "summary": "The authorization server's issuer identifier."
+        },
+        {
+          "name": "client_auth",
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "common.json#/types/ClientAuth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": "always",
+          "missing": "The call cannot be made. An explicit null is a public client, which is reported as a violation.",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "name": "binding",
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "common.json#/types/ClientBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": "always",
+          "missing": "The call cannot be made. An explicit null is no binding, which is reported as a violation. It is never filled in from client_auth.",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            },
+            {
+              "ref": "RFC 8705 \u00a74",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-4"
+            }
+          ]
+        },
+        {
+          "name": "algorithms",
+          "type": "#/types/AlgorithmPolicy",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the FAPI 2.0 set (PS256, ES256, EdDSA). A policy can only narrow it; the effective set is the intersection (design.md 4.5).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/FAPIValidationResult",
+      "steps": [
+        {
+          "does": "Check the inputs: a non-empty issuer; a binding that is a valid value (a DPoP key with if_bearer stated, if_bearer only with a DPoP key); the same certificate when client_auth is mTLS and binding carries one, since a connection presents one certificate.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Client authentication, from client_auth alone: null (client_auth_missing); a client secret or client_secret_jwt (client_auth_method_not_allowed); for private_key_jwt an allowed algorithm (algorithm_not_allowed) and a key of at least 2048 bits for RSA or Ed25519 for EdDSA (key_not_allowed). mTLS passes.",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            },
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.4.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "does": "Token binding, from binding alone: null (sender_constraint_missing), whatever client_auth is; a DPoP key whose algorithm is not allowed (algorithm_not_allowed); if_bearer accept (bearer_token_accepted). A DPoP key, a certificate, or both pass; no pairing with client_auth is refused.",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            },
+            {
+              "ref": "RFC 9449 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+            }
+          ]
+        },
+        {
+          "does": "For private_key_jwt: the audience the assertion would carry must be issuer, as one string (assertion_audience_not_issuer).",
+          "spec": [
+            {
+              "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
+              "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
+            }
+          ]
+        },
+        {
+          "does": "Return every violation found."
+        }
+      ]
+    }
+  ]
+}

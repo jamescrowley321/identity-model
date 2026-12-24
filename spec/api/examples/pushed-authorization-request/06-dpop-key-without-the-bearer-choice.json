@@ -1,0 +1,42 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pushed-authorization-request",
+  "name": "dpop-key-without-the-bearer-choice",
+  "summary": "A caller passes a DPoP key and leaves if_bearer out.",
+  "shows": [
+    "The shared ClientBinding schema rejects it, so nothing is sent."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "push_authorization_request",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/par",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_type": "code",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key>"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "A DPoP key comes with if_bearer; there is no default."
+        }
+      }
+    }
+  ]
+}

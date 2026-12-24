@@ -1,0 +1,400 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "pushed-authorization-request",
+  "title": "Pushed authorization requests, plain and signed",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 9126 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2"
+    },
+    {
+      "ref": "RFC 9126 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2.1"
+    },
+    {
+      "ref": "RFC 9126 \u00a72.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2.2"
+    },
+    {
+      "ref": "RFC 9126 \u00a72.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2.3"
+    },
+    {
+      "ref": "RFC 9126 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc9126#section-3"
+    },
+    {
+      "ref": "RFC 9101 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9101#section-2.1"
+    },
+    {
+      "ref": "RFC 6749 \u00a73.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+    },
+    {
+      "ref": "RFC 7636 \u00a74.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"
+    },
+    {
+      "ref": "RFC 9449 \u00a78.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.1"
+    },
+    {
+      "ref": "RFC 9449 \u00a710",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-10"
+    },
+    {
+      "ref": "RFC 8705 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-2"
+    }
+  ],
+  "notes": [
+    "One POST to the pushed authorization request endpoint, with the parameters as form fields (PushedAuthorizationRequest) or inside a signed request object (SignedPushedAuthorizationRequest). The URL that carries the returned request_uri to the authorization endpoint is build_par_authorization_url in authorization-url.json.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
+    "DEPARTS: PushedAuthorizationResponse gains error_kind, a new enum ParErrorKind, and dpop_nonce (design.md 4.4, 4.2; design-python-api.md 4.9). Today no failure carries a kind, so invalid_client and use_dpop_nonce cannot be told apart in the result (client authentication and token binding gap 11; core/par_logic.py:145-149).",
+    "DEPARTS: a missing or relative redirect_uri, a redirect_uri with a fragment, and a code_challenge without its method raise invalid_argument, a configuration error. Today the first and last raise a plain ValueError (core/par_logic.py:81, :84; identity-model#1123).",
+    "DEPARTS: the six request fields client_secret, private_key_jwt, mtls, client_auth_method, dpop_key and the precedence rule become two, client_auth and binding, neither derived from the other (design.md 4.3). private_key_jwt with a certificate binding is expressible (identity-model#1083).",
+    "DEPARTS: dpop_nonce goes in on the request and the server's latest DPoP-Nonce comes out on the result, on success and on failure. Nothing is stored on the key; today DPoPKey remembers it (core/par_logic.py:68, sync/par.py:66-84). The one retry on a use_dpop_nonce challenge stays inside the call.",
+    "DEPARTS: when client_auth is mTLS and binding names a certificate, the two must be the same certificate, or the call raises invalid_argument: a TLS connection presents one (design.md 4.3; design-python-api.md 3.1). Today there is one mtls field, so the case cannot arise.",
+    "Kept from today: any 2xx status is success (RFC 9126 section 2.2 specifies 201); the proof and the client assertion are made anew for every attempt, each with its own jti.",
+    "The dpop_jkt authorization parameter (RFC 9449 section 10.1) is not supported; the DPoP header on the pushed request names the key (client authentication and token binding gap 14, additive in 5.1).",
+    "UNSURE: binding is the shared ClientBinding, whose schema requires if_bearer with a dpop_key. This endpoint returns no token_type, so if_bearer has nothing to act on here: an option that does nothing (design.md 4.10). Should requests that are not token requests take a binding type without it?",
+    "UNSURE: code_challenge_method is a free string, as today. design.md 4.10 says PKCE is always S256 with no option; that is stated for the flow. Should the protocol request refuse plain as well?",
+    "UNSURE: request_uri is marked x-secret because today's response redacts it from its printed form (core/models.py:1365). The value also goes into a front-channel URL.",
+    "UNSURE: the endpoint address is not required to be https outside the FAPI profile today; the gap table lists this as not read. Not added.",
+    "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
+    "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
+  ],
+  "types": {
+    "PushedAuthorizationRequest": {
+      "description": "The authorization parameters as form fields (RFC 9126 section 2.1).",
+      "type": "object",
+      "required": [
+        "address",
+        "client_id",
+        "redirect_uri"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "description": "The pushed authorization request endpoint."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "redirect_uri": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 1,
+          "description": "Absolute, with no fragment (RFC 6749 section 3.1.2)."
+        },
+        "scope": {
+          "type": "string",
+          "default": "openid"
+        },
+        "response_type": {
+          "type": "string",
+          "default": "code"
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "x-secret": true
+        },
+        "nonce": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "x-secret": true
+        },
+        "code_challenge": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "code_challenge_method": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "response_mode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "For example jwt or query.jwt to ask for a JARM response. Not sent when null."
+        },
+        "client_auth": {
+          "$ref": "common.json#/types/ClientAuth"
+        },
+        "binding": {
+          "$ref": "common.json#/types/ClientBinding",
+          "description": "A DPoP key: the request carries a proof, which ties the authorization code to the key (RFC 9449 section 10). A certificate: it is presented on the TLS connection."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The last DPoP-Nonce this authorization server sent, if the caller has one."
+        }
+      },
+      "dependencies": {
+        "code_challenge": [
+          "code_challenge_method"
+        ],
+        "code_challenge_method": [
+          "code_challenge"
+        ]
+      }
+    },
+    "SignedPushedAuthorizationRequest": {
+      "description": "The authorization parameters inside a signed request object (RFC 9126 section 3). Every authorization parameter is a claim of the request object, so this type has no fields for them.",
+      "type": "object",
+      "required": [
+        "address",
+        "client_id",
+        "request"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "description": "The pushed authorization request endpoint."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "x-secret": true,
+          "description": "The signed request object, as create_request_object (request-object.json) returns it."
+        },
+        "client_auth": {
+          "$ref": "common.json#/types/ClientAuth"
+        },
+        "binding": {
+          "$ref": "common.json#/types/ClientBinding",
+          "description": "A DPoP key: the request carries a proof, which ties the authorization code to the key (RFC 9449 section 10). A certificate: it is presented on the TLS connection."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The last DPoP-Nonce this authorization server sent, if the caller has one."
+        }
+      }
+    },
+    "ParErrorKind": {
+      "description": "Why the server or the network refused. Carried on the result.",
+      "enum": [
+        "network_error",
+        "unexpected_status",
+        "oauth_error",
+        "invalid_response"
+      ]
+    },
+    "PushedAuthorizationResponse": {
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code. Otherwise a fixed message; never response content."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/ParErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The HTTP status of the answer, when there was one."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The latest DPoP-Nonce header the server sent in this call. Readable on success and on failure; the caller keeps it for the token request that follows."
+        },
+        "request_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true,
+          "x-secret": true
+        },
+        "expires_in": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "x-guarded": true,
+          "description": "Seconds the request_uri stays usable."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "push_authorization_request",
+      "summary": "Push the authorization parameters to the server over the back channel and get a request_uri to use at the authorization endpoint.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/types/PushedAuthorizationRequest"
+              },
+              {
+                "$ref": "#/types/SignedPushedAuthorizationRequest"
+              }
+            ]
+          },
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/PushedAuthorizationResponse",
+      "steps": [
+        {
+          "does": "Check the inputs. Plain: redirect_uri is absolute and has no fragment; code_challenge and code_challenge_method are both set or both absent. Signed: request is not blank. Both: client_auth carries its credential; a DPoP key comes with if_bearer; an mTLS client_auth and a binding certificate are the same certificate.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+            },
+            {
+              "ref": "RFC 7636 \u00a74.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"
+            },
+            {
+              "ref": "RFC 9126 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc9126#section-3"
+            }
+          ]
+        },
+        {
+          "does": "POST a form, authenticated as client_auth says, as at the token endpoint. Plain: client_id, redirect_uri, scope, response_type and each of state, nonce, code_challenge, code_challenge_method, response_mode that is set. Signed: client_id and request only. With a DPoP key: a proof for POST and this address, with no ath, carrying request.dpop_nonce when given. Each attempt has its own proof and client assertion.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9126 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2.1"
+            },
+            {
+              "ref": "RFC 9126 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc9126#section-3"
+            },
+            {
+              "ref": "RFC 9126 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2"
+            },
+            {
+              "ref": "RFC 9449 \u00a710",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-10"
+            }
+          ]
+        },
+        {
+          "does": "With a DPoP key, when the answer is a use_dpop_nonce error (400 or 401, a DPoP-Nonce header, and error use_dpop_nonce): make a new proof with that nonce and send once more. There is no second retry.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a78.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.1"
+            }
+          ]
+        },
+        {
+          "does": "Put the latest DPoP-Nonce header the server sent on the result, whatever the outcome.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a78.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.2"
+            }
+          ]
+        },
+        {
+          "does": "A status outside 2xx is returned: oauth_error when the body is an OAuth error object, otherwise unexpected_status.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9126 \u00a72.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2.3"
+            }
+          ]
+        },
+        {
+          "does": "The body must be a JSON object with a request_uri that is a non-blank string and an expires_in that is a positive integer.",
+          "returned": [
+            "invalid_response"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9126 \u00a72.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2.2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

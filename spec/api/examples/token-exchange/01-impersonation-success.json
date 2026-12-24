@@ -1,0 +1,45 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "impersonation-success",
+  "summary": "A gateway exchanges the user's access token for one a backend accepts. No actor token.",
+  "shows": [
+    "dpop_bound is false: no DPoP key was sent."
+  ],
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "given": "The server answers 200 with access_token, issued_token_type and token_type Bearer.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "gateway",
+          "subject_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<subject token claims>.<signature>",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "audience": "https://backend.example",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjcyIn0.<claims>.<signature>",
+            "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+            "token_type": "Bearer",
+            "expires_in": 60
+          },
+          "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "dpop_bound": false,
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

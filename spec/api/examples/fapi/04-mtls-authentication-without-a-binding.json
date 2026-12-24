@@ -1,0 +1,36 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi",
+  "name": "mtls-authentication-without-a-binding",
+  "summary": "The client authenticates with a certificate and states no binding.",
+  "shows": [
+    "Today this passes: the binding is worked out from the mTLS authentication. In 5.0 the binding is never derived; the client states binding.certificate."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_client_config",
+      "inputs": {
+        "issuer": "https://op.example",
+        "client_auth": {
+          "certificate": {
+            "certificate_path": "/etc/rp/client.crt",
+            "private_key_path": "/etc/rp/client.key"
+          },
+          "method": "tls_client_auth"
+        },
+        "binding": null
+      },
+      "outcome": {
+        "returned": {
+          "violations": [
+            {
+              "code": "sender_constraint_missing",
+              "message": "Sender-constrained tokens required: a DPoP key or a certificate in binding (FAPI 2.0 Security Profile \u00a75.3.3.1)"
+            }
+          ],
+          "is_compliant": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "poll-with-an-empty-device-code",
+  "summary": "A caller polls with an empty device code, for example after reading a failed device authorization result.",
+  "shows": [
+    "Today the request is sent with device_code= and the server refuses it.",
+    "The request is also invalid against the DeviceTokenRequest schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "poll_device_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "tv-app",
+          "device_code": ""
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 8628 section 3.4: device_code is REQUIRED, and a parameter sent without a value counts as omitted (RFC 6749 section 3.2). Nothing is sent."
+        }
+      }
+    }
+  ]
+}

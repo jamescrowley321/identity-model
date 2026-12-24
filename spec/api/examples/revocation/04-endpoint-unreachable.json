@@ -1,0 +1,36 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "revocation",
+  "name": "endpoint-unreachable",
+  "summary": "The connection to the revocation endpoint fails.",
+  "shows": [
+    "The caller must not treat the token as revoked: is_successful is false."
+  ],
+  "calls": [
+    {
+      "operation": "revoke_token",
+      "given": "The connection is refused on every attempt.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/revoke",
+          "token": "tGzv3JOkF0XG5Qx2TlKWIA",
+          "client_id": "rp-1",
+          "token_type_hint": "refresh_token",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "Network error during token revocation",
+          "error_description": null,
+          "error_kind": "network_error",
+          "status_code": null
+        }
+      }
+    }
+  ]
+}

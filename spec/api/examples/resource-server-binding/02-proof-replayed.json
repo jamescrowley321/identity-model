@@ -1,0 +1,37 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "proof-replayed",
+  "summary": "An attacker who captured a request sends the same token and proof again 20 seconds later.",
+  "shows": [
+    "Every other check passes: the proof is genuine and still inside its window. Only the replay cache stops it."
+  ],
+  "calls": [
+    {
+      "operation": "verify_dpop_proof",
+      "given": "The replay cache answers replayed.",
+      "inputs": {
+        "proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>",
+        "request": {
+          "method": "GET",
+          "url": "https://api.example/accounts?limit=10",
+          "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+          "expected_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+        },
+        "options": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "iat_leeway_seconds": 30
+        },
+        "now": 1798153224
+      },
+      "outcome": {
+        "raised": {
+          "kind": "replayed_jti",
+          "at_step": 14,
+          "why": "RFC 9449 section 11.1: the same jti from the same key was already recorded and its record is still live."
+        }
+      }
+    }
+  ]
+}

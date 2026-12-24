@@ -1,0 +1,33 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi",
+  "name": "dpop-key-without-the-bearer-choice",
+  "summary": "A DPoP binding that does not say what to do with a bearer answer.",
+  "shows": [
+    "The one way these validators raise: a value that is not a configuration at all."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "validate_fapi_client_config",
+      "inputs": {
+        "issuer": "https://op.example",
+        "client_auth": {
+          "private_key": "<client signing key, P-256>",
+          "algorithm": "ES256",
+          "kid": "rp-2026-11"
+        },
+        "binding": {
+          "dpop_key": "<DPoP key, ES256>"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "Not a FAPI violation but an invalid binding, under FAPI or not: the choice has no default (design.md 4.10). The input also fails the ClientBinding schema."
+        }
+      }
+    }
+  ]
+}

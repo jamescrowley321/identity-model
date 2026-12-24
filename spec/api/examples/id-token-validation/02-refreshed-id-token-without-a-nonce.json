@@ -1,0 +1,37 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "id-token-validation",
+  "name": "refreshed-id-token-without-a-nonce",
+  "summary": "An ID Token returned by a refresh carries no nonce.",
+  "shows": [
+    "A RefreshNonce accepts an absent nonce and requires a present one to equal the original (OIDC Core 1.0 section 12.2).",
+    "Passing the plain string would reject this token. Passing null would accept it, and would reject a refreshed token that does carry the original nonce. The caller states which case it is."
+  ],
+  "calls": [
+    {
+      "operation": "validate_id_token",
+      "given": "The refreshed token has no nonce claim.",
+      "inputs": {
+        "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "nonce": {
+          "original": "n-7Rk2pLw9"
+        },
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "iss": "https://op.example",
+          "sub": "user-42",
+          "aud": "rp-1",
+          "exp": 1798156800,
+          "iat": 1798153200
+        }
+      }
+    }
+  ]
+}

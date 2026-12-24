@@ -1,0 +1,34 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "registration-access-token-no-longer-valid",
+  "summary": "The registration access token was rotated by an earlier update and the old one is used.",
+  "calls": [
+    {
+      "operation": "read_client",
+      "given": "The endpoint answers 401 with an empty body, as RFC 7592 section 2.1 describes for an invalid token.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register/s6BhdRkqt3",
+          "registration_access_token": "reg-23410913-abewfq.123483"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "Client read failed with status 401",
+          "error_description": null,
+          "error_kind": "unexpected_status",
+          "status_code": 401,
+          "client_id": null,
+          "client_secret": null,
+          "client_id_issued_at": null,
+          "client_secret_expires_at": null,
+          "registration_access_token": null,
+          "registration_client_uri": null,
+          "metadata": null
+        }
+      }
+    }
+  ]
+}

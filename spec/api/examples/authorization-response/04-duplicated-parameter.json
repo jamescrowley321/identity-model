@@ -1,0 +1,37 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "duplicated-parameter",
+  "summary": "The callback carries state twice, and a second callback carries iss twice.",
+  "shows": [
+    "Gap 5. Neither parser resolves a duplicate by position."
+  ],
+  "calls": [
+    {
+      "operation": "parse_authorize_callback_response",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&state=attacker"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "duplicate_parameter",
+          "at_step": 3,
+          "why": "RFC 6749 section 3.1: a response parameter MUST NOT be included more than once. Today the first value wins."
+        }
+      }
+    },
+    {
+      "operation": "parse_form_post_response",
+      "inputs": {
+        "form_body": "code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example&iss=https%3A%2F%2Fattacker.example"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "duplicate_parameter",
+          "at_step": 2,
+          "why": "The same rule for a form body; for iss also RFC 9207 section 4."
+        }
+      }
+    }
+  ]
+}

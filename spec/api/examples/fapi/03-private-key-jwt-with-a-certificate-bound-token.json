@@ -1,0 +1,61 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi",
+  "name": "private-key-jwt-with-a-certificate-bound-token",
+  "summary": "private_key_jwt for authentication and a client certificate for binding: the pairing identity-model#1083 asks for.",
+  "shows": [
+    "Each field is read alone. The second call is mTLS authentication with a DPoP key and the certificate as bindings, which was mtls_with_dpop; that code is gone (section 5.3.3.1 item 1: one or both)."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_client_config",
+      "inputs": {
+        "issuer": "https://op.example",
+        "client_auth": {
+          "private_key": "<client signing key, P-256>",
+          "algorithm": "ES256",
+          "kid": "rp-2026-11"
+        },
+        "binding": {
+          "certificate": {
+            "certificate_path": "/etc/rp/client.crt",
+            "private_key_path": "/etc/rp/client.key"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "violations": [],
+          "is_compliant": true
+        }
+      }
+    },
+    {
+      "operation": "validate_fapi_client_config",
+      "inputs": {
+        "issuer": "https://op.example",
+        "client_auth": {
+          "certificate": {
+            "certificate_path": "/etc/rp/client.crt",
+            "private_key_path": "/etc/rp/client.key"
+          },
+          "method": "tls_client_auth"
+        },
+        "binding": {
+          "certificate": {
+            "certificate_path": "/etc/rp/client.crt",
+            "private_key_path": "/etc/rp/client.key"
+          },
+          "dpop_key": "<DPoP key, ES256>",
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "violations": [],
+          "is_compliant": true
+        }
+      }
+    }
+  ]
+}

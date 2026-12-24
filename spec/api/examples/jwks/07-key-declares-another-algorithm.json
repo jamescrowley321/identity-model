@@ -1,0 +1,32 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "jwks",
+  "name": "key-declares-another-algorithm",
+  "summary": "A token signed with RS256 names a key that declares PS256.",
+  "calls": [
+    {
+      "operation": "select_signing_key",
+      "inputs": {
+        "keys": [
+          {
+            "kty": "RSA",
+            "use": "sig",
+            "kid": "2026-12",
+            "alg": "PS256",
+            "n": "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw",
+            "e": "AQAB"
+          }
+        ],
+        "kid": "2026-12",
+        "alg": "RS256"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "key_alg_mismatch",
+          "at_step": 4,
+          "why": "A key that declares alg is used with that algorithm only (RFC 7517 section 4.4, RFC 8725 section 3.1)."
+        }
+      }
+    }
+  ]
+}

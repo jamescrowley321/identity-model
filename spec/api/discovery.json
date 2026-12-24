@@ -1,0 +1,808 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "discovery",
+  "title": "Server metadata: OIDC Discovery and RFC 8414",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "OIDC Discovery 1.0 \u00a74.1",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationRequest"
+    },
+    {
+      "ref": "OIDC Discovery 1.0 \u00a74.3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation"
+    },
+    {
+      "ref": "OIDC Discovery 1.0 \u00a73",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata"
+    },
+    {
+      "ref": "RFC 8414 \u00a73.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8414#section-3.1"
+    },
+    {
+      "ref": "RFC 8414 \u00a73.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8414#section-3.3"
+    },
+    {
+      "ref": "RFC 8705 \u00a75",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-5"
+    }
+  ],
+  "notes": [
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "One call fetches one document and remembers nothing. Caching belongs to the validation calls, which take a cache (token-validation.json).",
+    "Source: spec/contract/discovery.json and py/src/py_identity_model at release/v5 17c55029 (sync/discovery.py, core/discovery_policy.py, core/response_processors.py:178, core/validators.py, core/error_handlers.py:83), read 2026-12-24.",
+    "DEPARTS from today: a bad issuer (empty, not an http or https URL with a host, a query or fragment, a well-known URL) is raised as invalid_configuration before any request. Today it is returned as error_kind invalid_configuration. Rule: a caller mistake is raised (design.md 4.4).",
+    "DEPARTS from today: a plaintext issuer URL refused by the policy is raised as https_required before any request. Today it is returned. Same rule. https_required stays a returned kind for a URL the document advertises, which is the server's fault.",
+    "DEPARTS from today: DiscoveryErrorKind, the returned kinds, has eight members, not nine: invalid_configuration is only raised. An advertised endpoint with no host or a scheme other than http or https is returned as invalid_document; today it is returned as invalid_configuration (core/error_handlers.py:95).",
+    "Follows from the above and contradicts design-python-api.md 4.1 and 6.2, which list DiscoveryErrorKind as unchanged with nine members.",
+    "Unchanged: the document's issuer must equal the requested issuer code point for code point (a trailing slash is a mismatch), and no policy field turns that off.",
+    "Unchanged: seven fields are required whatever the location: issuer, authorization_endpoint, token_endpoint, jwks_uri, response_types_supported, subject_types_supported, id_token_signing_alg_values_supported.",
+    "UNSURE: issuer_mismatch and the other document checks are returned, as today. OIDC Discovery 4.3 makes the issuer comparison a security check, and design.md 4.4 raises a failed security check. The brief's list of checks that move to raised (UserInfo sub, signed introspection, DPoP token_type) does not name discovery, and the result cannot be read as a success, so it is left returned. Should it raise?",
+    "UNSURE: DiscoveryPolicy is written with today's eight fields and defaults. Three of them sit badly with design.md 4.6 and 4.10. (a) require_https=false and allow_http_on_loopback=true (the default) relax the TLS MUST of OIDC Discovery 4 and RFC 8414 3; should they be a named development extension, and should loopback default to false? (b) validate_issuer appears to do nothing: the document's issuer must equal the requested issuer, which already passed the same URL checks. Remove it? (c) validate_endpoints=true (the default) includes the same-authority rule, which is hardening beyond the specification and by 4.10 would be opt-in.",
+    "UNSURE: with location oauth-authorization-server the same seven fields are required, although RFC 8414 section 2 requires only issuer and response_types_supported and makes the others conditional or optional. A pure OAuth server's document without subject_types_supported is refused as missing_fields. Keep, or require by location?",
+    "UNSURE: unexpected_error (an unclassified failure) is kept as a returned kind, as today. Under the one error rule an internal fault is neither a refusal nor a failed check; should it propagate instead?"
+  ],
+  "types": {
+    "DiscoveryLocation": {
+      "description": "Where the metadata document is fetched from, built from the issuer. openid-configuration: the issuer with any terminating / removed, then /.well-known/openid-configuration (OIDC Discovery 1.0 section 4.1). oauth-authorization-server: /.well-known/oauth-authorization-server inserted between the host and the path, with any terminating / of the path removed (RFC 8414 section 3.1).",
+      "enum": [
+        "openid-configuration",
+        "oauth-authorization-server"
+      ]
+    },
+    "DiscoveryPolicy": {
+      "description": "How a metadata document and the URLs in it are checked. Also taken by get_jwks and by the validation calls. A cache keeps documents admitted under different policies apart.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_https": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require https for the document URL, the issuer and every advertised endpoint. http and https are the only schemes ever accepted."
+        },
+        "allow_http_on_loopback": {
+          "type": "boolean",
+          "default": true,
+          "description": "With require_https: accept http when the host is localhost, 127.0.0.0/8 or ::1."
+        },
+        "validate_issuer": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check the form of the document's issuer. The comparison with the requested issuer is not affected."
+        },
+        "validate_endpoints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check each advertised endpoint: an absolute http or https URL, https as the policy says, on an allowed authority."
+        },
+        "additional_endpoint_base_addresses": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          },
+          "default": [],
+          "description": "More authorities an advertised endpoint may use, besides the issuer's."
+        },
+        "authority": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "One more allowed authority. The issuer's is always allowed."
+        },
+        "allow_loopback_endpoints": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let an mtls_endpoint_aliases URL point at a loopback address. Link-local, private and reserved addresses are refused whatever this says."
+        },
+        "location": {
+          "allOf": [
+            {
+              "$ref": "#/types/DiscoveryLocation"
+            }
+          ],
+          "default": "openid-configuration"
+        }
+      }
+    },
+    "DiscoveryDocumentRequest": {
+      "type": "object",
+      "required": [
+        "issuer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^https?://[^/?#\\s]+[^?#\\s]*$",
+          "description": "The issuer identifier, not the document URL: an http or https URL with a host and no query or fragment. The document's issuer must equal it exactly, so https://op.example and https://op.example/ are two issuers."
+        },
+        "policy": {
+          "oneOf": [
+            {
+              "$ref": "#/types/DiscoveryPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "null: every default of DiscoveryPolicy."
+        }
+      }
+    },
+    "DiscoveryErrorKind": {
+      "description": "Why the server or the network did not give a usable document. unexpected_status: a status that is not 2xx, a refused redirect included. network_error: the transport failed. invalid_json: the body is not a JSON object. missing_fields: a required field is absent, null or empty. issuer_mismatch: the document's issuer is not the requested one. https_required: a URL in the document is not https and the policy requires it. invalid_document: any other check of the document failed. unexpected_error: an unclassified failure.",
+      "enum": [
+        "unexpected_status",
+        "network_error",
+        "invalid_json",
+        "missing_fields",
+        "issuer_mismatch",
+        "https_required",
+        "invalid_document",
+        "unexpected_error"
+      ]
+    },
+    "DiscoveryDocumentResponse": {
+      "description": "The validated metadata, or why there is none. Metadata the library does not model is not carried.",
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/DiscoveryErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The HTTP status, with unexpected_status."
+        },
+        "missing_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "With missing_fields: every missing field, in the order of OIDC Discovery 1.0 section 3."
+        },
+        "requested_issuer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With issuer_mismatch: the issuer the request was built from."
+        },
+        "returned_issuer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With issuer_mismatch: the issuer the document carried."
+        },
+        "cache_control": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The response's Cache-Control header. Not guarded."
+        },
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "jwks_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "authorization_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "token_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "userinfo_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "registration_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "introspection_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "pushed_authorization_request_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "end_session_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "service_documentation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "op_policy_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "op_tos_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "response_types_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "subject_types_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "id_token_signing_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "scopes_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "response_modes_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "grant_types_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "acr_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "id_token_encryption_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "id_token_encryption_enc_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "userinfo_signing_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "userinfo_encryption_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "userinfo_encryption_enc_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "request_object_signing_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "request_object_encryption_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "request_object_encryption_enc_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "token_endpoint_auth_methods_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "token_endpoint_auth_signing_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "display_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "claim_types_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "claims_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "claims_locales_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "ui_locales_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "code_challenge_methods_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "authorization_signing_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "authorization_encryption_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "authorization_encryption_enc_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "introspection_signing_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "dpop_signing_alg_values_supported": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "x-guarded": true
+        },
+        "require_pushed_authorization_requests": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "claims_parameter_supported": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "request_parameter_supported": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "request_uri_parameter_supported": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "require_request_uri_registration": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "authorization_response_iss_parameter_supported": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "tls_client_certificate_bound_access_tokens": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "backchannel_logout_supported": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "backchannel_logout_session_supported": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "mtls_endpoint_aliases": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-guarded": true,
+          "description": "Endpoint name to mTLS URL (RFC 8705 section 5)."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "get_discovery_document",
+      "summary": "Fetch the metadata document for an issuer and validate it. Nothing is cached.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "disco_doc_req",
+          "type": "#/types/DiscoveryDocumentRequest",
+          "required": "always",
+          "missing": "The call cannot be made. An empty or malformed issuer is a configuration error before any request.",
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.1"
+            },
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.3"
+            }
+          ]
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/DiscoveryDocumentResponse",
+      "steps": [
+        {
+          "does": "Check the issuer: a non-empty http or https URL with a host, no query, no fragment, no leading whitespace or control character, and not itself a well-known document URL.",
+          "raised": [
+            "invalid_configuration"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.1"
+            },
+            {
+              "ref": "RFC 8414 \u00a73.1"
+            }
+          ]
+        },
+        {
+          "does": "Build the document URL from the issuer by policy.location and check its scheme against the policy. Nothing has been sent yet.",
+          "raised": [
+            "https_required"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.1"
+            },
+            {
+              "ref": "RFC 8414 \u00a73.1"
+            }
+          ]
+        },
+        {
+          "does": "GET the URL. A 429 or 5xx answer is retried with backoff as the HTTP client is configured. A redirect is not followed. A status that is not 2xx ends the call.",
+          "returned": [
+            "network_error",
+            "unexpected_status",
+            "unexpected_error"
+          ]
+        },
+        {
+          "does": "Require Content-Type application/json and a body that parses as a JSON object.",
+          "returned": [
+            "invalid_document",
+            "invalid_json"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.2"
+            }
+          ]
+        },
+        {
+          "does": "Require the seven required fields; absent, null and empty all count as missing, and every missing field is reported.",
+          "returned": [
+            "missing_fields"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a73"
+            }
+          ]
+        },
+        {
+          "does": "With policy.validate_issuer: check the form of the document's issuer (https as the policy says, a host, no query or fragment).",
+          "returned": [
+            "https_required",
+            "invalid_document"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a73"
+            }
+          ]
+        },
+        {
+          "does": "Compare the document's issuer with the requested issuer, code point for code point, with no normalization. No policy field turns this off.",
+          "returned": [
+            "issuer_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.3"
+            },
+            {
+              "ref": "RFC 8414 \u00a73.3"
+            }
+          ]
+        },
+        {
+          "does": "Check the values of subject_types_supported (public, pairwise) and response_types_supported (combinations of code, id_token, token, or none).",
+          "returned": [
+            "invalid_document"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a73"
+            }
+          ]
+        },
+        {
+          "does": "With policy.validate_endpoints: each of jwks_uri, authorization_endpoint, token_endpoint, userinfo_endpoint, registration_endpoint, introspection_endpoint, end_session_endpoint and pushed_authorization_request_endpoint that is present is an absolute http or https URL, https as the policy says, on the issuer's authority or one the policy adds.",
+          "returned": [
+            "https_required",
+            "invalid_document"
+          ]
+        },
+        {
+          "does": "Each mtls_endpoint_aliases URL: scheme as the policy says, and a host that is not an internal address literal in any encoding (loopback only with policy.allow_loopback_endpoints). Its authority may differ from the issuer's.",
+          "returned": [
+            "https_required",
+            "invalid_document"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8705 \u00a75"
+            }
+          ]
+        },
+        {
+          "does": "Return the metadata and the Cache-Control header."
+        }
+      ]
+    }
+  ]
+}

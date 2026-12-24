@@ -1,0 +1,34 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "revocation",
+  "name": "empty-token",
+  "summary": "The caller builds a request with an empty token.",
+  "shows": [
+    "An empty token would revoke nothing while the server's 200 read as success, so it is refused before anything is sent."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "revoke_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/revoke",
+          "token": "",
+          "client_id": "rp-1",
+          "token_type_hint": "refresh_token",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 7009 section 2.1: token is REQUIRED."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "introspection",
+  "name": "signed-response-for-another-client",
+  "summary": "The response JWT is correctly signed by the server but its aud is a different client.",
+  "shows": [
+    "In 4.x this was a failed response with error_kind claim_validation. In 5.0 it raises."
+  ],
+  "calls": [
+    {
+      "operation": "introspect_token",
+      "given": "The endpoint answers a JWT response whose aud is rs-2.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/introspect",
+          "token": "2YotnFZFEjr1zCsicMWpAA",
+          "client_id": "rs-1",
+          "client_auth": {
+            "private_key": "<resource server signing key>",
+            "algorithm": "PS256",
+            "kid": "rs-key-1",
+            "audience": "https://op.example"
+          },
+          "signed_response": {
+            "issuer": "https://op.example"
+          }
+        },
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "claim_validation",
+          "at_step": 9,
+          "why": "RFC 9701 section 5: aud must identify the client that asked. A response issued to rs-2 says nothing to rs-1."
+        }
+      }
+    }
+  ]
+}

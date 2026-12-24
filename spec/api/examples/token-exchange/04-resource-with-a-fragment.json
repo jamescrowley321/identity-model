@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "resource-with-a-fragment",
+  "summary": "The resource a token is asked for carries a fragment.",
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "gateway",
+          "subject_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<subject token claims>.<signature>",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "resource": "https://backend.example/api#orders",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "uri_has_fragment",
+          "at_step": 2,
+          "why": "RFC 8693 section 2.1 and RFC 8707 section 2: the resource is an absolute URI without a fragment. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

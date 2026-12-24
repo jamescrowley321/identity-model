@@ -1,0 +1,25 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pkce",
+  "name": "verifier-shorter-than-43",
+  "summary": "A caller asks for a verifier of 32 characters.",
+  "shows": [
+    "Today this is a plain ValueError."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "generate_code_verifier",
+      "inputs": {
+        "length": 32
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 7636 section 4.1: a verifier has a minimum length of 43 characters."
+        }
+      }
+    }
+  ]
+}

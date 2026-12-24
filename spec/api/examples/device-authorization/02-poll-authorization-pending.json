@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "poll-authorization-pending",
+  "summary": "The user has not approved yet.",
+  "shows": [
+    "One attempt, no waiting: the caller polls again after the interval.",
+    "The polling answer is the error kind itself, so the caller branches on error_kind. Today it is error_code on a result with no kind."
+  ],
+  "calls": [
+    {
+      "operation": "poll_device_token",
+      "given": "The token endpoint answers 400 with error authorization_pending.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "tv-app",
+          "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "authorization_pending",
+          "error_description": null,
+          "error_kind": "authorization_pending",
+          "interval": null,
+          "token": null,
+          "dpop_bound": null,
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

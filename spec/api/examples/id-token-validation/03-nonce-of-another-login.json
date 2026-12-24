@@ -1,0 +1,29 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "id-token-validation",
+  "name": "nonce-of-another-login",
+  "summary": "A validly signed ID Token for this client whose nonce is not the one this login sent.",
+  "calls": [
+    {
+      "operation": "validate_id_token",
+      "given": "The token carries nonce n-other-login.",
+      "inputs": {
+        "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "nonce": "n-7Rk2pLw9",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "nonce_mismatch",
+          "at_step": 12,
+          "why": "The nonce ties the token to the request that asked for it. Compared in constant time."
+        }
+      }
+    }
+  ]
+}

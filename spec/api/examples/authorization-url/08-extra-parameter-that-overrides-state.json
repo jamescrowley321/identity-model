@@ -1,0 +1,28 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "extra-parameter-that-overrides-state",
+  "summary": "A caller passes state a second time through extra_params.",
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "extra_params": {
+          "state": "attacker-chosen"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "A name the builder sets cannot be set again. The input also fails the ExtraParameters schema."
+        }
+      }
+    }
+  ]
+}

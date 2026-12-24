@@ -1,0 +1,24 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dpop-proof",
+  "name": "proof-for-a-relative-uri",
+  "summary": "A caller passes a path where the full request URI is needed.",
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "create_dpop_proof",
+      "inputs": {
+        "key": "<DPoP key>",
+        "method": "GET",
+        "uri": "/userinfo"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "htu is the HTTP target URI of the request (RFC 9449 section 4.2): it needs a scheme and a host."
+        }
+      }
+    }
+  ]
+}

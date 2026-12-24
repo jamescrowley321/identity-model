@@ -8,8 +8,7 @@
     "title",
     "layer",
     "spec",
-    "types",
-    "operations"
+    "types"
   ],
   "additionalProperties": false,
   "properties": {
@@ -25,10 +24,11 @@
       "minLength": 1
     },
     "layer": {
-      "description": "protocol: one call, everything passed in, nothing remembered. flows: depends on an earlier step; trust decisions live here.",
+      "description": "protocol: one call, everything passed in, nothing remembered. flows: depends on an earlier step; trust decisions live here. shared: types used by both, with no operations.",
       "enum": [
         "protocol",
-        "flows"
+        "flows",
+        "shared"
       ]
     },
     "since": {
@@ -50,7 +50,6 @@
     },
     "operations": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "$ref": "#/definitions/operation"
       }

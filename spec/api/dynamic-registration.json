@@ -1,0 +1,790 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "dynamic-registration",
+  "title": "Dynamic client registration and management",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 7591 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc7591#section-2"
+    },
+    {
+      "ref": "RFC 7591 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3"
+    },
+    {
+      "ref": "RFC 7591 \u00a73.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3.2.1"
+    },
+    {
+      "ref": "RFC 7591 \u00a73.2.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3.2.2"
+    },
+    {
+      "ref": "RFC 7592 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7592#section-2.1"
+    },
+    {
+      "ref": "RFC 7592 \u00a72.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7592#section-2.2"
+    },
+    {
+      "ref": "RFC 7592 \u00a72.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7592#section-2.3"
+    },
+    {
+      "ref": "OpenID Connect Dynamic Client Registration 1.0 \u00a73",
+      "url": "https://openid.net/specs/openid-connect-registration-1_0.html#ClientRegistration"
+    }
+  ],
+  "notes": [
+    "Four calls: register a client (RFC 7591), then read, update and delete it at its registration_client_uri (RFC 7592). Written as today's code implements them; the only changes are the ones the error rule requires.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
+    "DEPARTS: ClientRegistrationResponse and ClientDeleteResponse gain error_kind, a new enum RegistrationErrorKind (design.md 4.4; design-python-api.md 4.17). Today no failure carries a kind (core/registration_logic.py:139-175, core/error_handlers.py:295-318).",
+    "DEPARTS: for an OAuth error, error is the code and error_description the description. Today error is the two joined as 'code: description' (core/registration_logic.py:118-123).",
+    "DEPARTS: an empty registration_access_token is a configuration error before any request. Today it is not checked and the request goes out with an empty Bearer value. A missing input a MUST depends on is a configuration error (RFC 7592 section 2: the client MUST use its registration access token in all calls).",
+    "DEPARTS: client_id_issued_at, client_secret_expires_at and metadata are x-guarded with the other success fields. Today only client_id, client_secret, registration_access_token and registration_client_uri are (core/models.py:1817-1824). metadata holds the client secret.",
+    "Kept from today: no client_auth and no binding, because these endpoints are authorized by a bearer token (the initial access token or the registration access token); any 2xx is success; update drops registration_access_token, registration_client_uri, client_secret_expires_at and client_id_issued_at from the body so a read response's metadata can be passed back as it is; delete does not read the body.",
+    "client_id_mismatch is today's ProtocolParameterErrorReason.CLIENT_ID_MISMATCH, a configuration error, raised.",
+    "UNSURE: redirect_uris is required and may be an empty list, as today. RFC 7591 section 2 requires it only for redirect-based grant types.",
+    "UNSURE: the endpoint address is not required to be https, as today.",
+    "UNSURE: extra_metadata is merged last and can replace a named field (redirect_uris, token_endpoint_auth_method), and on register nothing checks it, as today. Should a collision be a configuration error, as a reserved claim is in create_request_object?",
+    "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
+    "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
+  ],
+  "types": {
+    "ClientRegistrationRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "redirect_uris"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "description": "The registration endpoint."
+        },
+        "redirect_uris": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "response_types": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "grant_types": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "application_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "contacts": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "client_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "logo_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "client_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "policy_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "tos_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "token_endpoint_auth_method": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "jwks_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "extra_metadata": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "default": null,
+          "description": "More client metadata, merged into the body last (for example subject_type)."
+        },
+        "initial_access_token": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "x-secret": true,
+          "description": "Sent as a bearer token when set, for a protected registration endpoint."
+        }
+      }
+    },
+    "ClientReadRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "registration_access_token"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "description": "The client's registration_client_uri."
+        },
+        "registration_access_token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true,
+          "description": "The registration access token issued at registration."
+        }
+      }
+    },
+    "ClientUpdateRequest": {
+      "description": "The full client metadata to persist. The server treats a field left out as removed.",
+      "type": "object",
+      "required": [
+        "address",
+        "registration_access_token",
+        "client_id",
+        "redirect_uris"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "description": "The client's registration_client_uri."
+        },
+        "registration_access_token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true,
+          "description": "The registration access token issued at registration."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "redirect_uris": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "response_types": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "grant_types": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "application_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "contacts": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "client_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "logo_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "client_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "policy_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "tos_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "token_endpoint_auth_method": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "jwks_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "client_secret": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "x-secret": true,
+          "description": "The current secret, sent in the body when set."
+        },
+        "extra_metadata": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "default": null,
+          "description": "More client metadata, merged into the body last (for example subject_type)."
+        }
+      }
+    },
+    "ClientDeleteRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "registration_access_token"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "description": "The client's registration_client_uri."
+        },
+        "registration_access_token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true,
+          "description": "The registration access token issued at registration."
+        }
+      }
+    },
+    "RegistrationErrorKind": {
+      "description": "Why the server or the network refused. Carried on the result.",
+      "enum": [
+        "network_error",
+        "unexpected_status",
+        "oauth_error",
+        "invalid_response"
+      ]
+    },
+    "ClientRegistrationResponse": {
+      "description": "Returned by register, read and update.",
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code. Otherwise a fixed message; never response content."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/RegistrationErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The HTTP status of the answer, when there was one."
+        },
+        "client_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "client_secret": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true,
+          "x-secret": true
+        },
+        "client_id_issued_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "client_secret_expires_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "0 means the secret does not expire."
+        },
+        "registration_access_token": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true,
+          "x-secret": true
+        },
+        "registration_client_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "metadata": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true,
+          "x-secret": true,
+          "description": "The whole client configuration as the server returned it."
+        }
+      }
+    },
+    "ClientDeleteResponse": {
+      "description": "No success fields: a successful delete returns nothing.",
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code. Otherwise a fixed message; never response content."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/RegistrationErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The HTTP status of the answer, when there was one."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "register_client",
+      "summary": "Register a new client.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/ClientRegistrationRequest",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/ClientRegistrationResponse",
+      "steps": [
+        {
+          "does": "Check the inputs.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "POST a JSON body with every metadata field that is set and extra_metadata merged last, Accept application/json, and the initial access token as a bearer token when set.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7591 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3"
+            },
+            {
+              "ref": "RFC 7591 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc7591#section-2"
+            }
+          ]
+        },
+        {
+          "does": "A status outside 2xx is returned: oauth_error when the body is an OAuth error object (invalid_redirect_uri, invalid_client_metadata, invalid_token), otherwise unexpected_status.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7591 \u00a73.2.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3.2.2"
+            }
+          ]
+        },
+        {
+          "does": "Any 2xx status is success. The body must be a JSON object with a non-empty client_id; it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
+          "returned": [
+            "invalid_response"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7591 \u00a73.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3.2.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "read_client",
+      "summary": "Read a client's current configuration.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/ClientReadRequest",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/ClientRegistrationResponse",
+      "steps": [
+        {
+          "does": "Check the inputs: a non-empty registration_access_token.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "GET the address with the registration access token as a bearer token.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7592 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7592#section-2.1"
+            }
+          ]
+        },
+        {
+          "does": "A status outside 2xx is returned: oauth_error when the body is an OAuth error object (invalid_redirect_uri, invalid_client_metadata, invalid_token), otherwise unexpected_status.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7591 \u00a73.2.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3.2.2"
+            }
+          ]
+        },
+        {
+          "does": "Any 2xx status is success. The body must be a JSON object with a non-empty client_id; it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
+          "returned": [
+            "invalid_response"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7591 \u00a73.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3.2.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "update_client",
+      "summary": "Replace a client's configuration.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/ClientUpdateRequest",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/ClientRegistrationResponse",
+      "steps": [
+        {
+          "does": "Check the inputs: a non-empty registration_access_token and client_id; a client_id inside extra_metadata must equal request.client_id.",
+          "raised": [
+            "invalid_argument",
+            "client_id_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7592 \u00a72.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7592#section-2.2"
+            }
+          ]
+        },
+        {
+          "does": "PUT a JSON body with client_id, every metadata field that is set, client_secret when set and extra_metadata merged last, without registration_access_token, registration_client_uri, client_secret_expires_at and client_id_issued_at, which an update MUST NOT include. The registration access token is the bearer token.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7592 \u00a72.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7592#section-2.2"
+            }
+          ]
+        },
+        {
+          "does": "A status outside 2xx is returned: oauth_error when the body is an OAuth error object (invalid_redirect_uri, invalid_client_metadata, invalid_token), otherwise unexpected_status.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7591 \u00a73.2.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3.2.2"
+            }
+          ]
+        },
+        {
+          "does": "Any 2xx status is success. The body must be a JSON object with a non-empty client_id; it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
+          "returned": [
+            "invalid_response"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7591 \u00a73.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7591#section-3.2.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "delete_client",
+      "summary": "Deregister a client.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/ClientDeleteRequest",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/ClientDeleteResponse",
+      "steps": [
+        {
+          "does": "Check the inputs: a non-empty registration_access_token.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "DELETE the address with the registration access token as a bearer token.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7592 \u00a72.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc7592#section-2.3"
+            }
+          ]
+        },
+        {
+          "does": "Any 2xx status is success (the specification says 204) and the body is not read. Any other status is returned: oauth_error when the body is an OAuth error object, otherwise unexpected_status.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7592 \u00a72.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc7592#section-2.3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

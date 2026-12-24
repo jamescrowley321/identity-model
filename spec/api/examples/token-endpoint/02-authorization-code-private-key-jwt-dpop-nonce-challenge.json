@@ -1,0 +1,55 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "authorization-code-private-key-jwt-dpop-nonce-challenge",
+  "summary": "A confidential client with a DPoP key has no nonce for this server yet. The server challenges, the call retries once, and the new nonce comes back on the result.",
+  "shows": [
+    "client_auth and binding are two separate fields.",
+    "The nonce goes in on the request and comes out on the result. The key holds none, and the caller keeps the returned value for the next request to this server (RFC 9449 section 8.2).",
+    "The one retry is inside the call: the nonce it uses arrived in this call's own first answer."
+  ],
+  "calls": [
+    {
+      "operation": "request_authorization_code_token",
+      "given": "First answer: 400 with error use_dpop_nonce and DPoP-Nonce eyJ7S_zG.eyJH0-Z.HX4w-7v. The call signs a new proof (new jti) with that nonce and a new client assertion, and posts again. Second answer: 200, token_type DPoP, no new DPoP-Nonce header.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "redirect_uri": "https://rp.example/callback",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "client_auth": {
+            "private_key": "<client signing key>",
+            "algorithm": "PS256",
+            "audience": "https://op.example",
+            "kid": "rp-key-1"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          },
+          "dpop_nonce": null
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+            "token_type": "DPoP",
+            "expires_in": 3600,
+            "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g",
+            "id_token": "<signed ID Token>"
+          },
+          "dpop_bound": true,
+          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v",
+          "rejected_token": null
+        }
+      }
+    }
+  ]
+}

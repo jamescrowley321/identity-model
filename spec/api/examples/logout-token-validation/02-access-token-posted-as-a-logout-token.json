@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout-token-validation",
+  "name": "access-token-posted-as-a-logout-token",
+  "summary": "An attacker posts an at+jwt access token to the back-channel logout endpoint.",
+  "calls": [
+    {
+      "operation": "validate_logout_token",
+      "inputs": {
+        "logout_token": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "token_type",
+          "at_step": 2,
+          "why": "typ at+jwt names an access token (RFC 9068 section 2.1). Rejected before anything is fetched. Today typ is not read."
+        }
+      }
+    }
+  ]
+}

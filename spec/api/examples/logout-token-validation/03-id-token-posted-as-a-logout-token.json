@@ -1,0 +1,28 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout-token-validation",
+  "name": "id-token-posted-as-a-logout-token",
+  "summary": "An attacker posts a user's ID Token to the back-channel logout endpoint.",
+  "calls": [
+    {
+      "operation": "validate_logout_token",
+      "given": "The token is a validly signed ID Token for rp-1 with typ JWT.",
+      "inputs": {
+        "logout_token": "<ID Token: header {alg PS256, typ JWT, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "missing_claim",
+          "at_step": 12,
+          "why": "An ID Token has no jti and no events claim. Had it both, its nonce would refuse it."
+        }
+      }
+    }
+  ]
+}

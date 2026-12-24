@@ -1,0 +1,98 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "private-key-jwt-with-a-certificate-bound-token",
+  "summary": "private_key_jwt for authentication with tokens bound to a client certificate, against a server that does not offer DPoP.",
+  "shows": [
+    "identity-model#1083, and gap 1 (a) and (c): today this pairing cannot be written, and a private_key_jwt profile is refused when the server has no DPoP.",
+    "The binding check looks at binding.certificate and at tls_client_certificate_bound_access_tokens, and at nothing else."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.crt",
+              "private_key_path": "/etc/rp/client.key"
+            }
+          }
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_server",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.crt",
+              "private_key_path": "/etc/rp/client.key"
+            }
+          }
+        },
+        "metadata": {
+          "is_successful": true,
+          "issuer": "https://op.example",
+          "grant_types_supported": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types_supported": [
+            "code"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "private_key_jwt",
+            "tls_client_auth"
+          ],
+          "token_endpoint_auth_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "pushed_authorization_request_endpoint": "https://op.example/par",
+          "authorization_response_iss_parameter_supported": true,
+          "tls_client_certificate_bound_access_tokens": true,
+          "authorization_endpoint": "https://op.example/authorize",
+          "token_endpoint": "https://op.example/token"
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    }
+  ]
+}
