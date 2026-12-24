@@ -38,6 +38,7 @@
           "issuer": "https://op.example",
           "claims_validator": "<the validator from require_scopes>"
         },
+        "profile": "rfc9068",
         "cache": null
       },
       "outcome": {

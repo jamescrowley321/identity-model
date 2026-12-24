@@ -30,8 +30,16 @@
       "url": "https://www.rfc-editor.org/rfc/rfc9101#section-2.1"
     },
     {
+      "ref": "RFC 9126 \u00a74",
+      "url": "https://www.rfc-editor.org/rfc/rfc9126#section-4"
+    },
+    {
       "ref": "RFC 6749 \u00a73.1.2",
       "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+    },
+    {
+      "ref": "RFC 8707 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
     },
     {
       "ref": "RFC 7636 \u00a74.2",
@@ -55,7 +63,16 @@
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
     "DEPARTS: PushedAuthorizationResponse gains error_kind, a new enum ParErrorKind, and dpop_nonce (design.md 4.4, 4.2; design-python-api.md 4.9). Today no failure carries a kind, so invalid_client and use_dpop_nonce cannot be told apart in the result (client authentication and token binding gap 11; core/par_logic.py:145-149).",
-    "DEPARTS: a missing or relative redirect_uri, a redirect_uri with a fragment, and a code_challenge without its method raise invalid_argument, a configuration error. Today the first and last raise a plain ValueError (core/par_logic.py:81, :84; identity-model#1123).",
+    "DEPARTS: a missing redirect_uri and a code_challenge without its method raise invalid_argument, a configuration error. Today both raise a plain ValueError (core/par_logic.py:81, :84; identity-model#1123). A relative redirect_uri and one with a fragment keep today's typed kinds, not_absolute_uri and uri_has_fragment (ProtocolParameterErrorReason).",
+    "DEPARTS: the address must be an absolute https URL; any other is invalid_argument before any request. Today address is an unchecked string and a request to an http endpoint is prepared. RFC 9126 section 2: 'The PAR endpoint URL MUST use the \"https\" scheme.' (authorization request audit, identity-model#1325).",
+    "DEPARTS: redirect_uri and each resource follow the syntax rules of build_authorization_url (authorization-url.json): an absolute URI (not_absolute_uri), no fragment, not even an empty one (uri_has_fragment), and no whitespace or control character anywhere in the value (invalid_argument). Today the check is 'has a scheme' only, so a value ending in a tab and a newline and one with a space inside are sent (core/validators.py:59; identity-model#1325). RFC 6749 section 3.1.2; RFC 8707 section 2: 'Its value MUST be an absolute URI, as specified by Section 4.3 of [RFC3986]. The URI MUST NOT include a fragment component.'",
+    "DEPARTS: response_mode query with a response_type that includes token or id_token raises query_response_mode_forbidden, as build_authorization_url already does. Today the plain pushed request sends it (identity-model#1325). OAuth 2.0 Multiple Response Type Encoding Practices sections 3 and 5.",
+    "DEPARTS: an empty or wrong-typed required parameter (client_id, redirect_uri, scope, response_type) raises invalid_argument before any request; it is never a returned failure. Today a wrong type can surface as a failed response reading 'Unexpected error during PAR' (identity-model#1325).",
+    "DEPARTS: the plain request gains typed inputs for resource (a list, RFC 8707 section 2, sent as one resource parameter per value), prompt, max_age, claims, acr_values and login_hint, because the 5.0 flow's start pushes requests and RFC 9126 section 2.1 lets a pushed request carry any authorization parameter. Today the model has nine authorization fields and no others (core/models.py:1288-1301).",
+    "DEPARTS: a 2xx answer whose body is not a JSON object, whose request_uri is not a non-blank string, or whose expires_in is not a positive integer is invalid_response. A JSON boolean is not an integer. Today expires_in true passes the integer test, and a JSON array as the body comes back as an unclassified error (core/par_logic.py:129; identity-model#1325).",
+    "request_uri is single use. RFC 9126 section 4: 'the client MUST only use a request_uri value once'. This call cannot enforce that, and neither can build_par_authorization_url, which takes any string any number of times. The flow owns it: start_authorization (authorization-code-flow.json) pushes and builds the URL in one step, so the value has one use. A caller of the protocol layer owns it itself, and should also respect expires_in.",
+    "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
+    "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
     "DEPARTS: code_challenge_method is the single value S256; a request carrying plain, or any other value, raises invalid_argument. Today any string is sent (core/par_logic.py:99-100). RFC 7636 section 4.2: a client capable of S256 MUST use S256, and the library is capable, so there is no option (owner, 2026-12-24; design.md 4.10). In a signed request the method is a claim of the request object, where create_request_object applies the same rule.",
     "Nothing in push_authorization_request raises after the server has answered: every failure from then on is returned, and the result carries dpop_nonce. The rule for a call that does raise after an answer (userinfo.json) is that the raised error carries the server's new dpop_nonce.",
     "DEPARTS: the six request fields client_secret, private_key_jwt, mtls, client_auth_method, dpop_key and the precedence rule become two, client_auth and binding, neither derived from the other (design.md 4.3). private_key_jwt with a certificate binding is expressible (identity-model#1083).",
@@ -65,7 +82,6 @@
     "The dpop_jkt authorization parameter (RFC 9449 section 10.1) is not supported; the DPoP header on the pushed request names the key (client authentication and token binding gap 14, additive in 5.1).",
     "UNSURE: binding is the shared ClientBinding, whose schema requires if_bearer with a dpop_key. This endpoint returns no token_type, so if_bearer has nothing to act on here: an option that does nothing (design.md 4.10). Should requests that are not token requests take a binding type without it?",
     "UNSURE: request_uri is marked x-secret because today's response redacts it from its printed form (core/models.py:1365). The value also goes into a front-channel URL.",
-    "UNSURE: the endpoint address is not required to be https outside the FAPI profile today; the gap table lists this as not read. Not added.",
     "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
     "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
   ],
@@ -83,7 +99,9 @@
         "address": {
           "type": "string",
           "format": "uri",
-          "description": "The pushed authorization request endpoint."
+          "minLength": 1,
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#\\s]+",
+          "description": "The pushed authorization request endpoint. An absolute https URL; anything else is refused before any request, loopback included."
         },
         "client_id": {
           "type": "string",
@@ -93,14 +111,17 @@
           "type": "string",
           "format": "uri",
           "minLength": 1,
-          "description": "Absolute, with no fragment (RFC 6749 section 3.1.2)."
+          "pattern": "^[^\\s\\x00-\\x1f\\x7f]+$",
+          "description": "An absolute URI with no fragment (RFC 6749 section 3.1.2); the step raises not_absolute_uri or uri_has_fragment. The pattern refuses whitespace and control characters."
         },
         "scope": {
           "type": "string",
+          "minLength": 1,
           "default": "openid"
         },
         "response_type": {
           "type": "string",
+          "minLength": 1,
           "default": "code"
         },
         "state": {
@@ -142,6 +163,55 @@
           "default": null,
           "description": "For example jwt or query.jwt to ask for a JARM response. Not sent when null."
         },
+        "resource": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f\\x7f]+$"
+          },
+          "default": [],
+          "description": "Resource indicators, each an absolute URI with no fragment (RFC 8707 section 2). Sent as one resource parameter per value."
+        },
+        "prompt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Space-delimited: none, login, consent, select_account."
+        },
+        "max_age": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "default": null,
+          "description": "Seconds."
+        },
+        "claims": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "default": null,
+          "description": "The OIDC claims request; sent as its JSON serialization."
+        },
+        "acr_values": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Space-delimited, in order of preference."
+        },
+        "login_hint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "client_auth": {
           "$ref": "common.json#/types/ClientAuth"
         },
@@ -176,7 +246,9 @@
         "address": {
           "type": "string",
           "format": "uri",
-          "description": "The pushed authorization request endpoint."
+          "minLength": 1,
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#\\s]+",
+          "description": "The pushed authorization request endpoint. An absolute https URL; anything else is refused before any request, loopback included."
         },
         "client_id": {
           "type": "string",
@@ -226,7 +298,7 @@
             "string",
             "null"
           ],
-          "description": "For oauth_error, the server's error code. Otherwise a fixed message; never response content."
+          "description": "For oauth_error, the server's error code. Otherwise a fixed message. Never the raw response body."
         },
         "error_description": {
           "type": [
@@ -307,14 +379,14 @@
       "returns": "#/types/PushedAuthorizationResponse",
       "steps": [
         {
-          "does": "Check the inputs. Plain: redirect_uri is absolute and has no fragment; code_challenge and code_challenge_method are both set or both absent, and the method is S256. Signed: request is not blank. Both: client_auth carries its credential; a DPoP key comes with if_bearer; an mTLS client_auth and a binding certificate are the same certificate.",
+          "does": "Check the inputs. Both forms: address is an absolute https URL; client_id is a non-empty string; client_auth carries its credential and, for an assertion, its audience; a DPoP key comes with if_bearer; an mTLS client_auth and a binding certificate are the same certificate. Plain: redirect_uri, scope and response_type are non-empty strings; no whitespace or control character in redirect_uri or in any resource; code_challenge and code_challenge_method are both set or both absent, and the method is S256; max_age is not negative. Signed: request is not blank. A wrong type or an empty required value is refused here and is never a returned failure.",
           "raised": [
             "invalid_argument"
           ],
           "spec": [
             {
-              "ref": "RFC 6749 \u00a73.1.2",
-              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+              "ref": "RFC 9126 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc9126#section-2"
             },
             {
               "ref": "RFC 7636 \u00a74.2",
@@ -327,7 +399,36 @@
           ]
         },
         {
-          "does": "POST a form, authenticated as client_auth says, as at the token endpoint. Plain: client_id, redirect_uri, scope, response_type and each of state, nonce, code_challenge, code_challenge_method, response_mode that is set. Signed: client_id and request only. With a DPoP key: a proof for POST and this address, with no ath, carrying request.dpop_nonce when given. Each attempt has its own proof and client assertion.",
+          "does": "Plain: redirect_uri must be an absolute URI with no fragment, not even an empty one. The same rule applies to each resource.",
+          "raised": [
+            "not_absolute_uri",
+            "uri_has_fragment"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+            },
+            {
+              "ref": "RFC 8707 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
+            }
+          ]
+        },
+        {
+          "does": "Plain: response_mode query is refused when response_type includes token or id_token.",
+          "raised": [
+            "query_response_mode_forbidden"
+          ],
+          "spec": [
+            {
+              "ref": "OAuth 2.0 Multiple Response Type Encoding Practices \u00a73, \u00a75",
+              "url": "https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html"
+            }
+          ]
+        },
+        {
+          "does": "POST a form, authenticated as client_auth says, as at the token endpoint. Plain: client_id, redirect_uri, scope, response_type and each of state, nonce, code_challenge, code_challenge_method, response_mode, prompt, max_age, acr_values and login_hint that is set, claims as its JSON serialization, and one resource parameter per value. Signed: client_id and request only. With a DPoP key: a proof for POST and this address, with no ath, carrying request.dpop_nonce when given. Each attempt has its own proof and client assertion.",
           "returned": [
             "network_error"
           ],
@@ -372,7 +473,7 @@
           ]
         },
         {
-          "does": "A status outside 2xx is returned: oauth_error when the body is an OAuth error object, otherwise unexpected_status.",
+          "does": "A status outside 2xx is returned: oauth_error when the body is an OAuth error object, whose error and error_description members are copied, otherwise unexpected_status with a fixed message. The raw body is never put into the result.",
           "returned": [
             "oauth_error",
             "unexpected_status"
@@ -385,7 +486,7 @@
           ]
         },
         {
-          "does": "The body must be a JSON object with a request_uri that is a non-blank string and an expires_in that is a positive integer.",
+          "does": "The body must be a JSON object with a request_uri that is a non-blank string and an expires_in that is a positive integer; a boolean is not an integer.",
           "returned": [
             "invalid_response"
           ],

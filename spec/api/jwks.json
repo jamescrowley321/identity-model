@@ -14,6 +14,10 @@
       "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.2"
     },
     {
+      "ref": "RFC 7517 \u00a74.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.3"
+    },
+    {
       "ref": "RFC 7517 \u00a74.4",
       "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.4"
     },
@@ -41,14 +45,21 @@
   "notes": [
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "Source: spec/contract/jwks.json and py/src/py_identity_model at release/v5 17c55029 (sync/jwks.py, core/response_processors.py:423-592, core/parsers.py:241-470, core/jwks_cache.py:367-465), read 2026-12-24.",
-    "One algorithm per key (RFC 8725 section 3.1). A key that declares alg is held to it at selection (key_alg_mismatch). A key with no alg is bound, inside the cache entry of the JWK Set it came from, to the algorithm of the first token it validates; a later token using that key with another algorithm is refused with key_alg_mismatch. A key is identified by its material (kty, crv, n, e, x, y, k), not its kid. The binding is made only after a token has passed every check of the call, and it goes when the set is refetched or the cache is cleared. It is state, so it lives in the cache the caller passes to a validation call; the steps are in token-validation.json. With a null cache there is nothing to bind in, and an alg-less key is held only to the algorithm policy and its key type.",
+    "A signing key, wherever this file says it, is a key that may verify a signature: use is absent or sig, and key_ops is absent or contains verify (RFC 7517 sections 4.2 and 4.3).",
+    "One algorithm per key (RFC 8725 section 3.1) needs memory. A key that declares alg is held to it at selection (key_alg_mismatch), with no memory. A key with no alg is bound to the algorithm of the first token it validates, and a later token using that key with another algorithm is refused with key_alg_mismatch. That binding is part of the cache value the caller passes to a validation call: it sits in the cache's entry for the JWK Set the key came from, is made only after a token has passed every check of the call, and goes when the set is refetched or the cache is cleared. A key is identified by its material (kty, crv, n, e, x, y), not its kid. The steps are in token-validation.json.",
+    "UNSURE: with cache null there is nowhere to keep the binding, so one algorithm per key cannot be checked across calls for a key with no alg. As written, each call then holds such a key only to the algorithm policy and to its key type and curve, which is today's behaviour for a set that is not cached. The alternative is to refuse a key with no alg when cache is null (a new kind). RFC 8725 section 3.1 is a MUST, so this needs the owner.",
     "Kinds key_not_found, ambiguous_key, key_alg_mismatch and weak_key are the names spec/contract/jwks.json already uses. Python's TokenValidationErrorKind has one value, key_selection, for all four and for two more failures that have no exception class of their own (an empty set, a key type that does not fit alg); those two keep key_selection here.",
     "DEPARTS from today: an empty address, or one that is not an http or https URL, is raised as invalid_configuration before any request. Today it is returned as error_kind invalid_configuration. Rule: a caller mistake is raised (design.md 4.4). JwksErrorKind, the returned kinds, therefore has five members, not six, which contradicts design-python-api.md 6.2 (unchanged).",
-    "DEPARTS from today: a plaintext address refused by the policy is raised as https_required. Today it is returned as invalid_configuration. https_required is new to this capability; it is discovery's existing name for the same refusal.",
+    "DEPARTS from today: a plaintext address is raised as https_required. Today it is returned as invalid_configuration. https_required is new to this capability; it is discovery's existing name for the same refusal.",
+    "DEPARTS from today (owner, 2026-12-24): https cannot be turned off. JwksRequest has allow_http_on_loopback, default false, in place of policy, a DiscoveryPolicy of which only the two scheme fields were read. Today the default allows http on loopback and require_https=false allows it anywhere.",
+    "DEPARTS from today: key_ops is read when a key is chosen. A key whose key_ops does not contain verify never verifies a signature (RFC 7517 section 4.3), the same as a key whose use is not sig. Today key_ops is parsed and never used, so such a key verifies.",
+    "DEPARTS from today: a fetched JWK Set in which any key carries private key material (d, p, q, dp, dq, qi, oth) or is symmetric (kty oct, or k) is refused whole as invalid_document, and the error does not print the values. A server that publishes such a set has disclosed a key, and nothing it signs with it can be trusted. Today a key with d is kept as if it were public, and an oct key is kept and can verify an HS token when the caller's algorithms allow HS. Key mode is not affected: there the caller supplies the key.",
     "DEPARTS from today: jwk_from_dict is the 5.0 name of jwks_from_dict (design-python-api.md 4.2), and its failure is the typed invalid_argument, not an untyped configuration error.",
     "DEPARTS from today: select_signing_key requires alg. Today a missing header alg falls back to RS256 when the key declares none (core/parsers.py:435, :462). A JWS always carries alg (RFC 7515 section 4.1.1) and a fixed fallback is one of the fixed algorithm choices design.md 4.5 removes.",
     "UNSURE: select_signing_key has no public Python name today or in design-python-api.md 4.2; Python selects inside the validation calls (core/parsers.py find_key_by_kid). Go and Rust export it (ResolveSigningKey, resolve_signing_key). It is written as an operation so the selection order has one home. Is it public in Python 5.0, or only a shared rule?",
     "UNSURE: the size and key-count limits (524288 bytes, 100 keys) are settings of the HTTP client today (HTTPConfig.jwks_max_size, jwks_max_keys), not of the request. Left there; this file only says a larger answer is invalid_document.",
+    "Left for 5.1, noted only: two signing keys under one kid. The first that fits the token's alg is used (step 3 of select_signing_key), as today.",
+    "Left for 5.1, noted only: what a Cache-Control of no-store means for a cache that holds this result. This call returns the header and caches nothing.",
     "UNSURE: a set whose keys array is empty is a success with no keys from get_jwks, and jwks_invalid from a validation call. A non-empty set with no usable key is invalid_document. Should the empty set be invalid_document as well?"
   ],
   "types": {
@@ -69,7 +80,7 @@
             "string",
             "null"
           ],
-          "description": "Absent or sig: a signing key. Any other value: never verifies a signature. An empty string is absent."
+          "description": "Absent or sig: may verify a signature, if key_ops also allows it. Any other value: never verifies a signature. An empty string is absent."
         },
         "alg": {
           "type": [
@@ -140,7 +151,8 @@
           ],
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Absent, or a list that contains verify: may verify a signature, if use also allows it. A list without verify: never verifies a signature."
         },
         "x5c": {
           "type": [
@@ -282,22 +294,15 @@
           "pattern": "^https?://\\S+$",
           "description": "The jwks_uri."
         },
-        "policy": {
-          "oneOf": [
-            {
-              "$ref": "discovery.json#/types/DiscoveryPolicy"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Only require_https and allow_http_on_loopback are read. null: https required outside loopback."
+        "allow_http_on_loopback": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept http when the host is localhost, 127.0.0.0/8 or ::1. Anywhere else https is required and nothing turns that off."
         }
       }
     },
     "JwksErrorKind": {
-      "description": "Why the server or the network did not give a usable set. unexpected_status: a status that is not 2xx. network_error: the transport failed. invalid_json: the body is not JSON. invalid_document: too large, the wrong content type, no keys array, too many keys, or no usable key. unexpected_error: an unclassified failure.",
+      "description": "Why the server or the network did not give a usable set. unexpected_status: a status that is not 2xx. network_error: the transport failed. invalid_json: the body is not JSON. invalid_document: too large, the wrong content type, no keys array, too many keys, a key with private or symmetric material, or no usable key. unexpected_error: an unclassified failure.",
       "enum": [
         "unexpected_status",
         "network_error",
@@ -347,7 +352,7 @@
             "$ref": "#/types/JsonWebKey"
           },
           "x-guarded": true,
-          "description": "The usable keys, in the order the server listed them. Keys of every use are kept; selection ignores those that are not signing keys."
+          "description": "The usable keys, in the order the server listed them, public keys only. Keys of every use are kept; selection ignores those that may not verify a signature."
         },
         "cache_control": {
           "type": [
@@ -411,7 +416,7 @@
           ]
         },
         {
-          "does": "Check the scheme against the policy: https, or http on loopback when the policy allows it. Nothing has been sent yet.",
+          "does": "Require https, or http on loopback with allow_http_on_loopback. Nothing has been sent yet.",
           "raised": [
             "https_required"
           ]
@@ -444,6 +449,20 @@
           "spec": [
             {
               "ref": "RFC 7517 \u00a75"
+            }
+          ]
+        },
+        {
+          "does": "Refuse the whole set if any key carries private key material (d, p, q, dp, dq, qi, oth) or is symmetric (kty oct, or a k member). The error names the kid and the member, never a value.",
+          "returned": [
+            "invalid_document"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a79.2"
+            },
+            {
+              "ref": "RFC 7518 \u00a76"
             }
           ]
         },
@@ -550,7 +569,7 @@
           ]
         },
         {
-          "does": "Token without kid. Refuse alg none. Keep the signing keys (use absent or sig); none is a failure. While more than one is left, narrow to keys whose alg is absent or equal to the token's, then to keys whose kty fits the token's alg, applying each narrowing only when it leaves a key. Exactly one left is the key; several is a failure. A caller that can refetch does not refetch for this.",
+          "does": "Token without kid. Refuse alg none. Keep the signing keys: use absent or sig, and key_ops absent or containing verify. None is a failure. While more than one is left, narrow to keys whose alg is absent or equal to the token's, then to keys whose kty fits the token's alg, applying each narrowing only when it leaves a key. Exactly one left is the key; several is a failure. A caller that can refetch does not refetch for this.",
           "raised": [
             "alg_none",
             "key_not_found",
@@ -564,18 +583,24 @@
               "ref": "RFC 7517 \u00a74.2"
             },
             {
+              "ref": "RFC 7517 \u00a74.3"
+            },
+            {
               "ref": "RFC 7517 \u00a74.4"
             }
           ]
         },
         {
-          "does": "Token with kid. Keep the signing keys with that kid; a kid that names only a key of another use names no key. Among several, take the first whose kty fits the token's alg, whose alg is absent or equal, and whose crv fits an ECDSA or Ed25519/Ed448 alg; if none fits, take the first so that the next step says why.",
+          "does": "Token with kid. Keep the signing keys, as defined in step 2, with that kid; a kid that names only a key of another use, or one whose key_ops lacks verify, names no key. Among several, take the first whose kty fits the token's alg, whose alg is absent or equal, and whose crv fits an ECDSA or Ed25519/Ed448 alg; if none fits, take the first so that the next step says why.",
           "raised": [
             "key_not_found"
           ],
           "spec": [
             {
               "ref": "RFC 7517 \u00a74.2"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.3"
             },
             {
               "ref": "RFC 7517 \u00a74.5"

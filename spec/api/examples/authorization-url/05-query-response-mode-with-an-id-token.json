@@ -13,6 +13,7 @@
         "authorization_endpoint": "https://op.example/authorize",
         "client_id": "rp-1",
         "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
         "response_type": "code id_token",
         "state": "Zx3kq0b1uYt8mJ2v",
         "nonce": "n-7Rk2pLw9",
@@ -23,7 +24,7 @@
       "outcome": {
         "raised": {
           "kind": "query_response_mode_forbidden",
-          "at_step": 7,
+          "at_step": 8,
           "why": "A token or id_token returned from the authorization endpoint must not travel in the query, where it reaches server logs and the Referer header (identity-model#1223)."
         }
       }

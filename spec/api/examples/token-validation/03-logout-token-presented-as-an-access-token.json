@@ -2,7 +2,7 @@
   "$schema": "../../examples.schema.json",
   "capability": "token-validation",
   "name": "logout-token-presented-as-an-access-token",
-  "summary": "A client sends a Logout Token, signed by the same issuer for the same audience, as a bearer token.",
+  "summary": "A client sends a Logout Token, signed by the same issuer for the same audience, as a bearer token, at a service that states profile generic.",
   "calls": [
     {
       "operation": "validate_token",
@@ -12,6 +12,7 @@
           "perform_disco": true,
           "audience": "https://api.example"
         },
+        "profile": "generic",
         "issuer": "https://op.example",
         "cache": "<validation cache>"
       },

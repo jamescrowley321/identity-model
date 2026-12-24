@@ -18,7 +18,23 @@
       "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
     },
     {
+      "ref": "RFC 3986 \u00a74.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986#section-4.3"
+    },
+    {
       "ref": "OIDC Core 1.0 \u00a73.1.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a73.2.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a73.3.2.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a76.1, \u00a76.2",
       "url": "https://openid.net/specs/openid-connect-core-1_0.html"
     },
     {
@@ -46,26 +62,48 @@
       "url": "https://www.rfc-editor.org/rfc/rfc9101#section-5"
     },
     {
-      "ref": "RFC 9101 \u00a76.3",
-      "url": "https://www.rfc-editor.org/rfc/rfc9101#section-6.3"
+      "ref": "RFC 8252 \u00a77.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.1"
+    },
+    {
+      "ref": "RFC 8252 \u00a77.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
+    },
+    {
+      "ref": "RFC 9700 \u00a72.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2"
     }
   ],
   "notes": [
     "Three pure builders: the plain request, the request_uri form (after a pushed request, RFC 9126) and the request form (a signed request object, RFC 9101). Each is one computation on its arguments: no request is made and nothing is generated.",
-    "state, nonce and the PKCE challenge are optional here because the protocol layer passes everything in and decides nothing. A caller who wants them generated, always sent and checked on the way back uses start_authorization and complete_authorization (authorization-code-flow.json), where PKCE is always S256.",
+    "One set of rules for the three (identity-model#1325): the endpoint rule and the query-joining rule; the redirect_uri and resource syntax; no response_mode=query with a front-channel token; the nonce an OpenID Connect request needs; the implicit grant and an http redirect URI only by opt-in. Each operation's steps state each rule. build_authorization_url applies them to its inputs and build_jar_authorization_url to the request object's claims. build_par_authorization_url holds neither: its request was pushed, so the rules belong to the push (pushed-authorization-request.json) and its step 3 says so.",
+    "state, nonce and the PKCE challenge are optional here, except the nonce in the one case step 4 names, because the protocol layer passes everything in and decides nothing. A caller who wants them generated, always sent and checked on the way back uses start_authorization and complete_authorization (authorization-code-flow.json).",
     "Every failure is a caller mistake, so every failure is raised and there is no result with is_successful. The result is an object with one field so that it can be shown in an example; a language may return the bare URL string.",
-    "Kinds are today's: invalid_argument (InvalidArgumentError), the ProtocolParameterErrorReason values not_absolute_uri, uri_has_fragment and query_response_mode_forbidden, and the RequestObjectErrorKind values not_a_jwt, encrypted and client_id_mismatch. No kind is new.",
-    "The order of the steps of build_authorization_url is today's (core/authorize_url.py:83-129).",
-    "DEPARTS: every plain ValueError becomes a configuration error of kind invalid_argument (design.md 4.4; identity-model#1123). Seven raise sites in core/authorize_url.py.",
-    "DEPARTS: an empty client_id or response_type in build_authorization_url is invalid_argument. Today only the endpoint is checked for emptiness and an empty client_id is sent. Rule: a missing or empty input a MUST depends on is a configuration error (RFC 6749 section 4.1.1 marks both REQUIRED).",
-    "DEPARTS: code_challenge_method is the single value S256, and plain is refused with invalid_argument. Today plain is accepted (core/authorize_url.py:101-108). Rule (owner, 2026-12-24): RFC 7636 section 4.2, 'If the client is capable of using \"S256\", it MUST use \"S256\"'. The library is capable, so there is no option at the protocol layer either. The method is still stated by the caller whenever a challenge is given.",
-    "DEPARTS: build_par_authorization_url refuses an endpoint whose own query already names client_id or request_uri. Today it appends a second one (core/authorize_url.py:219-228). Rule: RFC 6749 section 3.1, a parameter MUST NOT be included more than once; build_authorization_url already applies it.",
-    "DEPARTS: build_jar_authorization_url refuses an empty endpoint or client_id, strips the endpoint's fragment and refuses an endpoint query that names a parameter it sets. Today it does none of the three (core/jar.py:262-275), so a fragment on the endpoint hides the whole request from the server. Rule: the same RFC 6749 section 3.1 MUST, and one behaviour for the three builders.",
-    "Not a departure: refusing response_mode=query with a response_type that returns token or id_token (identity-model#1223), and the absolute-URI and no-fragment checks on redirect_uri and resource (identity-model#1252, identity-model#1158), are already in release/v5 and are kept as they are. design.md section 5 lists identity-model#1223 as held until the design is approved; this file records the behaviour as the contract.",
-    "UNSURE: extra_params carries one value per name, as today (**extra_params: str). RFC 8707 section 2 allows several resource parameters. Should resource be an input of its own that takes a list?",
-    "UNSURE: request and request_uri are not reserved names in extra_params today, so build_authorization_url can be made to send either next to the plain parameters. Should they be reserved, now that each has its own builder?",
-    "UNSURE: build_par_authorization_url and build_jar_authorization_url are listed here because the brief assigns the request and request_uri forms to this capability. design-python-api.md lists them under pushed authorization requests (4.9) and request objects (4.10). If those capabilities' files also describe them, one copy should go.",
-    "UNSURE: the scope default 'openid' is kept from today. It makes every request an OpenID Connect request unless the caller says otherwise; it is not a security choice, so it keeps a default."
+    "The two specifications for a request object differ on what goes in the query, and each governs one builder. For build_jar_authorization_url, when the request is an OpenID Connect request (its scope contains openid), OIDC Core section 6.1 governs: response_type and client_id 'MUST be included using the OAuth 2.0 request syntax', 'The values for these parameters MUST match those in the Request Object', and 'a scope parameter MUST always be passed using the OAuth 2.0 request syntax containing the openid scope value'. For a request that is not OpenID Connect, RFC 9101 section 5 governs: client_id only, and anything else repeated must equal the object's value. For build_par_authorization_url, RFC 9126 section 4 governs: client_id and request_uri and nothing else, although OIDC Core section 6.2 says the same three sentences of a request_uri. A request_uri that is not from a pushed request (OIDC Core section 6.2) is sent with build_authorization_url, with request_uri in extra_params, which puts scope and response_type in the query.",
+    "Kinds reused from today: invalid_argument (InvalidArgumentError); the ProtocolParameterErrorReason values not_absolute_uri, uri_has_fragment and query_response_mode_forbidden; the RequestObjectErrorKind values not_a_jwt, encrypted and client_id_mismatch. New, each required by a ruling below: uri_scheme_not_allowed, implicit_grant_not_allowed and request_object_mismatch.",
+    "The order of the steps: caller mistakes on single inputs first, then the rules across inputs, then the URIs, then the endpoint, as today's code orders them where it has them (core/authorize_url.py:83-129).",
+    "DEPARTS: every plain ValueError becomes a configuration error of kind invalid_argument (design.md 4.4; identity-model#1123).",
+    "DEPARTS: a required parameter that is empty, null or not a string is invalid_argument, in all three builders. Today only the endpoint is checked, an empty client_id is sent, and a null client_id is sent as the text 'None' (identity-model#1325). Rule: a missing or empty input a MUST depends on is a configuration error.",
+    "DEPARTS: code_challenge_method is the single value S256, and plain is refused with invalid_argument. Today plain is accepted (core/authorize_url.py:101-108). Rule (owner, 2026-12-24): RFC 7636 section 4.2, 'If the client is capable of using \"S256\", it MUST use \"S256\"'.",
+    "DEPARTS: scope has no default. The caller states it; an explicit null sends no scope parameter. Today it defaults to openid, which silently makes every request an OpenID Connect request (identity-model#1325).",
+    "An explicit null scope is valid and sends no scope parameter: a plain OAuth request may omit scope and take the server's default (RFC 6749 section 3.3). What is not valid is saying nothing.",
+    "Loopback means the same thing here, in fapi.json and in fapi-profile.json: the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port. The conformance harness's redirect, http://localhost:8888/callback, is one.",
+    "DEPARTS: when scope contains openid and response_type includes id_token, nonce is required (invalid_argument). Today no nonce is asked for. Rule: OIDC Core sections 3.2.2.1 and 3.3.2.1 mark nonce REQUIRED when an ID Token is returned from the authorization endpoint.",
+    "DEPARTS: the absolute-URI check is more than 'has a scheme'. Today 'https:' alone, a URI with whitespace, and javascript:alert(1) pass (core/validators.py:59). Rule: RFC 6749 section 3.1.2 requires an absolute URI as RFC 3986 section 4.3 defines it; RFC 8252 section 7.1 describes the private-use scheme of a native application as a reversed domain name.",
+    "DEPARTS: endpoints must be absolute https URLs. Today any non-empty string is accepted. Rule: RFC 6749 section 3.1, the authorization server MUST require TLS on the authorization endpoint.",
+    "DEPARTS: an endpoint with a fragment is refused. Today build_authorization_url and build_par_authorization_url drop the fragment silently and build_jar_authorization_url keeps it, which hides the whole request from the server. Rule: RFC 6749 section 3.1, the endpoint URI MUST NOT include a fragment; nothing is trimmed silently.",
+    "DEPARTS: one query-joining rule for the three builders. The endpoint's query is kept; an endpoint query that names a parameter the call sets is refused. Today only build_authorization_url refuses, build_par_authorization_url appends a second client_id, and build_jar_authorization_url appends after a trailing ? or & without looking. Rule: RFC 6749 section 3.1, the query 'MUST be retained' and parameters 'MUST NOT be included more than once'.",
+    "DEPARTS: resource is a typed input that takes a list, and is no longer accepted in extra_params. Today extra_params carries one value per name. Rule: RFC 8707 section 2 allows several resource parameters.",
+    "DEPARTS: extra_params is refused when it carries request together with request_uri, a prompt that contains none with another value, or a max_age that is not a non-negative integer. Today all are sent. Rules: OIDC Core section 6 (the two are mutually exclusive) and section 3.1.2.1.",
+    "DEPARTS: a response type that includes token is refused unless allow_implicit_grant is set (new kind implicit_grant_not_allowed), and an http redirect URI to a host that is not loopback is refused unless allow_http_redirect_uri is set (new kind uri_scheme_not_allowed). Today both are built. Rule (owner's test): the specification names the safe behaviour, so it is the default and the other is an explicit opt-in, default off. RFC 9700 section 2.1.2: clients SHOULD NOT use the implicit grant or other response types issuing access tokens in the authorization response. RFC 6749 section 3.1.2.1: the redirection endpoint SHOULD require TLS.",
+    "DEPARTS: build_jar_authorization_url applies the same rules to the request object's claims (redirect_uri, resource, response_mode with response_type, nonce, the implicit grant), requires scope and response_type in the query for an OpenID Connect request, and refuses a query value that differs from the object's (new kind request_object_mismatch). Today it checks client_id only (core/jar.py:262).",
+    "Not a departure: refusing response_mode=query with a response_type that returns token or id_token (identity-model#1223) and refusing a fragment on redirect_uri and resource (identity-model#1252, identity-model#1158) are already in release/v5.",
+    "UNSURE: endpoints are https with no exception, as ruled. Other capabilities take a discovery policy or require_https for a local test server on http; these builders have no such input, so a URL for an http test provider cannot be built. Is that intended?",
+    "UNSURE: an http loopback redirect URI is accepted without an input that says the client is a native application, because the builder does not know the client type. The FAPI validators take native_app for the same case. Should this builder take it too?",
+    "UNSURE: a private-use scheme must contain a period. That is how javascript: and data: are refused, and it follows RFC 8252 section 7.1; it also refuses an older application scheme such as myapp:/callback. Is a list of refused schemes wanted instead?",
+    "UNSURE: the nonce rule is applied when scope contains openid. A response_type that includes id_token without the openid scope is not a valid OpenID Connect request and is built as given. Should it be refused?",
+    "UNSURE: build_par_authorization_url cannot apply the redirect_uri, resource and response-mode rules, having none of those values. Whether push_authorization_request applies them is for pushed-authorization-request.json, which this file does not edit.",
+    "UNSURE: build_par_authorization_url and build_jar_authorization_url are listed here because the brief assigns the request and request_uri forms to this capability; design-python-api.md lists them under 4.9 and 4.10. request-object.json and pushed-authorization-request.json do not describe them today."
   ],
   "types": {
     "AuthorizationUrl": {
@@ -88,8 +126,24 @@
       ],
       "description": "RFC 7636 section 4.2: a client capable of S256 MUST use it, so it is the only value. Stated whenever a challenge is given."
     },
+    "Scope": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "Space-delimited scope values, stated by the caller. There is no default. An explicit null sends no scope parameter. A value that contains openid makes the request an OpenID Connect request."
+    },
+    "Resources": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Resource indicators, one resource parameter each (RFC 8707 section 2)."
+    },
     "ExtraParameters": {
-      "description": "Further request parameters, one value per name. A name the builder sets itself is refused. A resource value must be an absolute URI without a fragment (RFC 8707 section 2).",
+      "description": "Further request parameters, one value per name. Refused: a name a typed input sets; request together with request_uri; a prompt that contains none with another value; a max_age that is not a non-negative integer.",
       "type": "object",
       "additionalProperties": {
         "type": "string"
@@ -104,8 +158,25 @@
             "state",
             "nonce",
             "code_challenge",
-            "code_challenge_method"
+            "code_challenge_method",
+            "resource"
           ]
+        }
+      },
+      "not": {
+        "required": [
+          "request",
+          "request_uri"
+        ]
+      },
+      "properties": {
+        "max_age": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "prompt": {
+          "type": "string",
+          "pattern": "^(none|(?!(.* )?none( .*)?$).+)$"
         }
       }
     }
@@ -124,7 +195,7 @@
           },
           "required": "always",
           "missing": "Raised: invalid_argument.",
-          "summary": "May carry a query of its own, which is kept. A fragment is dropped.",
+          "summary": "An absolute https URL without a fragment. Its own query is kept.",
           "spec": [
             {
               "ref": "RFC 6749 \u00a73.1",
@@ -154,8 +225,7 @@
             "minLength": 1
           },
           "required": "always",
-          "missing": "Raised: not_absolute_uri.",
-          "summary": "An absolute URI without a fragment. Any scheme, so a native application's private-use scheme is accepted.",
+          "missing": "Raised: invalid_argument.",
           "spec": [
             {
               "ref": "RFC 6749 \u00a73.1.2",
@@ -169,12 +239,14 @@
         },
         {
           "name": "scope",
-          "type": {
-            "type": "string"
-          },
-          "required": "optional",
-          "default": "openid",
+          "type": "#/types/Scope",
+          "required": "always",
+          "missing": "Raised: invalid_argument. There is no default.",
           "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.3"
+            },
             {
               "ref": "OIDC Core 1.0 \u00a73.1.2.1",
               "url": "https://openid.net/specs/openid-connect-core-1_0.html"
@@ -217,17 +289,19 @@
         {
           "name": "nonce",
           "type": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string",
+            "minLength": 1
           },
-          "required": "optional",
-          "default": null,
-          "summary": "Absent: no nonce parameter is sent.",
+          "required": "conditional",
+          "condition": "scope contains openid and response_type includes id_token",
+          "missing": "Raised: invalid_argument. Otherwise optional: absent, no nonce parameter is sent.",
           "spec": [
             {
-              "ref": "OIDC Core 1.0 \u00a73.1.2.1",
+              "ref": "OIDC Core 1.0 \u00a73.2.2.1",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a73.3.2.1",
               "url": "https://openid.net/specs/openid-connect-core-1_0.html"
             }
           ]
@@ -253,11 +327,23 @@
           "type": "#/types/CodeChallengeMethod",
           "required": "conditional",
           "condition": "code_challenge is given",
-          "missing": "Raised: invalid_argument. There is no default method.",
+          "missing": "Raised: invalid_argument.",
           "spec": [
             {
-              "ref": "RFC 7636 \u00a74.3",
-              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"
+              "ref": "RFC 7636 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+            }
+          ]
+        },
+        {
+          "name": "resource",
+          "type": "#/types/Resources",
+          "required": "optional",
+          "default": [],
+          "spec": [
+            {
+              "ref": "RFC 8707 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
             }
           ]
         },
@@ -266,11 +352,39 @@
           "type": "#/types/ExtraParameters",
           "required": "optional",
           "default": {},
-          "summary": "For example response_mode, prompt, max_age, resource.",
+          "summary": "For example response_mode, prompt, max_age, request_uri."
+        },
+        {
+          "name": "allow_implicit_grant",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Opt in to a response type that returns an access token from the authorization endpoint. Off: such a request is refused.",
           "spec": [
             {
-              "ref": "RFC 8707 \u00a72",
-              "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
+              "ref": "RFC 9700 \u00a72.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2"
+            }
+          ]
+        },
+        {
+          "name": "allow_http_redirect_uri",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Opt in to an http redirect URI whose host is not loopback (127.0.0.1, [::1] or localhost, any port). Off: it is refused. A loopback http URI needs no opt-in.",
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2.1"
+            },
+            {
+              "ref": "RFC 8252 \u00a77.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
             }
           ]
         }
@@ -278,7 +392,7 @@
       "returns": "#/types/AuthorizationUrl",
       "steps": [
         {
-          "does": "Require a non-empty authorization_endpoint, client_id and response_type.",
+          "does": "Require authorization_endpoint, client_id, redirect_uri and response_type to be non-empty strings, and scope to be stated: a non-empty string or an explicit null. A null or a value of another type is never turned into text.",
           "raised": [
             "invalid_argument"
           ],
@@ -290,9 +404,19 @@
           ]
         },
         {
-          "does": "Refuse an extra_params name that the builder sets itself: client_id, redirect_uri, scope, response_type, state, nonce, code_challenge, code_challenge_method.",
+          "does": "extra_params: refuse a name a typed input sets (client_id, redirect_uri, scope, response_type, state, nonce, code_challenge, code_challenge_method, resource); request together with request_uri; a prompt that contains none with another value; a max_age that is not a non-negative integer.",
           "raised": [
             "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.2.1",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a76.1, \u00a76.2",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            }
           ]
         },
         {
@@ -312,20 +436,53 @@
           ]
         },
         {
-          "does": "Require redirect_uri to be an absolute URI with no fragment, not even an empty one.",
+          "does": "An OpenID Connect request (scope contains openid) whose response_type includes id_token must have a nonce.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.2.2.1",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a73.3.2.1",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            }
+          ]
+        },
+        {
+          "does": "redirect_uri: an absolute URI, that is a scheme followed by an authority or a path (RFC 3986 section 4.3), with no whitespace or control character, so 'https:' alone and a bare path are refused (not_absolute_uri); no fragment, not even an empty one (uri_has_fragment). The scheme is https with a host; or a private-use scheme that contains a period, for a native application (RFC 8252 section 7.1), so javascript: and data: are refused; or http to a loopback host, which is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port, the one case where http is accepted without being asked for. http to any other host is refused unless allow_http_redirect_uri is set (uri_scheme_not_allowed).",
           "raised": [
             "not_absolute_uri",
-            "uri_has_fragment"
+            "uri_has_fragment",
+            "uri_scheme_not_allowed"
           ],
           "spec": [
             {
               "ref": "RFC 6749 \u00a73.1.2",
               "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+            },
+            {
+              "ref": "RFC 6749 \u00a73.1.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2.1"
+            },
+            {
+              "ref": "RFC 8252 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.1"
+            },
+            {
+              "ref": "RFC 8252 \u00a77.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
+            },
+            {
+              "ref": "RFC 8252 \u00a78.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-8.3"
             }
           ]
         },
         {
-          "does": "Apply the same rule to a resource in extra_params.",
+          "does": "resource: each value an absolute URI with no fragment.",
           "raised": [
             "not_absolute_uri",
             "uri_has_fragment"
@@ -338,7 +495,7 @@
           ]
         },
         {
-          "does": "Drop the endpoint's fragment. Refuse an endpoint whose own query already names a parameter this request sets, reserved or extra.",
+          "does": "authorization_endpoint: an absolute https URL with a host, no whitespace or control character, and no fragment. An endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (every typed input that is given and every extra_params name).",
           "raised": [
             "invalid_argument"
           ],
@@ -350,7 +507,7 @@
           ]
         },
         {
-          "does": "Refuse response_mode=query, in extra_params or in the endpoint's query, when response_type includes token or id_token.",
+          "does": "Refuse response_mode=query, in extra_params or in the endpoint's query, when the response type includes token or id_token.",
           "raised": [
             "query_response_mode_forbidden"
           ],
@@ -362,7 +519,19 @@
           ]
         },
         {
-          "does": "Append client_id, redirect_uri, scope and response_type, then state, nonce, code_challenge and code_challenge_method when given, then extra_params, form-encoded, to the endpoint's query. Return the URL."
+          "does": "Refuse a response type that returns an access token from the authorization endpoint (response_type includes token) unless allow_implicit_grant is set.",
+          "raised": [
+            "implicit_grant_not_allowed"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9700 \u00a72.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2"
+            }
+          ]
+        },
+        {
+          "does": "Append client_id, redirect_uri, scope when not null, and response_type; then state, nonce, code_challenge and code_challenge_method when given; then one resource per value; then extra_params; form-encoded, after the endpoint's query. Return the URL."
         }
       ]
     },
@@ -378,7 +547,14 @@
             "minLength": 1
           },
           "required": "always",
-          "missing": "Raised: invalid_argument."
+          "missing": "Raised: invalid_argument.",
+          "summary": "An absolute https URL without a fragment. Its own query is kept.",
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1"
+            }
+          ]
         },
         {
           "name": "client_id",
@@ -415,13 +591,13 @@
       "returns": "#/types/AuthorizationUrl",
       "steps": [
         {
-          "does": "Require authorization_endpoint, client_id and request_uri to be non-empty strings.",
+          "does": "Require authorization_endpoint, client_id and request_uri to be non-empty strings. A null or a value of another type is never turned into text.",
           "raised": [
             "invalid_argument"
           ]
         },
         {
-          "does": "Drop the endpoint's fragment. Refuse an endpoint whose own query already names client_id or request_uri.",
+          "does": "authorization_endpoint: an absolute https URL with a host, no whitespace or control character, and no fragment. An endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (client_id, request_uri).",
           "raised": [
             "invalid_argument"
           ],
@@ -433,7 +609,10 @@
           ]
         },
         {
-          "does": "Append exactly client_id and request_uri to the endpoint's query. No other authorization parameter is repeated on the front channel. Return the URL.",
+          "does": "The shared rules on redirect_uri, resource, response_mode with a front-channel token, nonce and the implicit grant have nothing to apply to here: this call holds none of those values. They were pushed, and are checked where the request is pushed."
+        },
+        {
+          "does": "Append exactly client_id and request_uri after the endpoint's query. No scope, response_type or other authorization parameter is repeated on the front channel: RFC 9126 governs this URL, not OIDC Core section 6.2. Return the URL.",
           "spec": [
             {
               "ref": "RFC 9126 \u00a74",
@@ -459,7 +638,14 @@
             "minLength": 1
           },
           "required": "always",
-          "missing": "Raised: invalid_argument."
+          "missing": "Raised: invalid_argument.",
+          "summary": "An absolute https URL without a fragment. Its own query is kept.",
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1"
+            }
+          ]
         },
         {
           "name": "client_id",
@@ -469,7 +655,7 @@
           },
           "required": "always",
           "missing": "Raised: invalid_argument.",
-          "summary": "Sent as a query parameter and compared with the request object's client_id claim.",
+          "summary": "Sent in the query and compared with the request object's client_id claim.",
           "spec": [
             {
               "ref": "RFC 9101 \u00a75",
@@ -485,42 +671,72 @@
             "x-secret": true
           },
           "required": "always",
-          "missing": "Raised: not_a_jwt.",
-          "summary": "A signed request object, as create_request_object returns it. Its signature is not checked here: the client made it."
+          "missing": "Raised: invalid_argument.",
+          "summary": "A signed request object, as create_request_object returns it. Its signature is not checked here: the client made it. Its claims are read."
         },
         {
           "name": "scope",
           "type": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string",
+            "minLength": 1
           },
-          "required": "optional",
-          "default": null,
-          "summary": "Given: repeated outside the request object.",
+          "required": "conditional",
+          "condition": "the request object's scope contains openid",
+          "missing": "Raised: invalid_argument. Otherwise optional; given, it must equal the object's scope.",
           "spec": [
             {
-              "ref": "RFC 9101 \u00a76.3",
-              "url": "https://www.rfc-editor.org/rfc/rfc9101#section-6.3"
+              "ref": "OIDC Core 1.0 \u00a76.1, \u00a76.2",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
             }
           ]
         },
         {
           "name": "response_type",
           "type": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string",
+            "minLength": 1
           },
-          "required": "optional",
-          "default": null,
-          "summary": "Given: repeated outside the request object.",
+          "required": "conditional",
+          "condition": "the request object's scope contains openid",
+          "missing": "Raised: invalid_argument. Otherwise optional; given, it must equal the object's response_type.",
           "spec": [
             {
-              "ref": "RFC 9101 \u00a76.3",
-              "url": "https://www.rfc-editor.org/rfc/rfc9101#section-6.3"
+              "ref": "OIDC Core 1.0 \u00a76.1, \u00a76.2",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            }
+          ]
+        },
+        {
+          "name": "allow_implicit_grant",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Opt in to a response type that returns an access token from the authorization endpoint. Off: such a request is refused.",
+          "spec": [
+            {
+              "ref": "RFC 9700 \u00a72.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2"
+            }
+          ]
+        },
+        {
+          "name": "allow_http_redirect_uri",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Opt in to an http redirect URI whose host is not loopback (127.0.0.1, [::1] or localhost, any port). Off: it is refused. A loopback http URI needs no opt-in.",
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2.1"
+            },
+            {
+              "ref": "RFC 8252 \u00a77.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
             }
           ]
         }
@@ -528,7 +744,7 @@
       "returns": "#/types/AuthorizationUrl",
       "steps": [
         {
-          "does": "Require a non-empty authorization_endpoint and client_id.",
+          "does": "Require authorization_endpoint, client_id and request_object to be non-empty strings, and scope and response_type, when given, likewise. A null or a value of another type is never turned into text.",
           "raised": [
             "invalid_argument"
           ]
@@ -536,8 +752,8 @@
         {
           "does": "Read the request object without verifying it. Refuse a compact JWE, anything that is not a JWT with a claims object, and a client_id claim that is absent or is not client_id.",
           "raised": [
-            "not_a_jwt",
             "encrypted",
+            "not_a_jwt",
             "client_id_mismatch"
           ],
           "spec": [
@@ -548,7 +764,83 @@
           ]
         },
         {
-          "does": "Drop the endpoint's fragment. Refuse an endpoint whose own query already names client_id, request, or a scope or response_type that is given.",
+          "does": "An OpenID Connect request (the object's scope contains openid) must be given scope and response_type (invalid_argument). For any request, a scope or response_type that is given must equal the object's claim (request_object_mismatch).",
+          "raised": [
+            "invalid_argument",
+            "request_object_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a76.1, \u00a76.2",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            },
+            {
+              "ref": "RFC 9101 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9101#section-5"
+            }
+          ]
+        },
+        {
+          "does": "An OpenID Connect request whose response_type claim includes id_token must have a nonce claim.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.2.2.1",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a73.3.2.1",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            }
+          ]
+        },
+        {
+          "does": "The object's redirect_uri claim, when present: an absolute URI, that is a scheme followed by an authority or a path (RFC 3986 section 4.3), with no whitespace or control character, so 'https:' alone and a bare path are refused (not_absolute_uri); no fragment, not even an empty one (uri_has_fragment). The scheme is https with a host; or a private-use scheme that contains a period, for a native application (RFC 8252 section 7.1), so javascript: and data: are refused; or http to a loopback host, which is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port, the one case where http is accepted without being asked for. http to any other host is refused unless allow_http_redirect_uri is set (uri_scheme_not_allowed).",
+          "raised": [
+            "not_absolute_uri",
+            "uri_has_fragment",
+            "uri_scheme_not_allowed"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+            },
+            {
+              "ref": "RFC 6749 \u00a73.1.2.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2.1"
+            },
+            {
+              "ref": "RFC 8252 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.1"
+            },
+            {
+              "ref": "RFC 8252 \u00a77.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
+            },
+            {
+              "ref": "RFC 8252 \u00a78.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-8.3"
+            }
+          ]
+        },
+        {
+          "does": "The object's resource claim, when present, one value or a list: each value an absolute URI with no fragment.",
+          "raised": [
+            "not_absolute_uri",
+            "uri_has_fragment"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8707 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
+            }
+          ]
+        },
+        {
+          "does": "authorization_endpoint: an absolute https URL with a host, no whitespace or control character, and no fragment. An endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (client_id, request, and scope and response_type when given).",
           "raised": [
             "invalid_argument"
           ],
@@ -560,11 +852,39 @@
           ]
         },
         {
-          "does": "Append client_id and request, then scope and response_type when given, to the endpoint's query. Return the URL.",
+          "does": "Refuse response_mode=query, in the object's response_mode claim or in the endpoint's query, when the response type includes token or id_token.",
+          "raised": [
+            "query_response_mode_forbidden"
+          ],
           "spec": [
             {
-              "ref": "RFC 9101 \u00a76.3",
-              "url": "https://www.rfc-editor.org/rfc/rfc9101#section-6.3"
+              "ref": "OAuth 2.0 Multiple Response Type Encoding Practices \u00a73, \u00a75",
+              "url": "https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html"
+            }
+          ]
+        },
+        {
+          "does": "Refuse a response type that returns an access token from the authorization endpoint (the object's response_type claim includes token) unless allow_implicit_grant is set.",
+          "raised": [
+            "implicit_grant_not_allowed"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9700 \u00a72.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2"
+            }
+          ]
+        },
+        {
+          "does": "Append client_id and request, then scope and response_type when given, after the endpoint's query. Return the URL.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a76.1, \u00a76.2",
+              "url": "https://openid.net/specs/openid-connect-core-1_0.html"
+            },
+            {
+              "ref": "RFC 9101 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9101#section-5"
             }
           ]
         }

@@ -4,7 +4,7 @@
   "name": "redirect-uri-with-a-fragment",
   "summary": "The caller passes a redirect URI that has a fragment.",
   "shows": [
-    "A configuration error with a kind, before any request. A missing redirect_uri raised a plain ValueError in 4.x (identity-model#1123)."
+    "A typed kind, before any request, the same one build_authorization_url raises for the same mistake."
   ],
   "calls": [
     {
@@ -28,8 +28,8 @@
       },
       "outcome": {
         "raised": {
-          "kind": "invalid_argument",
-          "at_step": 1,
+          "kind": "uri_has_fragment",
+          "at_step": 2,
           "why": "RFC 6749 section 3.1.2: the redirection endpoint URI MUST NOT include a fragment component."
         }
       }

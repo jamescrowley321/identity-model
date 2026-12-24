@@ -2,9 +2,10 @@
   "$schema": "../../examples.schema.json",
   "capability": "discovery",
   "name": "token-endpoint-on-another-host",
-  "summary": "The document is the right issuer's, and its token endpoint is on a host the caller did not allow.",
+  "summary": "The document is the right issuer's, and its token endpoint is on another host.",
   "shows": [
-    "The caller names the other host and the same document is accepted."
+    "No specification requires endpoints to be on the issuer's host, so by default the document is accepted. Today it is refused by default.",
+    "require_same_authority is hardening the caller opts into; with it the caller can name other hosts."
   ],
   "calls": [
     {
@@ -17,39 +18,11 @@
       },
       "outcome": {
         "returned": {
-          "is_successful": false,
-          "error": "token_endpoint authority 'https://tokens.elsewhere.example' does not match expected authorities: ['https://op.example']",
-          "error_kind": "invalid_document",
-          "status_code": null,
-          "missing_fields": [],
-          "requested_issuer": null,
-          "returned_issuer": null,
-          "cache_control": null
-        }
-      }
-    },
-    {
-      "operation": "get_discovery_document",
-      "given": "The same document.",
-      "inputs": {
-        "disco_doc_req": {
-          "issuer": "https://op.example",
-          "policy": {
-            "additional_endpoint_base_addresses": [
-              "https://tokens.elsewhere.example"
-            ]
-          }
-        }
-      },
-      "outcome": {
-        "returned": {
           "is_successful": true,
           "error": null,
           "error_kind": null,
           "status_code": null,
           "missing_fields": [],
-          "requested_issuer": null,
-          "returned_issuer": null,
           "cache_control": "max-age=3600",
           "issuer": "https://op.example",
           "jwks_uri": "https://op.example/jwks",
@@ -69,7 +42,117 @@
           "code_challenge_methods_supported": [
             "S256"
           ],
-          "authorization_response_iss_parameter_supported": true
+          "authorization_response_iss_parameter_supported": true,
+          "response_modes_supported": [
+            "query",
+            "fragment"
+          ],
+          "grant_types_supported": [
+            "authorization_code",
+            "implicit"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "client_secret_basic"
+          ],
+          "claim_types_supported": [
+            "normal"
+          ],
+          "claims_parameter_supported": false,
+          "request_parameter_supported": false,
+          "request_uri_parameter_supported": true,
+          "require_request_uri_registration": false,
+          "require_pushed_authorization_requests": false,
+          "tls_client_certificate_bound_access_tokens": false,
+          "backchannel_logout_supported": false,
+          "backchannel_logout_session_supported": false
+        }
+      }
+    },
+    {
+      "operation": "get_discovery_document",
+      "given": "The same document.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example",
+          "policy": {
+            "require_same_authority": true
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "token_endpoint authority 'https://tokens.elsewhere.example' does not match expected authorities: ['https://op.example']",
+          "error_kind": "invalid_document",
+          "status_code": null,
+          "missing_fields": [],
+          "cache_control": null
+        }
+      }
+    },
+    {
+      "operation": "get_discovery_document",
+      "given": "The same document.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example",
+          "policy": {
+            "require_same_authority": true,
+            "additional_endpoint_base_addresses": [
+              "https://tokens.elsewhere.example"
+            ]
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "status_code": null,
+          "missing_fields": [],
+          "cache_control": "max-age=3600",
+          "issuer": "https://op.example",
+          "jwks_uri": "https://op.example/jwks",
+          "authorization_endpoint": "https://op.example/authorize",
+          "token_endpoint": "https://tokens.elsewhere.example/token",
+          "userinfo_endpoint": "https://op.example/userinfo",
+          "response_types_supported": [
+            "code"
+          ],
+          "subject_types_supported": [
+            "public"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "authorization_response_iss_parameter_supported": true,
+          "response_modes_supported": [
+            "query",
+            "fragment"
+          ],
+          "grant_types_supported": [
+            "authorization_code",
+            "implicit"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "client_secret_basic"
+          ],
+          "claim_types_supported": [
+            "normal"
+          ],
+          "claims_parameter_supported": false,
+          "request_parameter_supported": false,
+          "request_uri_parameter_supported": true,
+          "require_request_uri_registration": false,
+          "require_pushed_authorization_requests": false,
+          "tls_client_certificate_bound_access_tokens": false,
+          "backchannel_logout_supported": false,
+          "backchannel_logout_session_supported": false
         }
       }
     }

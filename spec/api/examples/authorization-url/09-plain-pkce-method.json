@@ -14,6 +14,7 @@
         "authorization_endpoint": "https://op.example/authorize",
         "client_id": "rp-1",
         "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
         "state": "Zx3kq0b1uYt8mJ2v",
         "code_challenge": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
         "code_challenge_method": "plain"

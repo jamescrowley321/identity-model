@@ -4,7 +4,7 @@
   "name": "no-time-window-stated",
   "summary": "The caller passes a replay cache and leaves the proof's time window out.",
   "shows": [
-    "4.x filled in 60 and 30 seconds. RFC 9449 section 11.1 requires a limit and names no number, so in 5.0 the caller states both ends and the options schema rejects a value without them."
+    "4.x filled in 60 seconds of age and 30 of leeway. RFC 9449 section 11.1 requires a limit and names no number, so in 5.0 the caller states both ends and the options schema rejects a value without them."
   ],
   "inputs_valid": false,
   "calls": [
@@ -27,7 +27,7 @@
         "raised": {
           "kind": "invalid_argument",
           "at_step": 1,
-          "why": "max_age_seconds and iat_leeway_seconds are required and have no default. The proof is not looked at."
+          "why": "max_age_seconds and max_future_seconds are required and have no default. The proof is not looked at."
         }
       }
     }

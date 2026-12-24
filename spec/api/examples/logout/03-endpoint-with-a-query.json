@@ -1,0 +1,69 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout",
+  "name": "endpoint-with-a-query",
+  "summary": "The provider's end-session endpoint has a query of its own.",
+  "shows": [
+    "The endpoint's query is kept and the extra parameter goes last."
+  ],
+  "calls": [
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end?tenant=acme",
+        "client_id": "rp-1",
+        "ui_locales": "de en",
+        "extra_params": {
+          "federated": "true"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/session/end?tenant=acme&client_id=rp-1&ui_locales=de+en&federated=true"
+        }
+      }
+    },
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end?tenant=acme#top",
+        "client_id": "rp-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 5,
+          "why": "An endpoint with a fragment is refused, not trimmed. Today the fragment is dropped silently."
+        }
+      }
+    },
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end?client_id=rp-9",
+        "client_id": "rp-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 5,
+          "why": "The endpoint's query already names client_id. Today a second one is appended."
+        }
+      }
+    },
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "http://op.example/session/end",
+        "client_id": "rp-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 5,
+          "why": "RP-Initiated Logout section 2.1: the end_session_endpoint MUST use the https scheme."
+        }
+      }
+    }
+  ]
+}

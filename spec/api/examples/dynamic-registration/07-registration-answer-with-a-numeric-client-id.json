@@ -1,12 +1,16 @@
 {
   "$schema": "../../examples.schema.json",
   "capability": "dynamic-registration",
-  "name": "registration-answer-without-client-id",
-  "summary": "The server answers 201 with metadata and no client_id.",
+  "name": "registration-answer-with-a-numeric-client-id",
+  "summary": "The server answers 201 with a client_id that is a number.",
+  "shows": [
+    "4.x accepted 123 and put it on the result. An answer with no client_id is refused the same way.",
+    "The error text is fixed and holds nothing of the body."
+  ],
   "calls": [
     {
       "operation": "register_client",
-      "given": "The endpoint answers 201 {\"redirect_uris\": [\"https://rp.example/callback\"]}.",
+      "given": "The endpoint answers 201 {\"client_id\": 123, \"redirect_uris\": [\"https://rp.example/callback\"]}.",
       "inputs": {
         "request": {
           "address": "https://op.example/register",
@@ -31,7 +35,7 @@
       "outcome": {
         "returned": {
           "is_successful": false,
-          "error": "The registration response has no client_id",
+          "error": "The registration response has no string client_id",
           "error_description": null,
           "error_kind": "invalid_response",
           "status_code": 201,

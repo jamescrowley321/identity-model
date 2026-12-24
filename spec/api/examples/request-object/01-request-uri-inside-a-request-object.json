@@ -29,7 +29,7 @@
       "outcome": {
         "raised": {
           "kind": "forbidden_claim",
-          "at_step": 4,
+          "at_step": 7,
           "why": "RFC 9101 section 4: request and request_uri parameters MUST NOT be included in Request Objects."
         }
       }

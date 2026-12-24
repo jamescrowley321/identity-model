@@ -4,8 +4,7 @@
   "name": "issuer-differs-by-a-trailing-slash",
   "summary": "The document's issuer is the requested issuer plus a slash.",
   "shows": [
-    "The comparison is code point for code point (OIDC Discovery 1.0 section 4.3). No policy field relaxes it.",
-    "Returned, as today; whether it should raise is an UNSURE note in discovery.json."
+    "No policy field relaxes the comparison."
   ],
   "calls": [
     {
@@ -17,15 +16,10 @@
         }
       },
       "outcome": {
-        "returned": {
-          "is_successful": false,
-          "error": "Discovery document issuer 'https://op.example/' does not match the requested issuer 'https://op.example'",
-          "error_kind": "issuer_mismatch",
-          "status_code": null,
-          "missing_fields": [],
-          "requested_issuer": "https://op.example",
-          "returned_issuer": "https://op.example/",
-          "cache_control": null
+        "raised": {
+          "kind": "issuer_mismatch",
+          "at_step": 6,
+          "why": "The comparison is code point for code point (OIDC Discovery 1.0 section 4.3). It is a failed security check, so it is raised, with the requested and the returned issuer as detail, and there is no document to read. Today it is returned."
         }
       }
     }

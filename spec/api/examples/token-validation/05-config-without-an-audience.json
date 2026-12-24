@@ -2,9 +2,9 @@
   "$schema": "../../examples.schema.json",
   "capability": "token-validation",
   "name": "config-without-an-audience",
-  "summary": "A caller builds a config with no audience.",
+  "summary": "A caller states neither the profile nor the audience.",
   "shows": [
-    "The config is also invalid against the TokenValidationConfig schema."
+    "The config is also invalid against the TokenValidationConfig schema, and profile is a required input."
   ],
   "inputs_valid": false,
   "calls": [
@@ -22,7 +22,7 @@
         "raised": {
           "kind": "invalid_argument",
           "at_step": 1,
-          "why": "The audience check is a MUST (RFC 9068 section 4), so the input it depends on is required. Today the call proceeds and accepts a token that has no aud."
+          "why": "Both are required and neither has a default. Nothing is fetched. Today the call proceeds and accepts a token that has no aud."
         }
       }
     }

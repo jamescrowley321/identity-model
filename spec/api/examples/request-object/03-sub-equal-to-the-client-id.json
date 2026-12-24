@@ -1,0 +1,37 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "request-object",
+  "name": "sub-equal-to-the-client-id",
+  "summary": "The caller adds sub with the client's own ID.",
+  "shows": [
+    "With iss and sub both the client ID, the object would have the shape of a client authentication assertion (RFC 7523). 4.x signed it."
+  ],
+  "calls": [
+    {
+      "operation": "create_request_object",
+      "inputs": {
+        "private_key": "<client signing key, P-256>",
+        "algorithm": "ES256",
+        "client_id": "rp-1",
+        "audience": "https://op.example",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "code_challenge_method": "S256",
+        "kid": "rp-key-1",
+        "extra_claims": {
+          "sub": "rp-1"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 8,
+          "why": "RFC 9101 section 10.8: never use the client ID as the sub value in a Request Object."
+        }
+      }
+    }
+  ]
+}

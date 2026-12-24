@@ -5,7 +5,8 @@
   "summary": "private_key_jwt for authentication with tokens bound to a client certificate, against a server that does not offer DPoP.",
   "shows": [
     "identity-model#1083, and gap 1 (a) and (c): today this pairing cannot be written, and a private_key_jwt profile is refused when the server has no DPoP.",
-    "The binding check looks at binding.certificate and at tls_client_certificate_bound_access_tokens, and at nothing else."
+    "The binding check looks at binding.certificate and at tls_client_certificate_bound_access_tokens, and at nothing else.",
+    "The metadata has no mtls_endpoint_aliases. That is not a violation: the flow uses the ordinary endpoints with the certificate (the harness's happy-path-no-mtls-endpoint-aliases)."
   ],
   "calls": [
     {

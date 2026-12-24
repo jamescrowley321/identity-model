@@ -4,7 +4,7 @@
   "name": "no-parameters",
   "summary": "Nothing but the endpoint is known.",
   "shows": [
-    "Every parameter is optional (RP-Initiated Logout section 2), so the endpoint comes back unchanged."
+    "Every parameter is optional by itself (RP-Initiated Logout section 2), so the endpoint comes back unchanged."
   ],
   "calls": [
     {

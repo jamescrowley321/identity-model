@@ -28,6 +28,14 @@
     {
       "ref": "RFC 7636 \u00a74.2",
       "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+    },
+    {
+      "ref": "RFC 6749 \u00a73.1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+    },
+    {
+      "ref": "RFC 8707 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
     }
   ],
   "notes": [
@@ -37,6 +45,11 @@
     "DEPARTS: code_challenge_method is the single value S256; plain, or any other value, raises invalid_argument. Today any non-empty string is signed into the object (core/jar.py:92-98). RFC 7636 section 4.2: a client capable of S256 MUST use S256, and the library is capable, so there is no option (owner, 2026-12-24; design.md 4.10).",
     "DEPARTS: the algorithm is checked against the algorithm policy passed as algorithms, not the fixed SUPPORTED_SIGNING_ALGORITHMS list, and the key floor comes from the same policy (design.md 4.5, identity-brain#191). No default changes in 5.0.",
     "Kept from today: forbidden_claim (RequestObjectErrorKind; its other three values, not_a_jwt, encrypted and client_id_mismatch, are raised by build_jar_authorization_url in authorization-url.json); iat and nbf are the time of the call; jti is a fresh random value on every call; the typ header is oauth-authz-req+jwt.",
+    "DEPARTS: redirect_uri, and a resource in extra_claims (one string or a list of strings), follow the syntax rules of build_authorization_url (authorization-url.json): an absolute URI (not_absolute_uri), no fragment, not even an empty one (uri_has_fragment), and no whitespace or control character (invalid_argument). Today create_request_object checks only that redirect_uri is not empty and does not look at resource, so a relative redirect_uri and a resource with a fragment are signed into the object (authorization request audit, identity-model#1325). RFC 6749 section 3.1.2; RFC 8707 section 2: 'Its value MUST be an absolute URI, as specified by Section 4.3 of [RFC3986]. The URI MUST NOT include a fragment component.'",
+    "DEPARTS: response_mode query in extra_claims with a response_type that includes token or id_token raises query_response_mode_forbidden, as build_authorization_url does. Today it is signed into the object (identity-model#1325). OAuth 2.0 Multiple Response Type Encoding Practices sections 3 and 5.",
+    "Kept from today: not_absolute_uri, uri_has_fragment and query_response_mode_forbidden are today's ProtocolParameterErrorReason values, the ones authorization-url.json raises for the same mistakes.",
+    "DEPARTS: a sub in extra_claims that equals client_id raises invalid_argument. Today sub is not a reserved claim and is signed as given. RFC 9101 section 10.8: an attacker might try to use a Request Object 'as a client authentication JWT', and 'A simple way to prevent this is to never use the client ID as the sub value in a Request Object.' With iss already the client ID, a sub equal to it is exactly the shape of an RFC 7523 client assertion.",
+    "UNSURE: should sub be refused whatever its value? RFC 9101 section 10.8 is advice in prose, not a MUST, and names only the client ID as the value to avoid; the reserved-claim rule covers claims this call sets, and it does not set sub. So only sub equal to client_id is refused. The typ header oauth-authz-req+jwt, which this call always sets, is the same section's other mitigation.",
     "NEW KIND: weak_signing_key names what today raises WeakSigningKeyError (an RSA key under 2048 bits). invalid_argument is the kind of every other configuration error.",
     "lifetime_seconds is the lifetime argument, and RequestObjectKey.lifetime, in Python today. extra_claims is Python's **extra_claims.",
     "Every kind in this file is raised: nothing here talks to a server, and each failure is the caller's input.",
@@ -248,7 +261,7 @@
           },
           "required": "optional",
           "default": {},
-          "summary": "More authorization parameters as claims, for example response_mode or max_age."
+          "summary": "More authorization parameters as claims, for example response_mode, max_age or resource. resource is one absolute URI or a list of them. sub may not equal client_id."
         },
         {
           "name": "algorithms",
@@ -293,6 +306,47 @@
           ]
         },
         {
+          "does": "redirect_uri, and each resource in extra_claims, must hold no whitespace or control character.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+            }
+          ]
+        },
+        {
+          "does": "redirect_uri must be an absolute URI with no fragment, not even an empty one. The same rule applies to each resource in extra_claims.",
+          "raised": [
+            "not_absolute_uri",
+            "uri_has_fragment"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+            },
+            {
+              "ref": "RFC 8707 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc8707#section-2"
+            }
+          ]
+        },
+        {
+          "does": "response_mode query in extra_claims is refused when response_type includes token or id_token.",
+          "raised": [
+            "query_response_mode_forbidden"
+          ],
+          "spec": [
+            {
+              "ref": "OAuth 2.0 Multiple Response Type Encoding Practices \u00a73, \u00a75",
+              "url": "https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html"
+            }
+          ]
+        },
+        {
           "does": "extra_claims must not hold request or request_uri.",
           "raised": [
             "forbidden_claim"
@@ -305,9 +359,15 @@
           ]
         },
         {
-          "does": "extra_claims must not name a claim this call sets: iss, aud, iat, nbf, exp, jti, client_id, response_type, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method.",
+          "does": "extra_claims must not name a claim this call sets: iss, aud, iat, nbf, exp, jti, client_id, response_type, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method. A sub in extra_claims must not equal client_id.",
           "raised": [
             "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9101 \u00a710.8",
+              "url": "https://www.rfc-editor.org/rfc/rfc9101#section-10.8"
+            }
           ]
         },
         {

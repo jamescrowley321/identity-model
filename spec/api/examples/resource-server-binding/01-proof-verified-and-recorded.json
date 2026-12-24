@@ -5,7 +5,7 @@
   "summary": "A resource server verifies the proof that came with a DPoP-bound JWT access token whose cnf.jkt it has already read.",
   "shows": [
     "The query string of the request URL is not part of htu.",
-    "The replay cache and the window are the caller's, and both ends of the window are stated: here 60 seconds of age and 30 of skew, so the proof is held until iat + 90."
+    "The replay cache and the window are the caller's, and both ends of the window are stated: here 60 seconds of age and 5 seconds ahead. The proof is held until iat + 60, the last moment the window would accept it again."
   ],
   "calls": [
     {
@@ -22,7 +22,7 @@
         "options": {
           "replay_cache": "<replay cache shared by the API's processes>",
           "max_age_seconds": 60,
-          "iat_leeway_seconds": 30
+          "max_future_seconds": 5
         },
         "now": 1798153204
       },

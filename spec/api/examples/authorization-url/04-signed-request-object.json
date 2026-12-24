@@ -2,9 +2,9 @@
   "$schema": "../../examples.schema.json",
   "capability": "authorization-url",
   "name": "signed-request-object",
-  "summary": "A signed request object goes in the request parameter, with client_id, scope and response_type repeated outside it.",
+  "summary": "A signed OpenID Connect request object goes in the request parameter, with client_id, scope and response_type in the query.",
   "shows": [
-    "The second call passes the same request object with another client_id and is refused."
+    "OIDC Core section 6.1 governs this builder for an OpenID Connect request. Compare example 03, where RFC 9126 governs and nothing but client_id and request_uri is sent."
   ],
   "calls": [
     {
@@ -12,13 +12,13 @@
       "inputs": {
         "authorization_endpoint": "https://op.example/authorize",
         "client_id": "rp-1",
-        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA",
+        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6Ilp4M2txMGIxdVl0OG1KMnYiLCJub25jZSI6Im4tN1JrMnBMdzkifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA",
         "scope": "openid",
         "response_type": "code"
       },
       "outcome": {
         "returned": {
-          "url": "https://op.example/authorize?client_id=rp-1&request=eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA&scope=openid&response_type=code"
+          "url": "https://op.example/authorize?client_id=rp-1&request=eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6Ilp4M2txMGIxdVl0OG1KMnYiLCJub25jZSI6Im4tN1JrMnBMdzkifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA&scope=openid&response_type=code"
         }
       }
     },
@@ -27,13 +27,47 @@
       "inputs": {
         "authorization_endpoint": "https://op.example/authorize",
         "client_id": "rp-2",
-        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA"
+        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6Ilp4M2txMGIxdVl0OG1KMnYiLCJub25jZSI6Im4tN1JrMnBMdzkifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA",
+        "scope": "openid",
+        "response_type": "code"
       },
       "outcome": {
         "raised": {
           "kind": "client_id_mismatch",
           "at_step": 2,
           "why": "The request object's client_id claim is rp-1 and the query would say rp-2 (RFC 9101 section 5)."
+        }
+      }
+    },
+    {
+      "operation": "build_jar_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6Ilp4M2txMGIxdVl0OG1KMnYiLCJub25jZSI6Im4tN1JrMnBMdzkifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 3,
+          "why": "The object's scope contains openid, so scope and response_type must be passed in the query (OIDC Core section 6.1: 'a scope parameter MUST always be passed'). Today they are optional."
+        }
+      }
+    },
+    {
+      "operation": "build_jar_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6Ilp4M2txMGIxdVl0OG1KMnYiLCJub25jZSI6Im4tN1JrMnBMdzkifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA",
+        "scope": "openid profile",
+        "response_type": "code"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "request_object_mismatch",
+          "at_step": 3,
+          "why": "The query would say openid profile and the object says openid (OIDC Core section 6.1: 'MUST match those in the Request Object')."
         }
       }
     }

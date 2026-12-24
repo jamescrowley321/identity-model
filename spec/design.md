@@ -345,5 +345,10 @@ Answered by the owner on 2026-12-24.
 | Signed UserInfo responses | Verified in 5.0 (OIDC Core section 5.3.2); today the call fails on one |
 | PKCE `plain` | Refused in both layers: RFC 7636 section 4.2 says a client capable of `S256` MUST use it |
 | A client assertion's audience | The authorization server's issuer, stated on the assertion in a protocol call and filled from the configured issuer in a flow |
+| Access token validation profile | The caller states it, no default: `rfc9068` (RFC 9068 section 4: `typ` must be `at+jwt`, and the profile's required claims) or `generic` (other known JWT types refused) |
+| Which choices must be stated | Where the specification names or implies the safe behaviour, that is the default and the option is ordinary (clock leeway defaults to 0 and is capped; `azp` is ignored unless the caller asks, OIDC Core section 3.1.3.7 items 4 and 5). Where the specification says the application decides and both answers are legitimate, the caller states it |
+| Conformance | Every rule in the contract is held against the OpenID Foundation tests the repository runs; the contract may not make a certified test fail |
+| Error kinds on introspection and UserInfo (identity-model#1090) and the fastapi package parsing the `Authorization` scheme and building challenges itself (identity-model#1089) | Both in 5.0; the issues sorted them later, and the error rule and the middleware rule supersede that |
+| Plain http | Every endpoint address is https. One opt-in, `allow_http_on_loopback` on the HTTP client configuration, default off, allows http to `127.0.0.1`, `[::1]` and `localhost` for local test servers, DPoP included. No request or policy carries its own switch |
 | Defaults for security choices | None. Explicit is always better with security (4.10) |
 | The overall design | Approved by the owner on 2026-12-24. The per-language surface is reviewed separately, from the contract manifests in `spec/contract/` |

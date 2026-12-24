@@ -51,7 +51,9 @@
     "x-guarded: reading the field on a failed result is an error, so a refusal cannot be read as a success.",
     "x-secret: never printed or logged.",
     "x-opaque: a language-native object, described in words; not serialized.",
-    "The profile check is two operations because its client half needs no network and its server half needs the metadata; both raise profile_violation."
+    "The profile check is two operations because its client half needs no network and its server half needs the metadata; both raise profile_violation.",
+    "Held against the conformance tests the repository runs on 2026-12-24 (a reading, not a run): the flow does not require at_hash, always pushes under a FAPI profile, limits algorithms to the profile's set, and uses mTLS endpoint aliases.",
+    "Not in this file: OpenID Connect request_uri by reference (the conformance harness builds that URL itself), and a request to a resource other than UserInfo (the caller makes it, with dpop-proof.json or its certificate)."
   ],
   "types": {
     "ClientConfig": {
@@ -404,11 +406,12 @@
           ]
         },
         {
-          "does": "Read the server's metadata for client.issuer, then apply the server half of client.profile to it (fapi-profile.json, validate_fapi_profile_server). Nothing has been sent to the authorization endpoint yet.",
+          "does": "Read the server's metadata for client.issuer. The document's issuer must equal client.issuer. Then apply the server half of client.profile to it (fapi-profile.json, validate_fapi_profile_server). Nothing has been sent to the authorization endpoint yet.",
           "returned": [
             "metadata_unavailable"
           ],
           "raised": [
+            "metadata_issuer_mismatch",
             "profile_violation"
           ]
         },
@@ -421,7 +424,7 @@
           ]
         },
         {
-          "does": "Build the request: a URL, a signed request object, or a pushed request and its request_uri URL. A pushed request with a DPoP key reads its nonce from dpop_nonces and stores the one the server returns.",
+          "does": "Build the request: a URL, a signed request object, or a pushed request and its request_uri URL. A pushed request with a DPoP key reads its nonce from dpop_nonces and stores the one the server returns. Under a FAPI profile the request is always pushed (FAPI 2.0 Security Profile 5.3.3.2 item 2). With a client certificate, for authentication or for binding, the endpoints in the metadata's mtls_endpoint_aliases are used where present (RFC 8705 section 5).",
           "returned": [
             "pushed_request_failed"
           ]
@@ -584,11 +587,38 @@
           ]
         },
         {
-          "does": "Validate the ID Token: issuer, audience, the stored nonce, max_age, and at_hash against the access token. No ID Token is a failure.",
+          "does": "Validate the ID Token with id-token-validation.json validate_id_token: issuer, audience, the stored nonce and max_age. at_hash is checked against the access token when the ID Token carries it and is not required, because the token endpoint's ID Token need not carry one (OIDC Core 3.1.3.6); the flow passes access_token_issued_with_id_token false. Under a FAPI profile the allowed signing algorithms are the profile's set, for the ID Token and for a JARM response. The same cache is used throughout, so keys fetched here serve a signed UserInfo response in the next step. Every kind validate_id_token raises is raised unchanged.",
           "raised": [
             "id_token_missing",
-            "id_token_invalid",
-            "nonce_mismatch"
+            "nonce_mismatch",
+            "https_required",
+            "token_type",
+            "discovery_unavailable",
+            "discovery_invalid",
+            "issuer_mismatch",
+            "jwks_unavailable",
+            "jwks_invalid",
+            "malformed",
+            "invalid_algorithm",
+            "alg_none",
+            "key_not_found",
+            "ambiguous_key",
+            "key_selection",
+            "key_alg_mismatch",
+            "invalid_issuer",
+            "weak_key",
+            "unsupported_critical_header",
+            "invalid_signature",
+            "missing_claim",
+            "invalid_expiration",
+            "invalid_issued_at",
+            "invalid_audience",
+            "invalid_subject",
+            "claims_validation",
+            "invalid_azp",
+            "invalid_auth_time",
+            "invalid_at_hash",
+            "invalid_c_hash"
           ],
           "spec": [
             {
@@ -597,9 +627,21 @@
           ]
         },
         {
-          "does": "With fetch_userinfo: call UserInfo with the binding and the resource server's DPoP nonce, and compare sub with the ID Token's.",
+          "does": "With fetch_userinfo: call UserInfo with the binding and the resource server's DPoP nonce, and compare sub with the ID Token's. The UserInfo kinds are raised unchanged. With cache null, a signed UserInfo response needs a second key fetch.",
           "raised": [
-            "userinfo_sub_mismatch"
+            "userinfo_sub_mismatch",
+            "signed_response_unverifiable",
+            "malformed",
+            "discovery_unavailable",
+            "discovery_invalid",
+            "jwks_unavailable",
+            "jwks_invalid",
+            "invalid_signature",
+            "invalid_algorithm",
+            "invalid_issuer",
+            "invalid_audience",
+            "missing_sub",
+            "sub_mismatch"
           ],
           "spec": [
             {

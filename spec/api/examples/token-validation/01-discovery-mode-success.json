@@ -2,21 +2,23 @@
   "$schema": "../../examples.schema.json",
   "capability": "token-validation",
   "name": "discovery-mode-success",
-  "summary": "A resource server validates an access token knowing only the issuer and its own audience.",
+  "summary": "A resource server validates an RFC 9068 access token knowing only the issuer and its own audience.",
   "shows": [
+    "profile is stated; there is no default.",
     "cache is passed on every call; there is no process-wide cache.",
     "The token is not sender-constrained and required_binding is none, so no presentation is needed."
   ],
   "calls": [
     {
       "operation": "validate_token",
-      "given": "The cache is empty. The metadata and the JWK Set are fetched once and stored. The token is signed by key 2026-12.",
+      "given": "The cache is empty. The metadata and the JWK Set are fetched once and stored. The token has typ at+jwt, is signed by key 2026-12, and carries iss, exp, aud, sub, client_id, iat and jti.",
       "inputs": {
         "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
           "audience": "https://api.example"
         },
+        "profile": "rfc9068",
         "issuer": "https://op.example",
         "cache": "<validation cache>"
       },
@@ -42,6 +44,7 @@
           "perform_disco": true,
           "audience": "https://api.example"
         },
+        "profile": "rfc9068",
         "issuer": "https://op.example",
         "cache": "<validation cache>"
       },

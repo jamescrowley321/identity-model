@@ -10,7 +10,7 @@
         "id_token": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "rp-1"
+          "client_id": "rp-1"
         },
         "issuer": "https://op.example",
         "nonce": null,

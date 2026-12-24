@@ -22,7 +22,7 @@
       "outcome": {
         "raised": {
           "kind": "weak_signing_key",
-          "at_step": 6,
+          "at_step": 9,
           "why": "RFC 7518 section 3.3: a key of size 2048 bits or larger MUST be used."
         }
       }

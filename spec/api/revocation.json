@@ -6,6 +6,10 @@
   "since": "5.0",
   "spec": [
     {
+      "ref": "RFC 7009 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2"
+    },
+    {
       "ref": "RFC 7009 \u00a72.1",
       "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
     },
@@ -30,6 +34,10 @@
     "There is no invalid_response kind: a successful answer has no body to read (RFC 7009 section 2.2).",
     "DEPARTS: the five request fields client_secret, private_key_jwt, mtls, client_auth_method and their precedence rule become one client_auth value (design.md 4.3).",
     "DEPARTS: a blank client secret is a configuration error. Today a blank or whitespace-only secret counts as not provided and the request goes out as a public client (core/revocation_logic.py:40-45). A caller who names a method and gives no credential made a mistake.",
+    "DEPARTS: the address must be an absolute https URL; any other is invalid_argument before any request. Today an http address is accepted and the token and the client secret are posted to it. RFC 7009 section 2: 'Clients MUST verify that the URL is an HTTPS URL.' (identity-model#1326).",
+    "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
+    "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
+    "For 5.1, not 5.0: a backoff retry after 429 or 5xx must not resend a JWT that is meant to be used once (a DPoP proof, a client assertion); each attempt needs its own, with a new jti. 5.0 keeps today's retry behaviour for this call (identity-model#1326).",
     "UNSURE: the request has no binding field, for the reason given in introspection.json: nothing is issued here, so a binding would be an option that does nothing (design.md 4.10). design-python-api.md section 7 lists binding for TokenRevocationRequest.",
     "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
     "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
@@ -47,7 +55,9 @@
         "address": {
           "type": "string",
           "format": "uri",
-          "description": "The revocation endpoint."
+          "minLength": 1,
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#\\s]+",
+          "description": "The revocation endpoint. An absolute https URL; anything else is refused before any request, loopback included."
         },
         "token": {
           "type": "string",
@@ -94,7 +104,7 @@
             "string",
             "null"
           ],
-          "description": "For oauth_error, the server's error code. Otherwise a fixed message; never response content."
+          "description": "For oauth_error, the server's error code. Otherwise a fixed message. Never the raw response body."
         },
         "error_description": {
           "type": [
@@ -145,11 +155,15 @@
       "returns": "#/types/TokenRevocationResponse",
       "steps": [
         {
-          "does": "Check the inputs: a non-empty token; client_auth carries its credential.",
+          "does": "Check the inputs: an address that is an absolute https URL; a non-empty token; client_auth carries its credential and, for an assertion, its audience.",
           "raised": [
             "invalid_argument"
           ],
           "spec": [
+            {
+              "ref": "RFC 7009 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2"
+            },
             {
               "ref": "RFC 7009 \u00a72.1",
               "url": "https://www.rfc-editor.org/rfc/rfc7009#section-2.1"
@@ -169,7 +183,7 @@
           ]
         },
         {
-          "does": "Any 2xx status is success, and the body is not read. Any other status is returned: oauth_error when the body is an OAuth error object (unsupported_token_type, invalid_client), otherwise unexpected_status.",
+          "does": "Any 2xx status is success, and the body is not read. Any other status is returned: oauth_error when the body is an OAuth error object (unsupported_token_type, invalid_client), whose error and error_description members are copied, otherwise unexpected_status with a fixed message. The raw body is never put into the result.",
           "returned": [
             "oauth_error",
             "unexpected_status"

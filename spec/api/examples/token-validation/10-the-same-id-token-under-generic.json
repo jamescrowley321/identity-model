@@ -1,0 +1,59 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "the-same-id-token-under-generic",
+  "summary": "The same ID Token, at a service that states profile generic because its server's access tokens do not follow RFC 9068.",
+  "shows": [
+    "generic cannot tell an ID Token from an access token by typ: JWT is not on the list of other kinds. A caller who states generic accepts that, and the first call shows what it means when the audiences coincide.",
+    "reject_id_token_claims is hardening beyond the specification, off by default."
+  ],
+  "calls": [
+    {
+      "operation": "validate_token",
+      "given": "The token is validly signed, typ JWT, aud rp-1, with exp and iat.",
+      "inputs": {
+        "jwt": "<ID Token: header {alg PS256, typ JWT, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "profile": "generic",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "iss": "https://op.example",
+          "sub": "user-42",
+          "aud": "rp-1",
+          "exp": 1798156800,
+          "iat": 1798153200,
+          "nonce": "n-7Rk2pLw9",
+          "at_hash": "77QmUPtjPfzWtF2AnpK9RQ"
+        }
+      }
+    },
+    {
+      "operation": "validate_token",
+      "given": "The same token.",
+      "inputs": {
+        "jwt": "<ID Token: header {alg PS256, typ JWT, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1"
+        },
+        "profile": "generic",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>",
+        "reject_id_token_claims": true
+      },
+      "outcome": {
+        "raised": {
+          "kind": "token_type",
+          "at_step": 10,
+          "why": "The token carries nonce and at_hash, which are ID Token claims. The caller opted into refusing them."
+        }
+      }
+    }
+  ]
+}

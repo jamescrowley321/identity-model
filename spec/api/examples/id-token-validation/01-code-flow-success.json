@@ -4,7 +4,7 @@
   "name": "code-flow-success",
   "summary": "The ID Token from the token endpoint, checked against the nonce that was sent and the access token that came with it.",
   "shows": [
-    "access_token_issued_with_id_token is false for a token-endpoint ID Token: at_hash may be absent there, and a present one must match.",
+    "access_token_issued_with_id_token is stated, with no default: false for a token-endpoint ID Token, where at_hash may be absent and a present one must match. The flow layer sets it.",
     "The flow layer calls this with the nonce from the flow state; here the caller passes it."
   ],
   "calls": [
@@ -15,7 +15,7 @@
         "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "rp-1"
+          "client_id": "rp-1"
         },
         "issuer": "https://op.example",
         "nonce": "n-7Rk2pLw9",

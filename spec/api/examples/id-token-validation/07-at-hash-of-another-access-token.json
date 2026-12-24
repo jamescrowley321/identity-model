@@ -11,12 +11,13 @@
         "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "rp-1"
+          "client_id": "rp-1"
         },
         "issuer": "https://op.example",
         "nonce": "n-7Rk2pLw9",
         "cache": "<validation cache>",
-        "access_token": "attacker-substituted-token"
+        "access_token": "attacker-substituted-token",
+        "access_token_issued_with_id_token": false
       },
       "outcome": {
         "raised": {

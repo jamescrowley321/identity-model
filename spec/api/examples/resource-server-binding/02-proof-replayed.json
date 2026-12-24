@@ -21,7 +21,7 @@
         "options": {
           "replay_cache": "<replay cache shared by the API's processes>",
           "max_age_seconds": 60,
-          "iat_leeway_seconds": 30
+          "max_future_seconds": 5
         },
         "now": 1798153224
       },

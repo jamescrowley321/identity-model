@@ -22,8 +22,6 @@
           "error_kind": "unexpected_status",
           "status_code": 503,
           "missing_fields": [],
-          "requested_issuer": null,
-          "returned_issuer": null,
           "cache_control": null
         }
       }

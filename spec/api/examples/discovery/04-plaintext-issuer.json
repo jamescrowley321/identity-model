@@ -15,7 +15,85 @@
         "raised": {
           "kind": "https_required",
           "at_step": 2,
-          "why": "The caller's own URL breaks the policy, so it is the caller's mistake: raised, and nothing is sent. Today this is returned as an error kind."
+          "why": "https is required and no option turns it off. It is the caller's own URL, so it is raised and nothing is sent. Today this is returned, and require_https=false allows it."
+        }
+      }
+    },
+    {
+      "operation": "get_discovery_document",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "http://localhost:8080"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 2,
+          "why": "http on loopback is an explicit opt-in. Today it is allowed by default."
+        }
+      }
+    },
+    {
+      "operation": "get_discovery_document",
+      "given": "A development server on this machine.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "http://localhost:8080",
+          "policy": {
+            "allow_http_on_loopback": true
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "status_code": null,
+          "missing_fields": [],
+          "cache_control": "max-age=3600",
+          "issuer": "http://localhost:8080",
+          "jwks_uri": "http://localhost:8080/jwks",
+          "authorization_endpoint": "http://localhost:8080/authorize",
+          "token_endpoint": "http://localhost:8080/token",
+          "userinfo_endpoint": "http://localhost:8080/userinfo",
+          "response_types_supported": [
+            "code"
+          ],
+          "subject_types_supported": [
+            "public"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "authorization_response_iss_parameter_supported": true,
+          "response_modes_supported": [
+            "query",
+            "fragment"
+          ],
+          "grant_types_supported": [
+            "authorization_code",
+            "implicit"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "client_secret_basic"
+          ],
+          "claim_types_supported": [
+            "normal"
+          ],
+          "claims_parameter_supported": false,
+          "request_parameter_supported": false,
+          "request_uri_parameter_supported": true,
+          "require_request_uri_registration": false,
+          "require_pushed_authorization_requests": false,
+          "tls_client_certificate_bound_access_tokens": false,
+          "backchannel_logout_supported": false,
+          "backchannel_logout_session_supported": false
         }
       }
     }

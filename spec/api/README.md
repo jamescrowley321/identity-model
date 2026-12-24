@@ -35,30 +35,31 @@ One file per capability, as of 2026-12-24. `common.json` holds the types every f
 |---|---|---|---|---|
 | [`common.json`](common.json) | shared | Types shared by every capability | types only | 0 |
 | [`authorization-code-flow.json`](authorization-code-flow.json) | flows | Authorization code flow | `start_authorization`, `complete_authorization` | [18](examples/authorization-code-flow/) |
-| [`fapi-profile.json`](fapi-profile.json) | flows | FAPI 2.0 client profile | `validate_fapi_profile_client`, `validate_fapi_profile_server` | [8](examples/fapi-profile/) |
+| [`fapi-profile.json`](fapi-profile.json) | flows | FAPI 2.0 client profile | `validate_fapi_profile_client`, `validate_fapi_profile_server` | [9](examples/fapi-profile/) |
+| [`logout-flow.json`](logout-flow.json) | flows | RP-initiated logout flow | `start_logout`, `complete_logout` | [6](examples/logout-flow/) |
 | [`authorization-response.json`](authorization-response.json) | protocol | Parsing the authorization response | `parse_authorize_callback_response`, `parse_form_post_response`, `process_jarm_response` | [9](examples/authorization-response/) |
-| [`authorization-url.json`](authorization-url.json) | protocol | Authorization request URL | `build_authorization_url`, `build_par_authorization_url`, `build_jar_authorization_url` | [9](examples/authorization-url/) |
+| [`authorization-url.json`](authorization-url.json) | protocol | Authorization request URL | `build_authorization_url`, `build_par_authorization_url`, `build_jar_authorization_url` | [13](examples/authorization-url/) |
 | [`device-authorization.json`](device-authorization.json) | protocol | Device authorization grant: the device authorization request and one poll of the token endpoint | `request_device_authorization`, `poll_device_token` | [8](examples/device-authorization/) |
-| [`discovery.json`](discovery.json) | protocol | Server metadata: OIDC Discovery and RFC 8414 | `get_discovery_document` | [8](examples/discovery/) |
+| [`discovery.json`](discovery.json) | protocol | Server metadata: OIDC Discovery and RFC 8414 | `get_discovery_document` | [9](examples/discovery/) |
 | [`dpop-proof.json`](dpop-proof.json) | protocol | Creating DPoP proofs | `create_dpop_proof`, `compute_ath`, `build_dpop_headers`, `generate_dpop_key` | [7](examples/dpop-proof/) |
-| [`dynamic-registration.json`](dynamic-registration.json) | protocol | Dynamic client registration and management | `register_client`, `read_client`, `update_client`, `delete_client` | [8](examples/dynamic-registration/) |
+| [`dynamic-registration.json`](dynamic-registration.json) | protocol | Dynamic client registration and management | `register_client`, `read_client`, `update_client`, `delete_client` | [11](examples/dynamic-registration/) |
 | [`fapi.json`](fapi.json) | protocol | FAPI 2.0 validators | `validate_fapi_discovery`, `validate_fapi_authorization_request`, `validate_fapi_client_config` | [9](examples/fapi/) |
 | [`id-token-validation.json`](id-token-validation.json) | protocol | ID Token validation | `validate_id_token` | [8](examples/id-token-validation/) |
-| [`introspection.json`](introspection.json) | protocol | Token introspection, plain and signed | `introspect_token` | [8](examples/introspection/) |
-| [`jwks.json`](jwks.json) | protocol | JWK Set fetch and signing-key selection | `get_jwks`, `jwk_from_dict`, `select_signing_key` | [8](examples/jwks/) |
+| [`introspection.json`](introspection.json) | protocol | Token introspection, plain and signed | `introspect_token` | [9](examples/introspection/) |
+| [`jwks.json`](jwks.json) | protocol | JWK Set fetch and signing-key selection | `get_jwks`, `jwk_from_dict`, `select_signing_key` | [9](examples/jwks/) |
 | [`logout-token-validation.json`](logout-token-validation.json) | protocol | Back-channel Logout Token validation | `validate_logout_token` | [8](examples/logout-token-validation/) |
-| [`logout.json`](logout.json) | protocol | RP-initiated logout URL | `build_end_session_url` | [5](examples/logout/) |
+| [`logout.json`](logout.json) | protocol | RP-initiated logout URL | `build_end_session_url` | [7](examples/logout/) |
 | [`pkce.json`](pkce.json) | protocol | PKCE code verifier and S256 code challenge | `generate_code_verifier`, `generate_code_challenge`, `generate_pkce_pair` | [5](examples/pkce/) |
-| [`pushed-authorization-request.json`](pushed-authorization-request.json) | protocol | Pushed authorization requests, plain and signed | `push_authorization_request` | [8](examples/pushed-authorization-request/) |
-| [`request-object.json`](request-object.json) | protocol | Signed request objects (JAR) | `create_request_object` | [6](examples/request-object/) |
-| [`resource-server-binding.json`](resource-server-binding.json) | protocol | Checking a presented token's binding at a resource server | `verify_dpop_proof`, `check_introspection_binding`, `validate_certificate_binding`, `compute_certificate_thumbprint` | [9](examples/resource-server-binding/) |
-| [`revocation.json`](revocation.json) | protocol | Token revocation | `revoke_token` | [5](examples/revocation/) |
+| [`pushed-authorization-request.json`](pushed-authorization-request.json) | protocol | Pushed authorization requests, plain and signed | `push_authorization_request` | [10](examples/pushed-authorization-request/) |
+| [`request-object.json`](request-object.json) | protocol | Signed request objects (JAR) | `create_request_object` | [8](examples/request-object/) |
+| [`resource-server-binding.json`](resource-server-binding.json) | protocol | Checking a presented token's binding at a resource server | `verify_dpop_proof`, `check_introspection_binding`, `validate_certificate_binding`, `compute_certificate_thumbprint` | [10](examples/resource-server-binding/) |
+| [`revocation.json`](revocation.json) | protocol | Token revocation | `revoke_token` | [6](examples/revocation/) |
 | [`token-endpoint.json`](token-endpoint.json) | protocol | Token endpoint grants: authorization code, refresh token, client credentials | `request_authorization_code_token`, `refresh_token`, `request_client_credentials_token` | [11](examples/token-endpoint/) |
 | [`token-exchange.json`](token-exchange.json) | protocol | Token exchange | `exchange_token` | [8](examples/token-exchange/) |
-| [`token-validation.json`](token-validation.json) | protocol | JWT access token validation and claims validators | `validate_token`, `require_claims`, `require_claim_value`, `require_scopes`, `combine_claims_validators` | [8](examples/token-validation/) |
+| [`token-validation.json`](token-validation.json) | protocol | JWT access token validation and claims validators | `validate_token`, `require_claims`, `require_claim_value`, `require_scopes`, `combine_claims_validators` | [11](examples/token-validation/) |
 | [`userinfo.json`](userinfo.json) | protocol | UserInfo request | `get_userinfo` | [9](examples/userinfo/) |
 
-All 24 files and 190 examples were checked on 2026-12-24 by a script that validates each file against `api.schema.json`, resolves every reference between files, validates each example's inputs and returned values against the types, and checks each raised kind against the step it names. The script is not in the repository yet; adding it under `tools/` with a CI job is part of the first build story.
+All 25 files and 218 examples were checked on 2026-12-24 by a script that validates each file against `api.schema.json`, resolves every reference between files, validates each example's inputs and returned values against the types, and checks each raised kind against the step it names. The script is not in the repository yet; adding it under `tools/` with a CI job is part of the first build story.
 
 ## Examples
 

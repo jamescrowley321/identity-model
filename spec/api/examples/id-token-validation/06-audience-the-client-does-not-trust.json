@@ -4,6 +4,7 @@
   "name": "audience-the-client-does-not-trust",
   "summary": "The ID Token names this client and one other audience.",
   "shows": [
+    "aud as an array is accepted; what matters is what it holds.",
     "trusted_audiences adds to the client_id. It cannot remove the rule."
   ],
   "calls": [
@@ -14,7 +15,7 @@
         "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "rp-1"
+          "client_id": "rp-1"
         },
         "issuer": "https://op.example",
         "nonce": "n-7Rk2pLw9",
@@ -35,7 +36,7 @@
         "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "rp-1"
+          "client_id": "rp-1"
         },
         "issuer": "https://op.example",
         "nonce": "n-7Rk2pLw9",

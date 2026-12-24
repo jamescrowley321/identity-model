@@ -26,8 +26,6 @@
           "error_kind": null,
           "status_code": null,
           "missing_fields": [],
-          "requested_issuer": null,
-          "returned_issuer": null,
           "cache_control": null,
           "issuer": "https://as.example/tenant-a",
           "jwks_uri": "https://as.example/tenant-a/jwks",
@@ -47,7 +45,29 @@
           "code_challenge_methods_supported": [
             "S256"
           ],
-          "authorization_response_iss_parameter_supported": true
+          "authorization_response_iss_parameter_supported": true,
+          "response_modes_supported": [
+            "query",
+            "fragment"
+          ],
+          "grant_types_supported": [
+            "authorization_code",
+            "implicit"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "client_secret_basic"
+          ],
+          "claim_types_supported": [
+            "normal"
+          ],
+          "claims_parameter_supported": false,
+          "request_parameter_supported": false,
+          "request_uri_parameter_supported": true,
+          "require_request_uri_registration": false,
+          "require_pushed_authorization_requests": false,
+          "tls_client_certificate_bound_access_tokens": false,
+          "backchannel_logout_supported": false,
+          "backchannel_logout_session_supported": false
         }
       }
     }

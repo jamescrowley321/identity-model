@@ -1,0 +1,69 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout",
+  "name": "post-logout-redirect-uri-that-is-not-a-uri",
+  "summary": "Three post-logout redirect targets that are not absolute URIs, and a native application's that is.",
+  "shows": [
+    "Section 2 allows an alternate scheme for a native application, so no scheme is refused."
+  ],
+  "calls": [
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end",
+        "client_id": "rp-1",
+        "post_logout_redirect_uri": "/signed-out"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "not_absolute_uri",
+          "at_step": 4,
+          "why": "A path is not an absolute URI."
+        }
+      }
+    },
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end",
+        "client_id": "rp-1",
+        "post_logout_redirect_uri": "https:"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "not_absolute_uri",
+          "at_step": 4,
+          "why": "A scheme with neither an authority nor a path."
+        }
+      }
+    },
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end",
+        "client_id": "rp-1",
+        "post_logout_redirect_uri": "https://rp.example/signed-out#top"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "uri_has_fragment",
+          "at_step": 4,
+          "why": "The same check redirect_uri gets. See the UNSURE note."
+        }
+      }
+    },
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "https://op.example/session/end",
+        "client_id": "com.example.app",
+        "post_logout_redirect_uri": "com.example.app:/signed-out"
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/session/end?client_id=com.example.app&post_logout_redirect_uri=com.example.app%3A%2Fsigned-out"
+        }
+      }
+    }
+  ]
+}

@@ -4,7 +4,7 @@
   "name": "request-uri-after-a-pushed-request",
   "summary": "The request was pushed. The URL carries client_id and the request_uri and nothing else.",
   "shows": [
-    "No state, scope or redirect_uri on the front channel: they were pushed (RFC 9126 section 4)."
+    "No state, scope or redirect_uri on the front channel: they were pushed (RFC 9126 section 4 governs, not OIDC Core section 6.2)."
   ],
   "calls": [
     {
@@ -17,6 +17,21 @@
       "outcome": {
         "returned": {
           "url": "https://op.example/authorize?client_id=rp-1&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A6esc_11ACC5bwc014ltc14eY22c"
+        }
+      }
+    },
+    {
+      "operation": "build_par_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize?client_id=rp-9",
+        "client_id": "rp-1",
+        "request_uri": "urn:ietf:params:oauth:request_uri:6esc_11ACC5bwc014ltc14eY22c"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "The endpoint's query already names client_id. Today a second client_id is appended."
         }
       }
     }

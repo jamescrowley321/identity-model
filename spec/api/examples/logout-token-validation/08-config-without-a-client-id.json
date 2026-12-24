@@ -4,7 +4,7 @@
   "name": "config-without-a-client-id",
   "summary": "A caller validates a Logout Token without saying which client it is.",
   "shows": [
-    "The config is also invalid against the TokenValidationConfig schema."
+    "The config is also invalid against the LogoutTokenValidationConfig schema."
   ],
   "inputs_valid": false,
   "calls": [

@@ -13,6 +13,7 @@
         "authorization_endpoint": "https://op.example/authorize",
         "client_id": "rp-1",
         "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
         "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
       },
       "outcome": {

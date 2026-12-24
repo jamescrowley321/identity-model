@@ -1,15 +1,16 @@
 {
   "$schema": "../../examples.schema.json",
   "capability": "introspection",
-  "name": "answer-without-active",
-  "summary": "A 200 answer that is a JSON object with no active member.",
+  "name": "inactive-token-is-a-successful-answer",
+  "summary": "The token was revoked. The server answers 200 with active false.",
   "shows": [
-    "4.x returned this as a success (identity-model#782). active is REQUIRED by RFC 7662 section 2.2."
+    "is_successful is true and error_kind is null: RFC 7662 section 2.3 says this is not an error response. The answer is in claims.active.",
+    "A caller must not treat is_successful as acceptance. check_introspection_binding raises inactive for this result."
   ],
   "calls": [
     {
       "operation": "introspect_token",
-      "given": "The endpoint answers 200 {\"scope\": \"accounts:read\"}.",
+      "given": "The endpoint answers 200 {\"active\": false}.",
       "inputs": {
         "request": {
           "address": "https://op.example/introspect",
@@ -25,12 +26,14 @@
       },
       "outcome": {
         "returned": {
-          "is_successful": false,
-          "error": "The introspection response has no boolean active",
+          "is_successful": true,
+          "error": null,
           "error_description": null,
-          "error_kind": "invalid_response",
+          "error_kind": null,
           "status_code": 200,
-          "claims": null,
+          "claims": {
+            "active": false
+          },
           "jwt_claims": null
         }
       }

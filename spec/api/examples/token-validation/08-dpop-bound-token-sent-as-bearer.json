@@ -13,6 +13,7 @@
           "perform_disco": true,
           "audience": "https://api.example"
         },
+        "profile": "rfc9068",
         "issuer": "https://op.example",
         "cache": "<validation cache>",
         "presentation": {

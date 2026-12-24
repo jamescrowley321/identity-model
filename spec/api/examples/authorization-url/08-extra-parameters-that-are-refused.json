@@ -1,0 +1,90 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "extra-parameters-that-are-refused",
+  "summary": "Four extra_params values the builder will not send.",
+  "shows": [
+    "Each input also fails the ExtraParameters schema. Today all four URLs are built, except the first."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "extra_params": {
+          "state": "attacker-chosen"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "A name a typed input sets cannot be set again."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "extra_params": {
+          "request": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6Ilp4M2txMGIxdVl0OG1KMnYiLCJub25jZSI6Im4tN1JrMnBMdzkifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA",
+          "request_uri": "urn:ietf:params:oauth:request_uri:6esc_11ACC5bwc014ltc14eY22c"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "request and request_uri contradict each other (OIDC Core section 6)."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "extra_params": {
+          "prompt": "none login"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "OIDC Core section 3.1.2.1: 'If this parameter contains none with any other value, an error is returned.'"
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "extra_params": {
+          "max_age": "-1"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "max_age is a number of seconds and cannot be negative."
+        }
+      }
+    }
+  ]
+}

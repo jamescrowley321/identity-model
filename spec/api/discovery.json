@@ -18,6 +18,14 @@
       "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata"
     },
     {
+      "ref": "RFC 8414 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc8414#section-2"
+    },
+    {
+      "ref": "RFC 8414 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc8414#section-3"
+    },
+    {
       "ref": "RFC 8414 \u00a73.1",
       "url": "https://www.rfc-editor.org/rfc/rfc8414#section-3.1"
     },
@@ -35,14 +43,21 @@
     "One call fetches one document and remembers nothing. Caching belongs to the validation calls, which take a cache (token-validation.json).",
     "Source: spec/contract/discovery.json and py/src/py_identity_model at release/v5 17c55029 (sync/discovery.py, core/discovery_policy.py, core/response_processors.py:178, core/validators.py, core/error_handlers.py:83), read 2026-12-24.",
     "DEPARTS from today: a bad issuer (empty, not an http or https URL with a host, a query or fragment, a well-known URL) is raised as invalid_configuration before any request. Today it is returned as error_kind invalid_configuration. Rule: a caller mistake is raised (design.md 4.4).",
-    "DEPARTS from today: a plaintext issuer URL refused by the policy is raised as https_required before any request. Today it is returned. Same rule. https_required stays a returned kind for a URL the document advertises, which is the server's fault.",
-    "DEPARTS from today: DiscoveryErrorKind, the returned kinds, has eight members, not nine: invalid_configuration is only raised. An advertised endpoint with no host or a scheme other than http or https is returned as invalid_document; today it is returned as invalid_configuration (core/error_handlers.py:95).",
-    "Follows from the above and contradicts design-python-api.md 4.1 and 6.2, which list DiscoveryErrorKind as unchanged with nine members.",
-    "Unchanged: the document's issuer must equal the requested issuer code point for code point (a trailing slash is a mismatch), and no policy field turns that off.",
+    "DEPARTS from today: a plaintext issuer URL is raised as https_required before any request. Today it is returned. Same rule. https_required stays a returned kind for a URL the document advertises, which is the server's fault.",
+    "DEPARTS from today (owner, 2026-12-24): a document whose issuer is not the requested issuer is a failed security check and is raised as issuer_mismatch, with both values as detail. Today it is returned. The result loses requested_issuer and returned_issuer.",
+    "DEPARTS from today: DiscoveryErrorKind, the returned kinds, has seven members, not nine: invalid_configuration and issuer_mismatch are only raised. An advertised endpoint with no host or a scheme other than http or https is returned as invalid_document; today it is returned as invalid_configuration (core/error_handlers.py:95). This contradicts design-python-api.md 4.1 and 6.2, which list DiscoveryErrorKind as unchanged with nine members.",
+    "DEPARTS from today (owner, 2026-12-24): DiscoveryPolicy has no require_https. TLS is a MUST (OIDC Discovery 1.0 section 4, RFC 8414 section 3) and no option turns it off. Today require_https=false accepts http anywhere.",
+    "DEPARTS from today (owner, 2026-12-24): allow_http_on_loopback defaults to false. Today it defaults to true.",
+    "DEPARTS from today: DiscoveryPolicy has no validate_issuer. It did nothing: the document's issuer must equal the requested issuer, which has already passed the same URL checks in steps 1 and 2. A document whose issuer is malformed is now issuer_mismatch, where today it could be https_required or invalid_configuration.",
+    "DEPARTS from today: DiscoveryPolicy has no validate_endpoints. It turned off two things at once. One is a MUST and now always runs: every advertised endpoint is an absolute URL, https (OIDC Discovery 1.0 section 3) or http on loopback when the caller allowed that. The other is the same-authority rule, which is hardening beyond the specification and is now its own field, require_same_authority.",
+    "DEPARTS from today (owner, 2026-12-24): the same-authority rule is opt-in, require_same_authority, default false. Today it is on by default. authority and additional_endpoint_base_addresses are accepted only with it, since without it they would do nothing.",
+    "DEPARTS from today: a location that is not one of the two named values is invalid_argument before any request. Today any other value silently uses the OpenID location.",
+    "DEPARTS from today: a successful result gives the specification's default for an omitted member where one is named, never null: response_modes_supported [query, fragment], grant_types_supported [authorization_code, implicit], token_endpoint_auth_methods_supported [client_secret_basic], claim_types_supported [normal], request_uri_parameter_supported true, and false for claims_parameter_supported, request_parameter_supported, require_request_uri_registration, require_pushed_authorization_requests, authorization_response_iss_parameter_supported, tls_client_certificate_bound_access_tokens, backchannel_logout_supported and backchannel_logout_session_supported. Today each is null. Every other omitted member is null, which means the server did not say: code_challenge_methods_supported null is not a list of methods.",
+    "Why location defaults to openid-configuration: RFC 8414 section 3 says the application MUST specify what well-known URI suffix it will use, and for an OpenID relying party the specification names it: OIDC Discovery 1.0 section 4.1 fixes /.well-known/openid-configuration. This library's stated profile is OpenID Connect, so that is the default, and a caller of a pure OAuth server states oauth-authorization-server.",
+    "UNSURE: the same default reaches validate_token through TokenValidationConfig.discovery_policy, where the caller is a resource server and may not be an OpenID party at all. Should location have no default there?",
     "Unchanged: seven fields are required whatever the location: issuer, authorization_endpoint, token_endpoint, jwks_uri, response_types_supported, subject_types_supported, id_token_signing_alg_values_supported.",
-    "UNSURE: issuer_mismatch and the other document checks are returned, as today. OIDC Discovery 4.3 makes the issuer comparison a security check, and design.md 4.4 raises a failed security check. The brief's list of checks that move to raised (UserInfo sub, signed introspection, DPoP token_type) does not name discovery, and the result cannot be read as a success, so it is left returned. Should it raise?",
-    "UNSURE: DiscoveryPolicy is written with today's eight fields and defaults. Three of them sit badly with design.md 4.6 and 4.10. (a) require_https=false and allow_http_on_loopback=true (the default) relax the TLS MUST of OIDC Discovery 4 and RFC 8414 3; should they be a named development extension, and should loopback default to false? (b) validate_issuer appears to do nothing: the document's issuer must equal the requested issuer, which already passed the same URL checks. Remove it? (c) validate_endpoints=true (the default) includes the same-authority rule, which is hardening beyond the specification and by 4.10 would be opt-in.",
-    "UNSURE: with location oauth-authorization-server the same seven fields are required, although RFC 8414 section 2 requires only issuer and response_types_supported and makes the others conditional or optional. A pure OAuth server's document without subject_types_supported is refused as missing_fields. Keep, or require by location?",
+    "Left for 5.1, noted only: with location oauth-authorization-server the same seven members are required, although RFC 8414 section 2 requires only issuer and response_types_supported, so a pure OAuth server's document without subject_types_supported is refused as missing_fields.",
+    "Left for 5.1, noted only: what a Cache-Control of no-store means for a cache that holds this result. This call returns the header and caches nothing.",
     "UNSURE: unexpected_error (an unclassified failure) is kept as a returned kind, as today. Under the one error rule an internal fault is neither a refusal nor a failed check; should it propagate instead?"
   ],
   "types": {
@@ -54,46 +69,33 @@
       ]
     },
     "DiscoveryPolicy": {
-      "description": "How a metadata document and the URLs in it are checked. Also taken by get_jwks and by the validation calls. A cache keeps documents admitted under different policies apart.",
+      "description": "The choices a caller has about a metadata document and the URLs in it. No field turns a MUST off. Also taken by the validation calls. A cache keeps documents admitted under different policies apart.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "require_https": {
-          "type": "boolean",
-          "default": true,
-          "description": "Require https for the document URL, the issuer and every advertised endpoint. http and https are the only schemes ever accepted."
-        },
         "allow_http_on_loopback": {
           "type": "boolean",
-          "default": true,
-          "description": "With require_https: accept http when the host is localhost, 127.0.0.0/8 or ::1."
+          "default": false,
+          "description": "Accept http, for the document URL and every advertised endpoint, when the host is localhost, 127.0.0.0/8 or ::1. For development. Anywhere else https is required and nothing turns that off."
         },
-        "validate_issuer": {
+        "require_same_authority": {
           "type": "boolean",
-          "default": true,
-          "description": "Check the form of the document's issuer. The comparison with the requested issuer is not affected."
-        },
-        "validate_endpoints": {
-          "type": "boolean",
-          "default": true,
-          "description": "Check each advertised endpoint: an absolute http or https URL, https as the policy says, on an allowed authority."
+          "default": false,
+          "description": "Hardening beyond the specification: every advertised endpoint must be on the issuer's authority, or on one named in authority or additional_endpoint_base_addresses."
         },
         "additional_endpoint_base_addresses": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "type": "string",
             "format": "uri"
           },
-          "default": [],
-          "description": "More authorities an advertised endpoint may use, besides the issuer's."
+          "description": "With require_same_authority: more authorities an advertised endpoint may use."
         },
         "authority": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null,
-          "description": "One more allowed authority. The issuer's is always allowed."
+          "type": "string",
+          "minLength": 1,
+          "description": "With require_same_authority: one more allowed authority."
         },
         "allow_loopback_endpoints": {
           "type": "boolean",
@@ -106,7 +108,30 @@
               "$ref": "#/types/DiscoveryLocation"
             }
           ],
-          "default": "openid-configuration"
+          "default": "openid-configuration",
+          "description": "A stated input (RFC 8414 section 3). The default is the location OIDC Discovery 1.0 section 4.1 fixes for an OpenID relying party."
+        }
+      },
+      "dependencies": {
+        "additional_endpoint_base_addresses": {
+          "required": [
+            "require_same_authority"
+          ],
+          "properties": {
+            "require_same_authority": {
+              "const": true
+            }
+          }
+        },
+        "authority": {
+          "required": [
+            "require_same_authority"
+          ],
+          "properties": {
+            "require_same_authority": {
+              "const": true
+            }
+          }
         }
       }
     },
@@ -138,13 +163,12 @@
       }
     },
     "DiscoveryErrorKind": {
-      "description": "Why the server or the network did not give a usable document. unexpected_status: a status that is not 2xx, a refused redirect included. network_error: the transport failed. invalid_json: the body is not a JSON object. missing_fields: a required field is absent, null or empty. issuer_mismatch: the document's issuer is not the requested one. https_required: a URL in the document is not https and the policy requires it. invalid_document: any other check of the document failed. unexpected_error: an unclassified failure.",
+      "description": "Why the server or the network did not give a usable document. unexpected_status: a status that is not 2xx, a refused redirect included. network_error: the transport failed. invalid_json: the body is not a JSON object. missing_fields: a required field is absent, null or empty. https_required: a URL in the document is not https. invalid_document: any other check of the document failed. unexpected_error: an unclassified failure. A document from the wrong issuer is not here: it is raised.",
       "enum": [
         "unexpected_status",
         "network_error",
         "invalid_json",
         "missing_fields",
-        "issuer_mismatch",
         "https_required",
         "invalid_document",
         "unexpected_error"
@@ -191,20 +215,6 @@
           },
           "default": [],
           "description": "With missing_fields: every missing field, in the order of OIDC Discovery 1.0 section 3."
-        },
-        "requested_issuer": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "With issuer_mismatch: the issuer the request was built from."
-        },
-        "returned_issuer": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "With issuer_mismatch: the issuer the document carried."
         },
         "cache_control": {
           "type": [
@@ -345,7 +355,12 @@
           "items": {
             "type": "string"
           },
-          "x-guarded": true
+          "x-guarded": true,
+          "default": [
+            "query",
+            "fragment"
+          ],
+          "description": "Omitted by the server: this default (OIDC Discovery 1.0 section 3; RFC 8414 section 2). Never null on a successful result."
         },
         "grant_types_supported": {
           "type": [
@@ -355,7 +370,12 @@
           "items": {
             "type": "string"
           },
-          "x-guarded": true
+          "x-guarded": true,
+          "default": [
+            "authorization_code",
+            "implicit"
+          ],
+          "description": "Omitted by the server: this default (OIDC Discovery 1.0 section 3; RFC 8414 section 2). Never null on a successful result."
         },
         "acr_values_supported": {
           "type": [
@@ -455,7 +475,11 @@
           "items": {
             "type": "string"
           },
-          "x-guarded": true
+          "x-guarded": true,
+          "default": [
+            "client_secret_basic"
+          ],
+          "description": "Omitted by the server: this default (OIDC Discovery 1.0 section 3; RFC 8414 section 2). Never null on a successful result."
         },
         "token_endpoint_auth_signing_alg_values_supported": {
           "type": [
@@ -485,7 +509,11 @@
           "items": {
             "type": "string"
           },
-          "x-guarded": true
+          "x-guarded": true,
+          "default": [
+            "normal"
+          ],
+          "description": "Omitted by the server: this default (OIDC Discovery 1.0 section 3). Never null on a successful result."
         },
         "claims_supported": {
           "type": [
@@ -582,63 +610,81 @@
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": false,
+          "description": "Omitted by the server: this default (RFC 9126 section 5). Never null on a successful result."
         },
         "claims_parameter_supported": {
           "type": [
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": false,
+          "description": "Omitted by the server: this default (OIDC Discovery 1.0 section 3). Never null on a successful result."
         },
         "request_parameter_supported": {
           "type": [
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": false,
+          "description": "Omitted by the server: this default (OIDC Discovery 1.0 section 3). Never null on a successful result."
         },
         "request_uri_parameter_supported": {
           "type": [
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": true,
+          "description": "Omitted by the server: this default (OIDC Discovery 1.0 section 3). Never null on a successful result."
         },
         "require_request_uri_registration": {
           "type": [
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": false,
+          "description": "Omitted by the server: this default (OIDC Discovery 1.0 section 3). Never null on a successful result."
         },
         "authorization_response_iss_parameter_supported": {
           "type": [
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": false,
+          "description": "Omitted by the server: this default (RFC 9207 section 3). Never null on a successful result."
         },
         "tls_client_certificate_bound_access_tokens": {
           "type": [
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": false,
+          "description": "Omitted by the server: this default (RFC 8705 section 3.3). Never null on a successful result."
         },
         "backchannel_logout_supported": {
           "type": [
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": false,
+          "description": "Omitted by the server: this default (OIDC Back-Channel Logout 1.0 section 2.2). Never null on a successful result."
         },
         "backchannel_logout_session_supported": {
           "type": [
             "boolean",
             "null"
           ],
-          "x-guarded": true
+          "x-guarded": true,
+          "default": false,
+          "description": "Omitted by the server: this default (OIDC Back-Channel Logout 1.0 section 2.2). Never null on a successful result."
         },
         "mtls_endpoint_aliases": {
           "type": [
@@ -685,30 +731,31 @@
       "returns": "#/types/DiscoveryDocumentResponse",
       "steps": [
         {
-          "does": "Check the issuer: a non-empty http or https URL with a host, no query, no fragment, no leading whitespace or control character, and not itself a well-known document URL.",
+          "does": "Check the inputs. The issuer is a non-empty http or https URL with a host, no query, no fragment, no leading whitespace or control character, and is not itself a well-known document URL. policy.location is one of the named locations. authority and additional_endpoint_base_addresses come only with require_same_authority.",
           "raised": [
-            "invalid_configuration"
+            "invalid_configuration",
+            "invalid_argument"
           ],
           "spec": [
             {
               "ref": "OIDC Discovery 1.0 \u00a74.1"
             },
             {
-              "ref": "RFC 8414 \u00a73.1"
+              "ref": "RFC 8414 \u00a73"
             }
           ]
         },
         {
-          "does": "Build the document URL from the issuer by policy.location and check its scheme against the policy. Nothing has been sent yet.",
+          "does": "Build the document URL from the issuer by policy.location. It must be https, or http on loopback with policy.allow_http_on_loopback. Nothing has been sent yet.",
           "raised": [
             "https_required"
           ],
           "spec": [
             {
-              "ref": "OIDC Discovery 1.0 \u00a74.1"
+              "ref": "OIDC Discovery 1.0 \u00a74"
             },
             {
-              "ref": "RFC 8414 \u00a73.1"
+              "ref": "RFC 8414 \u00a73"
             }
           ]
         },
@@ -744,20 +791,8 @@
           ]
         },
         {
-          "does": "With policy.validate_issuer: check the form of the document's issuer (https as the policy says, a host, no query or fragment).",
-          "returned": [
-            "https_required",
-            "invalid_document"
-          ],
-          "spec": [
-            {
-              "ref": "OIDC Discovery 1.0 \u00a73"
-            }
-          ]
-        },
-        {
-          "does": "Compare the document's issuer with the requested issuer, code point for code point, with no normalization. No policy field turns this off.",
-          "returned": [
+          "does": "Compare the document's issuer with the requested issuer, code point for code point, with no normalization. A difference is a failed security check: it is raised, with both values, and no document is returned.",
+          "raised": [
             "issuer_mismatch"
           ],
           "spec": [
@@ -781,14 +816,25 @@
           ]
         },
         {
-          "does": "With policy.validate_endpoints: each of jwks_uri, authorization_endpoint, token_endpoint, userinfo_endpoint, registration_endpoint, introspection_endpoint, end_session_endpoint and pushed_authorization_request_endpoint that is present is an absolute http or https URL, https as the policy says, on the issuer's authority or one the policy adds.",
+          "does": "Each of jwks_uri, authorization_endpoint, token_endpoint, userinfo_endpoint, registration_endpoint, introspection_endpoint, end_session_endpoint and pushed_authorization_request_endpoint that is present is an absolute URL with a host, and is https, or http on loopback with policy.allow_http_on_loopback. No policy field turns this off.",
           "returned": [
             "https_required",
+            "invalid_document"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a73"
+            }
+          ]
+        },
+        {
+          "does": "With policy.require_same_authority: each of those endpoints is on the issuer's authority or on one the policy names.",
+          "returned": [
             "invalid_document"
           ]
         },
         {
-          "does": "Each mtls_endpoint_aliases URL: scheme as the policy says, and a host that is not an internal address literal in any encoding (loopback only with policy.allow_loopback_endpoints). Its authority may differ from the issuer's.",
+          "does": "Each mtls_endpoint_aliases URL: the same scheme rule, and a host that is not an internal address literal in any encoding (loopback only with policy.allow_loopback_endpoints). Its authority may differ from the issuer's.",
           "returned": [
             "https_required",
             "invalid_document"
@@ -800,7 +846,15 @@
           ]
         },
         {
-          "does": "Return the metadata and the Cache-Control header."
+          "does": "Return the metadata and the Cache-Control header. A member the document omits holds the default its specification names, where there is one, and otherwise null.",
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a73"
+            },
+            {
+              "ref": "RFC 8414 \u00a72"
+            }
+          ]
         }
       ]
     }

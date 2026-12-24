@@ -30,7 +30,7 @@
       "outcome": {
         "raised": {
           "kind": "invalid_argument",
-          "at_step": 5,
+          "at_step": 8,
           "why": "aud is set by this call from the audience input."
         }
       }

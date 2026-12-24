@@ -1,0 +1,38 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "proof-dated-in-the-future",
+  "summary": "A proof whose iat is 20 seconds ahead of the server's clock, at a server that allows 5.",
+  "shows": [
+    "The future offset is its own number. In 4.x the one leeway of 30 seconds would have accepted this proof, and would also have stretched the maximum age to 90.",
+    "A proof made ahead of time is how a stolen key's holder, or a client with a pre-generated batch, gets proofs that outlive the window; the server decides how far ahead it tolerates.",
+    "Too old and too far ahead share the kind iat_out_of_window. Nothing is recorded in the replay cache."
+  ],
+  "calls": [
+    {
+      "operation": "verify_dpop_proof",
+      "inputs": {
+        "proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>",
+        "request": {
+          "method": "GET",
+          "url": "https://api.example/accounts?limit=10",
+          "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+          "expected_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+        },
+        "options": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "max_future_seconds": 5
+        },
+        "now": 1798153180
+      },
+      "outcome": {
+        "raised": {
+          "kind": "iat_out_of_window",
+          "at_step": 10,
+          "why": "iat is 1798153200 and now is 1798153180: 20 seconds ahead, more than max_future_seconds 5. RFC 9449 section 11.1 lets a server accept an iat in the reasonably near future; this server said 5 seconds."
+        }
+      }
+    }
+  ]
+}

@@ -59,7 +59,8 @@
     "DEPARTS: a client secret, basic or post, and client_secret_jwt (in 5.0 by the owner's decision of 2026-12-24) are reported as client_auth_method_not_allowed. Today a secret has no field on validate_fapi_client_config and an explicit client_auth_method is what is reported. Rule: section 5.3.3.1 item 2 allows only mTLS and private_key_jwt.",
     "DEPARTS: validate_fapi_client_config and validate_fapi_authorization_request raise invalid_argument for a value that is not a valid configuration at all: an empty issuer, a DPoP key without if_bearer (or if_bearer without a DPoP key), or an mTLS client authentication certificate that differs from binding.certificate. Today they raise nothing. Rule: a caller mistake is raised; a security choice with no default is a configuration error when left out (design.md 4.10).",
     "DEPARTS: the allowed signing algorithms come from the algorithm policy; the constant FAPI2_ALLOWED_SIGNING_ALGORITHMS is no longer exported (design.md 4.5, identity-brain#191). No default changes.",
-    "DEPARTS, new codes request_object_key_missing and response_mode_not_jarm: reported only by the profile with message_signing set (fapi-profile.json). No validator in this file reports them.",
+    "DEPARTS, new codes request_object_key_missing and response_mode_not_jarm, reported only by the profile with message_signing set, and pushed_request_disabled, reported only by the profile when the client's configuration turns pushing off (fapi-profile.json). No validator in this file reports them.",
+    "DEPARTS: loopback, for a native application's http redirect URI, is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port. Today any address the platform calls loopback counts, which includes the rest of 127.0.0.0/8 (core/fapi.py:273-279). The conformance harness's redirect, http://localhost:8888/callback with the native-app flag, is accepted before and after. authorization-url.json uses the same definition.",
     "UNSURE: pkce_verifier_missing, request_uri_missing, refresh_token_missing and client_auth_type_invalid are reported today only by FAPI2ClientProfile's request-building methods and constructor, which 5.0 removes. design-python-api.md 4.18 says the enum loses mtls_with_dpop only, so they are kept. Should the four go?",
     "assertion_audience_not_issuer compares PrivateKeyJwt.audience (common.json), the aud the client assertion will carry, with the server's issuer, when both are stated. An absent audience is not a FAPI violation: whether it may be absent is the rule of the call that sends the assertion (common.json: required in a protocol call, the configured issuer in a flow).",
     "DEPARTS in name only: today the assertion's audience is the field PrivateKeyJwt.issuer (core/models.py:731-738). In 5.0 it is PrivateKeyJwt.audience, and issuer is the assertion's iss and sub (common.json; owner, 2026-12-24).",
@@ -69,6 +70,7 @@
   "types": {
     "FAPIViolationCode": {
       "enum": [
+        "pushed_request_disabled",
         "response_type_not_code",
         "pkce_challenge_missing",
         "pkce_method_not_s256",
@@ -400,11 +402,15 @@
           },
           "required": "optional",
           "default": false,
-          "summary": "Allow an http redirect URI on the loopback interface.",
+          "summary": "Allow an http redirect URI to a loopback host, which is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port.",
           "spec": [
             {
               "ref": "RFC 8252 \u00a77.3",
               "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
+            },
+            {
+              "ref": "RFC 8252 \u00a78.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-8.3"
             }
           ]
         },
@@ -457,7 +463,7 @@
           ]
         },
         {
-          "does": "redirect_uri is a string with a host (redirect_uri_invalid) and is https, or with native_app an http loopback URI (redirect_uri_not_https).",
+          "does": "redirect_uri is a string with a host (redirect_uri_invalid) and is https, or with native_app is http to a loopback host, which is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port (redirect_uri_not_https).",
           "spec": [
             {
               "ref": "FAPI 2.0 Security Profile \u00a75.3.2.2",
@@ -466,6 +472,10 @@
             {
               "ref": "RFC 8252 \u00a77.3",
               "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
+            },
+            {
+              "ref": "RFC 8252 \u00a78.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc8252#section-8.3"
             }
           ]
         },

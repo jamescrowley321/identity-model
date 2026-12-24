@@ -4,7 +4,7 @@
   "name": "logout-with-hint-redirect-and-state",
   "summary": "Log the user out at the provider and come back to the application with a state value.",
   "shows": [
-    "The caller generated state and keeps it. Comparing it on the way back is validate_post_logout_state, in flows, not in this capability."
+    "The caller generated state and keeps it. Generating it and comparing it on the way back is the logout flow (logout-flow.json), not this capability."
   ],
   "calls": [
     {

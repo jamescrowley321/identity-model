@@ -70,18 +70,20 @@
     "What a resource server checks about how an access token arrived: a DPoP proof (verify_dpop_proof), an opaque token's binding as introspection reported it (check_introspection_binding), and a certificate-bound token against the client certificate (validate_certificate_binding). The same binding rules run inside access-token validation for a JWT access token; that call is not in this file.",
     "Every kind here is raised. Nothing in this file talks to a server; each failure is a failed security check or a caller mistake, so there is no result that could read as success. A normal return is the only acceptance.",
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Certificate binding at a resource server has no option, and that is confirmed against the text. RFC 8705 section 3: 'The protected resource MUST obtain, from its TLS implementation layer, the client certificate used for mutual TLS and MUST verify that the certificate matches the certificate associated with the access token.' A token that carries cnf x5t#S256 is always checked against the presented certificate, and a missing certificate raises; required_binding only adds the demand that a token be bound at all (design.md 4.3: no option that does nothing).",
+    "For 5.1, not 5.0: a limit on the length of a proof's jti. Today any non-empty string is accepted and stored whole (core/dpop_verify.py:611-622, :338-347). RFC 9449 section 11.1 says, in lower case, that a server tracking jti values should reject unnecessarily large ones or store only a hash. 5.0 keeps today's behaviour (resource endpoints audit, identity-model#1326).",
     "The replay cache is state the caller creates and passes in; there is no process-wide default (design.md 4.1). The replay check runs last, after every other check of the call including the certificate check, so a refused token never records its proof. A proof is identified by its key thumbprint and its jti together.",
     "DEPARTS: required_binding has no default on check_introspection_binding; leaving it out is a configuration error. Today it defaults to none (core/token_binding.py:233). Whether a resource server accepts unbound tokens is a security choice the specifications leave to the application, so the caller states it (design.md 4.10). Stating none is allowed, and a bound token is still checked under it.",
-    "DEPARTS: max_age_seconds and iat_leeway_seconds are required and have no default; an options value without either is a configuration error. Today they default to 60 and 30 (core/dpop_verify.py:38-40). RFC 9449 section 11.1 says servers MUST only accept DPoP proofs for a limited time after their creation and MAY accept an iat in the reasonably near future, and section 4.3 item 11 requires the creation time to be within an acceptable window; the specification requires a limit and fixes no number, so the caller states it (owner, 2026-12-24; design.md 4.10).",
+    "DEPARTS: the proof's time window is two required numbers with no default, each meaning one thing: max_age_seconds, how long after its creation a proof is accepted, and max_future_seconds, how far in the future its iat may be (0: not at all). The future offset is not added to the maximum age. Today there are max_age (default 60) and one iat_leeway (default 30) that is used both ways: it is added to the maximum age and is also the future offset (core/dpop_verify.py:53-55, :739-743, :780), so a proof is accepted 90 seconds after its creation under a setting that reads 60. RFC 9449 section 11.1 says servers MUST only accept DPoP proofs for a limited time after their creation and MAY accept DPoP proofs that carry an iat time in the reasonably near future, and section 4.3 item 11 requires the creation time to be within an acceptable window; the specification requires a limit and fixes no number, so the caller states both (owner, 2026-12-24; design.md 4.10). iat_leeway_seconds is removed.",
     "DEPARTS: DPoPVerificationOptions loses its algorithms field; the allowed proof algorithms come from the algorithms input, an algorithm policy value (design.md 4.5, identity-brain#191). none and symmetric algorithms are never allowed (RFC 9449 section 4.3 check 5).",
     "DEPARTS: a certificate that is not valid PEM or DER raises invalid_certificate from validate_certificate_binding and invalid_argument from compute_certificate_thumbprint. Today both raise a plain ValueError (core/mtls.py:58, :69; client authentication and token binding gap 11; design-python-api.md 4.14 'CHANGED: error type').",
     "DEPARTS: an options value whose replay_cache is not a replay cache raises invalid_argument. Today it raises the language's TypeError (core/dpop_verify.py:327).",
     "DEPARTS: because a signed introspection response that fails verification now raises from introspect_token (introspection.json), introspection_failed here is reached only by a returned failure: network_error, unexpected_status, oauth_error or invalid_response.",
     "NEW KIND: replay_cache_error names what today raises DPoPReplayCacheError: the cache answered something other than recorded, replayed or full, or an awaitable cache was given to the blocking form. invalid_argument is the kind of every other configuration error.",
-    "Kept from today: the kind names of DPoPErrorKind, CertificateBindingErrorKind and IntrospectedTokenErrorKind; the order of the checks; the acceptance window iat in [now - max_age_seconds - iat_leeway_seconds, now + iat_leeway_seconds], with the proof kept in the replay cache until iat + max_age_seconds + iat_leeway_seconds; htu compared after lower-casing scheme and host, dropping a default port, treating an empty path as /, and ignoring query and fragment, with the path compared as sent; constant-time comparison of nonce, ath, jkt and the certificate thumbprint.",
+    "Kept from today: the kind names of DPoPErrorKind, CertificateBindingErrorKind and IntrospectedTokenErrorKind; the order of the checks; the replay check running last, with the proof kept in the replay cache for exactly as long as the window would accept it again, which is now until iat + max_age_seconds; one kind, iat_out_of_window, for a proof that is too old and for one dated too far ahead; htu compared after lower-casing scheme and host, dropping a default port, treating an empty path as /, and ignoring query and fragment, with the path compared as sent; constant-time comparison of nonce, ath, jkt and the certificate thumbprint.",
     "Kept from today: the proof checks run iat before nonce, where RFC 9449 section 4.3 lists the nonce check (10) before the iat check (11). Both must pass, so only the kind reported for a proof that fails both differs.",
     "A resource server answers a DPoP kind with 401 and WWW-Authenticate: DPoP, error invalid_token for jkt_mismatch, proof_required, wrong_scheme and not_bound, and invalid_dpop_proof for the others (RFC 9449 section 7.1). The mapping is part of the contract.",
-    "max_age_seconds and iat_leeway_seconds are DPoPVerificationOptions.max_age and iat_leeway in Python today.",
+    "max_age_seconds is DPoPVerificationOptions.max_age in Python today; max_future_seconds is new and takes over one of the two uses of iat_leeway.",
     "Client authentication and token binding gap 16 (identity-model#1088): a resource server cannot require 'DPoP or mTLS', which FAPI 2.0 section 5.3.4 item 5 allows. It is additive and planned for 5.1; TokenBinding stays none, dpop, mtls in 5.0 and a fourth value can be added without changing these three.",
     "Not in this file: certificate_thumbprint_from_file (reads a file, then compute_certificate_thumbprint) and resolve_mtls_endpoint (a client-side lookup in the discovery document), both listed in design-python-api.md 4.14.",
     "UNSURE: not_bound is a value of both DPoPErrorKind (no cnf.jkt) and CertificateBindingErrorKind (no cnf x5t#S256), and check_introspection_binding can raise either. design.md 4.4 asks for one vocabulary of kinds. They are told apart here only by the step and by the error class. Should the certificate one be renamed, for example certificate_not_bound?",
@@ -107,7 +109,7 @@
       "required": [
         "replay_cache",
         "max_age_seconds",
-        "iat_leeway_seconds"
+        "max_future_seconds"
       ],
       "additionalProperties": false,
       "properties": {
@@ -117,12 +119,12 @@
         "max_age_seconds": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "The maximum proof age: how long after its iat a proof is accepted. Required; there is no default (RFC 9449 section 11.1)."
+          "description": "How long after its creation (iat) a proof is accepted. Required; there is no default. Nothing is added to it (RFC 9449 section 11.1)."
         },
-        "iat_leeway_seconds": {
+        "max_future_seconds": {
           "type": "number",
           "minimum": 0,
-          "description": "How far in the future an iat may be, and the same allowance added to the maximum age for a slow clock. Required; there is no default; 0 accepts no future iat (RFC 9449 section 11.1)."
+          "description": "How far in the future a proof's iat may be. Required; there is no default; 0 means none. It is not added to max_age_seconds (RFC 9449 section 11.1)."
         }
       }
     },
@@ -390,7 +392,7 @@
       "returns": "#/types/DPoPProof",
       "steps": [
         {
-          "does": "Check the inputs: a method that is not blank, an absolute http or https url, a replay cache, and both ends of the window stated: a positive max_age_seconds and an iat_leeway_seconds that is not negative. Neither has a default.",
+          "does": "Check the inputs: a method that is not blank, an absolute http or https url, a replay cache, and both ends of the window stated: a positive max_age_seconds and a max_future_seconds that is not negative. Neither has a default.",
           "raised": [
             "invalid_argument"
           ],
@@ -503,7 +505,7 @@
           ]
         },
         {
-          "does": "iat must be inside the window the caller stated: not older than max_age_seconds plus iat_leeway_seconds, and not more than iat_leeway_seconds in the future.",
+          "does": "Two separate comparisons on iat. It must not be older than max_age_seconds: now - iat <= max_age_seconds. It must not be further ahead than max_future_seconds: iat - now <= max_future_seconds. Both failures are iat_out_of_window, the one kind today's code has for either.",
           "raised": [
             "iat_out_of_window"
           ],
