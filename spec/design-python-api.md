@@ -164,7 +164,11 @@ class MtlsClientAuth:                                                # CHANGED
 class ClientBinding:                                                 # NEW
     dpop_key: DPoPKey | None = None
     certificate: ClientCertificate | None = None
-    required: bool = True                                            # question 9
+    if_bearer: BearerTokenPolicy | None = None                       # no usable default; see below
+
+class BearerTokenPolicy(Enum):                                       # NEW
+    REJECT = "reject"   # a token_type other than DPoP raises TokenResponseBindingError
+    ACCEPT = "accept"   # the response is returned; its dpop_bound says what was issued
 
 class PrivateKeyJwt: ...     # †  fields unchanged: issuer, private_key, algorithm, kid, lifetime
 class ClientAuthMethod: ...  # unchanged: six members (core/client_auth_method.py:12)
@@ -178,13 +182,25 @@ owner's instruction.
 | The two are independent, and neither is derived from the other | RFC 8705 section 4: the two "can be used independently of each other". FAPI 2.0 Security Profile section 5.3.3.1 lists sender constraining (item 1) and client authentication (item 2) separately | Two fields. No function reads one to fill the other. The precedence rule and the `client_auth_method` field go: each value names its own method |
 | Binding is DPoP, mTLS, or both | No rule forbids both. FAPI 2.0 section 5.3.3.1 item 1 says "one or both" | `ClientBinding` has a field for each. A `ClientBinding` with neither raises a configuration error |
 | mTLS at the token endpoint binds the token whether or not the client asked | RFC 8705 section 3 | `binding.certificate` says the client depends on it. With `MtlsClientAuth` and no `binding`, the certificate is on the connection anyway and whether the token is bound is the server's choice |
-| A `Bearer` `token_type` in answer to a DPoP request is discarded when the protection matters, and may be used otherwise | RFC 9449 section 5 | `ClientBinding.required`. When true, a token response whose `token_type` is not `DPoP` raises `TokenResponseBindingError`, a failed security check. When false, the response is returned as it is |
+| A `Bearer` `token_type` in answer to a DPoP request is discarded when the protection matters, and may be used otherwise | RFC 9449 section 5 | `ClientBinding.if_bearer`, which the caller must state. `REJECT`: a token response whose `token_type` is not `DPoP` raises `TokenResponseBindingError`, a failed security check. `ACCEPT`: the response is returned as it is, and its `dpop_bound` is false |
 
-- `required` replaces `require_dpop_token_type` (`core/models.py:948`, `:1047`), which is
+- `if_bearer` replaces `require_dpop_token_type` (`core/models.py:948`, `:1047`), which is
   opt-in today and returns `TokenErrorKind.DPOP_TOKEN_TYPE_MISMATCH` instead of raising
-  (`core/token_client_logic.py:236`, `:317`). It applies to the DPoP `token_type`; a token
-  response does not say whether a token is certificate-bound, so for a certificate there is
-  nothing to compare.
+  (`core/token_client_logic.py:236`, `:317`).
+- **`if_bearer` has no default that works** (owner, 2026-12-24: where the specification
+  leaves a security choice to the application, the caller states it). RFC 9449 section 5
+  leaves this one to the application. With `dpop_key` set and `if_bearer` left `None`, the
+  call raises a configuration error before any request. A default of `REJECT` would hide a
+  rejection from the reader of the calling code; a default of `ACCEPT` would hide a
+  downgrade to a bearer token.
+- `if_bearer` applies to DPoP only. A token response does not say whether a token is
+  certificate-bound, so for a certificate there is nothing to compare, and setting
+  `if_bearer` without a `dpop_key` raises a configuration error: an option that does nothing
+  is not offered.
+- **The response says what was issued.** `AuthorizationCodeTokenResponse` and `RefreshTokenResponse` gain `dpop_bound: bool`, true when
+  `token_type` is `DPoP`. There is no such field for a certificate, for the reason above; the
+  client learns whether a token is certificate-bound only when a resource server enforces it.
+- Under the FAPI 2.0 profile only `REJECT` is valid; `ACCEPT` is reported as a violation.
 - `MtlsClientAuth` today holds the three certificate fields itself (`core/models.py:798`). They
   move into `ClientCertificate` so the binding can use the same value.
 - The physical constraint of 4.3 is one comparison: when `client_auth` is an `MtlsClientAuth`
@@ -327,10 +343,10 @@ def refresh_token(request: RefreshTokenRequest, http_client: HTTPClient | None =
 | Type | 5.0 fields |
 |---|---|
 | `ClientCredentialsTokenRequest` CHANGED | `address`, `client_id`, `scope`, client fields. It has no DPoP key today (`core/models.py:852`); see question 6 |
-| `AuthorizationCodeTokenRequest` CHANGED | `address`, `client_id`, `code`, `redirect_uri`, `code_verifier`, `scope`, client fields, `dpop_nonce`. `require_dpop_token_type` goes; it is `binding.required` |
+| `AuthorizationCodeTokenRequest` CHANGED | `address`, `client_id`, `code`, `redirect_uri`, `code_verifier`, `scope`, client fields, `dpop_nonce`. `require_dpop_token_type` goes; it is `binding.if_bearer` |
 | `RefreshTokenRequest` CHANGED | `address`, `client_id`, `refresh_token`, `scope`, client fields, `dpop_nonce`. `require_dpop_token_type` goes the same way |
 | `ClientCredentialsTokenResponse` | Unchanged: `is_successful`, `error`, `error_kind`, `token` |
-| `AuthorizationCodeTokenResponse`, `RefreshTokenResponse` CHANGED | Today's fields plus `dpop_nonce` |
+| `AuthorizationCodeTokenResponse`, `RefreshTokenResponse` CHANGED | Today's fields plus `dpop_nonce` and `dpop_bound` |
 | `TokenErrorKind` CHANGED | Gains the common kinds of section 6.2; loses `dpop_token_type_mismatch`, which is raised (section 3.1). Today it has two members (`core/models.py:963`) and a network or OAuth error has no kind |
 
 ### 4.4 Token exchange
@@ -535,7 +551,7 @@ def validate_fapi_client_config(*, issuer: str, client_auth: ClientSecret | Priv
 
 They are pure and keep returning every violation at once (`design.md` 4.4).
 `validate_fapi_client_config` takes `private_key_jwt`, `mtls` and `dpop_key` today
-(`core/fapi.py:649`); it takes the pair in 5.0, and reports a violation when `binding` is absent or not `required`.
+(`core/fapi.py:649`); it takes the pair in 5.0, and reports a violation when `binding` is absent or `if_bearer` is not `REJECT`.
 Types unchanged: `FAPIValidationResult`, `FAPIViolation`. `FAPIViolationCode` CHANGED: it loses
 `mtls_with_dpop`, which only the profile raises today and which the text does not support
 ("one or both"). Constants kept: `FAPI2_ALLOWED_AUTH_METHODS`,
@@ -685,7 +701,7 @@ callback and no way to hand in a parsed one.
 | 2 | Compares `state` with `flow_state.state`, in constant time | Raises `AuthorizeCallbackException` (`state_missing`, `state_mismatch`) |
 | 3 | Checks `iss`. Present: it must equal `flow_state.issuer`. Absent: rejected when `flow_state.iss_parameter_supported` or `client.require_iss_parameter` | Raises `AuthorizeCallbackException` (`issuer_mismatch`, `issuer_missing`) |
 | 4 | **Only now** looks at `error`. Then requires a `code` | An error response is **returned**, `error_kind` `authorization_error`. No code and no error raises `AuthorizeCallbackException` (`code_missing`) |
-| 5 | Exchanges the code with `flow_state.code_verifier`, `client.client_auth`, `client.binding` and the authorization server's nonce from `dpop_nonces`, and stores the nonce the server returns | A refusal is returned, `error_kind` `token_request_failed`. A `token_type` other than `DPoP` when `binding.required` raises `TokenResponseBindingError` |
+| 5 | Exchanges the code with `flow_state.code_verifier`, `client.client_auth`, `client.binding` and the authorization server's nonce from `dpop_nonces`, and stores the nonce the server returns | A refusal is returned, `error_kind` `token_request_failed`. A `token_type` other than `DPoP` when `binding.if_bearer` is `REJECT` raises `TokenResponseBindingError` |
 | 6 | Validates the ID Token: issuer `flow_state.issuer`, audience `client.client_id`, nonce `flow_state.nonce`, `max_age`, and `at_hash` against the access token | Raises the ID Token exceptions of section 6. No ID Token raises too |
 | 7 | With `fetch_userinfo`: calls UserInfo with the binding and the resource server's nonce from `dpop_nonces`, and compares `sub` with the ID Token's. It is skipped when the token cannot be presented (a `token_type` that is neither Bearer nor a DPoP token for the held key) | A `sub` that is missing or different raises. A failed fetch leaves `userinfo` as `None`, as today (`py/packages/` fastapi `login.py:369-371`) |
 
@@ -891,7 +907,7 @@ protocol name is in both.
 | `AsyncDPoPReplayCache` | `protocol.AsyncDPoPReplayCache` | one proof, everything passed in |
 | `AsyncHTTPClient` | `protocol.aio.AsyncHTTPClient` | configuration and transport values |
 | `AsyncValidationCache` | `protocol.aio.AsyncValidationCache`, changed | gains `counters` |
-| `AuthorizationCodeTokenRequest` | `protocol.AuthorizationCodeTokenRequest`, changed | client authentication and binding become two fields (4.3); gains `dpop_nonce`; `require_dpop_token_type` becomes `binding.required` |
+| `AuthorizationCodeTokenRequest` | `protocol.AuthorizationCodeTokenRequest`, changed | client authentication and binding become two fields (4.3); gains `dpop_nonce`; `require_dpop_token_type` becomes `binding.if_bearer` |
 | `AuthorizationCodeTokenResponse` | `protocol.AuthorizationCodeTokenResponse`, changed | gains `dpop_nonce` (4.2) |
 | `AuthorizationScheme` | `protocol.AuthorizationScheme` | one presented token, everything passed in |
 | `AuthorizeCallbackException` | `protocol.AuthorizeCallbackException`, changed | gains `kind` (4.4) |
@@ -1002,7 +1018,7 @@ protocol name is in both.
 | `PushedAuthorizationResponse` | `protocol.PushedAuthorizationResponse`, changed | gains `dpop_nonce` (4.2); gains `error_kind` (4.4) |
 | `PyIdentityModelException` | `protocol.PyIdentityModelException` | typed error or its kind (section 6) |
 | `RefreshNonce` | `protocol.RefreshNonce` | passed to `validate_id_token` |
-| `RefreshTokenRequest` | `protocol.RefreshTokenRequest`, changed | client authentication and binding become two fields (4.3); gains `dpop_nonce`; `require_dpop_token_type` becomes `binding.required` |
+| `RefreshTokenRequest` | `protocol.RefreshTokenRequest`, changed | client authentication and binding become two fields (4.3); gains `dpop_nonce`; `require_dpop_token_type` becomes `binding.if_bearer` |
 | `RefreshTokenResponse` | `protocol.RefreshTokenResponse`, changed | gains `dpop_nonce` (4.2) |
 | `RequestObjectError` | `protocol.RequestObjectError` | typed error or its kind (section 6) |
 | `RequestObjectErrorKind` | `protocol.RequestObjectErrorKind` | typed error or its kind (section 6) |
@@ -1156,7 +1172,7 @@ Each takes one word. The recommendation is the answer this document was written 
 | 6 | Add DPoP to client credentials, device and token exchange in 5.0? Otherwise a `binding.dpop_key` on those three requests raises a configuration error | **No.** It is new capability. Accepting the key in 5.1 is additive |
 | 7 | The flow reads the server's metadata itself from `ClientConfig.issuer`, instead of the caller passing a discovery document? | **Yes.** One fewer value the caller can pass from the wrong server |
 | 8 | Rename the private packages `_core`, `_sync`, `_aio`? | **Yes.** A leading underscore is the only "private" Python tools enforce |
-| 9 | `ClientBinding.required` defaults to true? | **Yes.** A caller who passes a key and gets a Bearer token should find out. Today the check is opt-in (`require_dpop_token_type`). It is always true under the FAPI profile whatever the default |
+| 9 | Answered 2026-12-24: there is no default. `ClientBinding.if_bearer` must be stated when a DPoP key is set (section 3.1) | Closed |
 | 10 | `TokenManager` calls the protocol refresh in 5.0 and moves to the refresh flow in 5.1? | **Yes.** It keeps refresh out of 5.0, as decided |
 
 ## 10. Suggested story split

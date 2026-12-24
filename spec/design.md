@@ -1,7 +1,9 @@
 # identity-model API design
 
-**Status: DRAFT.** The owner answered the six design decisions on 2026-12-24 (section 7).
-The document becomes the rule when its pull request is merged (identity-brain#186, step 1).
+**Status: DRAFT.** The owner approved the overall design on 2026-12-24 and answered its
+decisions (section 7). The per-language surface is still to be reviewed, from the contract
+manifests. The document becomes the rule when its pull request is merged (identity-brain#186,
+step 1).
 No fix that changes public API starts before the gap plan is approved (step 3).
 
 | | |
@@ -103,16 +105,20 @@ plan, with the names.
 A flow does not own storage. It hands the caller a value to keep and takes it back.
 
 - **Start** takes the client configuration and returns the URL to send the user to and a
-  **flow state**: `state`, `nonce`, PKCE verifier, redirect URI, expected issuer, and the DPoP
-  key reference if there is one. The library generates the random values. The flow state is
+  **flow state**: `state`, `nonce`, PKCE verifier, redirect URI, expected issuer, the response
+  mode that was requested, and the DPoP key thumbprint if there is one (the key itself is
+  passed again; a thumbprint is all that can be stored). The library generates the random values. The flow state is
   serializable; the caller stores it (a session, a cookie, a database row).
-- **Complete** takes the callback and the stored flow state, and returns tokens and
-  validated claims, or one typed failure.
+- **Complete** takes the callback (a redirect URL or a form-post body) and the stored flow
+  state, and returns tokens and validated claims. A failed check raises; a refusal by the
+  server is returned (4.4).
 
 Complete runs every check, in a fixed order, and the order is part of the contract:
 
-1. Parse the callback. For a JARM response this step validates the response JWT, including
-   its own `iss`, before anything inside it is used: JARM section 2.4 fixes that order.
+1. Parse the callback, by the response mode stored in the flow state, never by what the
+   callback looks like. When the flow asked for JARM, a plain response is rejected (owner,
+   2026-12-24). For a JARM response this step validates the response JWT, including its own
+   `iss`, before anything inside it is used: JARM section 2.4 fixes that order.
 2. Compare `state`.
 3. Check `iss` (RFC 9207). Compare it **whenever it is present**. Reject a response without
    it when the server's metadata says it sends one. (The first draft compared it only when
@@ -124,17 +130,27 @@ Complete runs every check, in a fixed order, and the order is part of the contra
 6. Validate the ID Token with the stored `nonce`.
 
 The two callback functions that exist today become one, and it cannot be called in a way
-that skips a check. The same pattern covers refresh (the flow state carries the DPoP key and
-nonce), logout (`state` on the way back) and device authorization (the device code).
+that skips a check. The same pattern covers refresh, logout (`state` on the way back) and
+device authorization (the device code).
 
-DPoP's server nonce moves out of `DPoPKey` into the flow state. A key is a key.
+DPoP's server nonce moves out of `DPoPKey`. A key is a key. It does **not** go into the
+per-login flow state (the first draft said it did): RFC 9449 section 8.2 says the client
+"MUST use the new nonce value supplied for the next token request and for all subsequent
+token requests until the authorization server supplies a new nonce", and section 9 says a
+nonce is used "only at the issuing server". So a nonce belongs to a server and outlives a
+login. Protocol calls take a nonce in and return the server's new one, remembering nothing.
+The flows layer keeps one nonce per server (the authorization server, and each resource
+server separately) in a store the caller owns. Corrected 2026-12-24 from the client
+authentication and token binding gap table.
 
 ### 4.3 Client authentication and token binding are two fields
 
 - **Client authentication**: how the client proves who it is to the authorization server.
   One of: none, client secret (basic or post), `private_key_jwt`, mTLS.
-- **Token binding**: how a token is tied to a key the client holds. One of: none, DPoP,
-  mTLS.
+- **Token binding**: how a token is tied to a key the client holds. None, DPoP, mTLS, or
+  both. (The first draft said "one of". No rule forbids both; RFC 8705 section 3 binds
+  whenever mTLS is used at the token endpoint, and FAPI 2.0 section 5.3.3.1 item 1 says
+  clients support "one or both". Corrected 2026-12-24.)
 
 Every request model and every profile takes them as two independent fields. A profile such
 as FAPI 2.0 **validates the pair**; it never derives one from the other. `private_key_jwt`
@@ -142,6 +158,15 @@ with mTLS-bound tokens becomes expressible, which is what identity-model#1083 as
 
 One physical constraint is stated, not hidden: a TLS connection presents one client
 certificate. If mTLS is used for both, it is the same certificate.
+
+**What the client can and cannot confirm.** A token response says whether a token is
+DPoP-bound (`token_type`). RFC 9449 section 5 leaves what to do with a `Bearer` answer to the
+application: "The client MUST discard the response in this case if this protection is deemed
+important for the security of the application; otherwise, the client may continue as in a
+regular OAuth interaction". So the caller states it, with no default (4.10): reject, which
+raises, or accept, which returns the token marked as not bound. A token response does not
+say whether a token is certificate-bound, so mTLS binding has no such option and the
+response does not claim the token is bound.
 
 ### 4.4 One error rule
 
@@ -164,6 +189,11 @@ FAPI validators keep returning a list of violations because reporting all of the
 their purpose.
 
 This row is the one most open to challenge. See decision 2 in section 7.
+
+Two consequences found when the signatures were written (`design-python-api.md` section 11):
+a flow's complete call has both channels, raised checks and returned refusals; and a
+validation call that fetches keys has no response to return a network failure on, so it
+raises.
 
 ### 4.5 Algorithms are a policy
 
@@ -237,6 +267,21 @@ layer's documentation says so and the shared vectors test it.
   `vectors/`, so no language can reintroduce it.
 - **Shape**: the existing contract drift tests, extended to error kinds.
 
+### 4.10 Security choices are explicit
+
+Owner's rule, 2026-12-24: explicit is always better with security.
+
+- Where the specification fixes the behaviour, there is **no option**. Asking for JARM means
+  a plain response is rejected; `iss` is compared whenever it is present; PKCE is always
+  `S256`.
+- Where the specification leaves a choice to the application, the caller **states it, and
+  there is no default**. Leaving it out is a configuration error before any request. The
+  first case is what to do with a `Bearer` answer to a DPoP request (4.3).
+- A result says what happened. A token response reports whether the token is DPoP-bound, so
+  a caller who accepted either outcome can see which one it got.
+- No option is offered that does nothing. mTLS binding has no "required" setting, because
+  the client cannot check it.
+
 ## 5. What this changes in 5.0
 
 A first sorting, to show the size. It is not the gap collection (identity-brain#186, step 2),
@@ -248,7 +293,12 @@ which goes rule by rule and may add to it.
   (identity-model#1083).
 - The error rule: callback checks raise; four endpoints gain error kinds; `ValueError` goes.
 - The algorithm policy replaces the fixed lists; `DPoPAlgorithm` stops being a closed enum.
-- DPoP nonce state leaves `DPoPKey`.
+- DPoP nonce state leaves `DPoPKey` for a per-server store; protocol calls carry the nonce
+  in and out.
+- Request models take client authentication and token binding as two fields; a `Bearer`
+  answer to a DPoP request is rejected or accepted by an explicit choice.
+- A flow that asked for JARM rejects a plain response (this overrides the sorting in
+  identity-model#1084).
 - Public names move under `protocol` and `flows`, with no re-exports of the old names.
 - The fastapi package is rebuilt on the flows layer and makes no security decisions.
 
@@ -277,3 +327,9 @@ Answered by the owner on 2026-12-24.
 | How much flow ships in 5.0 | Start and complete for the authorization code flow. Refresh, logout and device flows follow in 5.1 |
 | The fastapi rebuild | **In 5.0.** (The draft proposed 5.1; the owner decided otherwise) |
 | Single use of flow state | Guaranteed where it is stored. The flow layer stays stateless |
+| JARM at the callback | Required in 5.0 when the flow asked for it |
+| `form_post` in the rebuilt fastapi package | Kept, so the flow completes from a form-post body in 5.0 |
+| The fastapi package's public names | May change in any way the design needs |
+| Where the specification and this document disagree | Verify against the specification text and use what it says. Applied to 4.2 (nonce), 4.3 (binding) on 2026-12-24 |
+| Defaults for security choices | None. Explicit is always better with security (4.10) |
+| The overall design | Approved by the owner on 2026-12-24. The per-language surface is reviewed separately, from the contract manifests in `spec/contract/` |
