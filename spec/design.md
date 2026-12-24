@@ -111,9 +111,13 @@ A flow does not own storage. It hands the caller a value to keep and takes it ba
 
 Complete runs every check, in a fixed order, and the order is part of the contract:
 
-1. Parse the callback, including a JARM response.
+1. Parse the callback. For a JARM response this step validates the response JWT, including
+   its own `iss`, before anything inside it is used: JARM section 2.4 fixes that order.
 2. Compare `state`.
-3. Check `iss` (RFC 9207) when the server's metadata says it sends one.
+3. Check `iss` (RFC 9207). Compare it **whenever it is present**. Reject a response without
+   it when the server's metadata says it sends one. (The first draft compared it only when
+   the metadata said so; RFC 9207 section 2.4 requires the comparison whenever the parameter
+   is there. Corrected 2026-12-24 from the callback gap table.)
 4. **Only then** look at whether the callback is an error. An error response gets steps 2
    and 3 like any other.
 5. Exchange the code with the PKCE verifier.
