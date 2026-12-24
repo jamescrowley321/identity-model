@@ -9,13 +9,17 @@ ACTION ?= create
 #            (src/tests, packages/…); the shared .env.* profiles at the repo
 #            root are reached as ../.env.* .
 #   UVROOT — cwd=repo-root, py/ env, for commands whose paths are repo-root
-#            relative (conformance/, spec/, root .env globbing, mkdocs.yml).
+#            relative (spec/, root .env globbing, mkdocs.yml).
 #
 # Both install every workspace member (fastapi-identity-model, the examples).
 # Without --all-packages, which tests run would depend on whatever last synced
 # the venv: tests needing a member importorskip and pass green when it's absent.
 UVPY := uv run --directory py --all-packages
 UVROOT := uv run --project py --all-packages
+# UVCONF — cwd=repo-root, the conformance harness's own locked env
+# (conformance/pyproject.toml + conformance/uv.lock, which point at py/ by path,
+# so the harness always runs the libraries in this tree; see conformance/README.md).
+UVCONF := uv run --frozen --project conformance
 
 # The release tooling, as ONE definition. `tools/` holds the drivers that decide
 # what gets released, so their tests must run against the same python-semantic-
@@ -461,14 +465,14 @@ conformance-test: $(if $(filter py,$(HARNESS)),$(if $(HOSTED),,conformance-up)) 
 ifeq ($(HARNESS),py)
 	@if [ -n "$$PLANS" ]; then echo "PLANS is for HARNESS=go|rust; the py harness runs basic-rp config-rp form-post-basic-rp (Dynamic/logout: make conformance-test-dynamic-logout)"; exit 1; fi
 ifdef HOSTED
-	$(UVROOT) python conformance/run_tests.py --plan basic-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/basic-rp-latest.json --export-zip conformance/results/hosted/basic-rp-export.zip --rp-logs-zip conformance/results/hosted/basic-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
-	$(UVROOT) python conformance/run_tests.py --plan config-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/config-rp-latest.json --export-zip conformance/results/hosted/config-rp-export.zip --rp-logs-zip conformance/results/hosted/config-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
-	$(UVROOT) python conformance/run_tests.py --plan form-post-basic-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/form-post-basic-rp-latest.json --export-zip conformance/results/hosted/form-post-basic-rp-export.zip --rp-logs-zip conformance/results/hosted/form-post-basic-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
+	$(UVCONF) python conformance/run_tests.py --plan basic-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/basic-rp-latest.json --export-zip conformance/results/hosted/basic-rp-export.zip --rp-logs-zip conformance/results/hosted/basic-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
+	$(UVCONF) python conformance/run_tests.py --plan config-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/config-rp-latest.json --export-zip conformance/results/hosted/config-rp-export.zip --rp-logs-zip conformance/results/hosted/config-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
+	$(UVCONF) python conformance/run_tests.py --plan form-post-basic-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/form-post-basic-rp-latest.json --export-zip conformance/results/hosted/form-post-basic-rp-export.zip --rp-logs-zip conformance/results/hosted/form-post-basic-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
 	@echo "Hosted conformance tests complete. Results in conformance/results/hosted/"
 else
-	$(UVROOT) python conformance/run_tests.py --plan basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/basic-rp-latest.json --verbose
-	$(UVROOT) python conformance/run_tests.py --plan config-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/config-rp-latest.json --verbose
-	$(UVROOT) python conformance/run_tests.py --plan form-post-basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/form-post-basic-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/basic-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan config-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/config-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan form-post-basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/form-post-basic-rp-latest.json --verbose
 	@echo "Conformance tests complete. Results in conformance/results/"
 endif
 else
@@ -527,9 +531,9 @@ endif
 
 .PHONY: conformance-test-fastapi
 conformance-test-fastapi: conformance-up ## Run fastapi-identity-model package regression against the local suite
-	$(UVROOT) python conformance/run_tests.py --plan fastapi-basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_FASTAPI_URL)" --output conformance/results/fastapi-basic-rp-latest.json --verbose
-	$(UVROOT) python conformance/run_tests.py --plan fastapi-config-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_FASTAPI_URL)" --output conformance/results/fastapi-config-rp-latest.json --verbose
-	$(UVROOT) python conformance/run_tests.py --plan fastapi-form-post-basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_FASTAPI_URL)" --output conformance/results/fastapi-form-post-basic-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan fastapi-basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_FASTAPI_URL)" --output conformance/results/fastapi-basic-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan fastapi-config-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_FASTAPI_URL)" --output conformance/results/fastapi-config-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan fastapi-form-post-basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_FASTAPI_URL)" --output conformance/results/fastapi-form-post-basic-rp-latest.json --verbose
 	@echo "fastapi-identity-model conformance regression complete. Results in conformance/results/"
 
 .PHONY: conformance-test-dynamic-logout
@@ -551,7 +555,7 @@ endif
 
 .PHONY: conformance-test-harness
 conformance-test-harness: ## Run conformance harness unit tests (parser + callback)
-	$(UVROOT) --with fastapi --with httpx --with python-multipart --with respx pytest conformance/tests/ -v
+	$(UVCONF) pytest conformance/tests/ -v
 
 .PHONY: conformance-token
 conformance-token: ## Rotate the OIDF API token into the repository secret

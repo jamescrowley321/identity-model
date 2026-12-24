@@ -16,13 +16,13 @@ resource "github_actions_secret" "descope_jwks_address" {
 resource "github_actions_secret" "descope_client_id" {
   repository      = var.github_repository
   secret_name     = "DESCOPE_CLIENT_ID"
-  plaintext_value = descope_access_key.m2m.client_id
+  plaintext_value = descope_access_key.ci.client_id
 }
 
 resource "github_actions_secret" "descope_client_secret" {
   repository      = var.github_repository
   secret_name     = "DESCOPE_CLIENT_SECRET"
-  plaintext_value = descope_access_key.m2m.cleartext
+  plaintext_value = descope_access_key.ci.cleartext
 }
 
 resource "github_actions_secret" "descope_scope" {
