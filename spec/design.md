@@ -1,7 +1,8 @@
 # identity-model API design
 
-**Status: DRAFT. Not approved.** Nothing here is a rule until a person approves it
-(identity-brain#186, step 1). No fix that changes public API starts before then.
+**Status: DRAFT.** The owner answered the six design decisions on 2026-12-24 (section 7).
+The document becomes the rule when its pull request is merged (identity-brain#186, step 1).
+No fix that changes public API starts before the gap plan is approved (step 3).
 
 | | |
 |---|---|
@@ -88,6 +89,14 @@ never a module global that a protocol call reaches for.
 
 `sync` and `aio` stay as they are: two transports for the same logic, present in both layers.
 They are not layers.
+
+**In Python the layers are the public API.** Callers import from
+`py_identity_model.protocol` and `py_identity_model.flows`. 5.0 is a major release and is
+taking the time it is taking to get this right, so it is a clean break: the 207 names
+exported from the top-level package today are **not** kept as re-exports, and there are no
+compatibility shims. `core/` becomes private. The upgrade guide maps every old import to its
+new home. How the async variants are spelled under the two modules is settled in the gap
+plan, with the names.
 
 ### 4.2 A flow is a value plus two calls
 
@@ -196,6 +205,10 @@ makes these, and each moves:
 | Skips UserInfo for non-Bearer tokens | Flow |
 | Classifies a token as an ID Token by its claims | Protocol validation |
 
+The fastapi package is rebuilt on the flows layer **as part of 5.0**, not after it. It is
+versioned on its own, so the rebuild is a breaking release of that package, shipped with the
+core's 5.0.0.
+
 Deployment wiring stays in the middleware and stays explicit: which paths are public, which
 header carries the client certificate, what the public origin is. Single use of the flow
 state is enforced where it is stored, so the middleware must delete it on first use; the flow
@@ -232,10 +245,10 @@ which goes rule by rule and may add to it.
 - The error rule: callback checks raise; four endpoints gain error kinds; `ValueError` goes.
 - The algorithm policy replaces the fixed lists; `DPoPAlgorithm` stops being a closed enum.
 - DPoP nonce state leaves `DPoPKey`.
-- Public names move under the two layers (see decision 1).
+- Public names move under `protocol` and `flows`, with no re-exports of the old names.
+- The fastapi package is rebuilt on the flows layer and makes no security decisions.
 
-**Additive, so 5.1:** refresh, logout and device flows as flow objects; provider extensions;
-the fastapi package rebuilt on the flows layer.
+**Additive, so 5.1:** refresh, logout and device flows as flow objects; provider extensions.
 
 **Held until this is approved**, because each changes behaviour this design may redraw:
 identity-model#1223, identity-model#1255, identity-model#1123, identity-model#1134,
@@ -248,26 +261,15 @@ identity-model#1135.
 - Changing any algorithm default (identity-brain#192).
 - Async client load and failure testing, except that its findings on caching feed 4.1.
 
-## 7. Decisions needed
+## 7. Decisions
 
-Each is phrased so a short answer works. The recommendation is first.
+Answered by the owner on 2026-12-24.
 
-1. **How the layers show in Python.** (a) New public modules `py_identity_model.protocol`
-   and `py_identity_model.flows`, with the 207 top-level names kept as re-exports for 5.x and
-   `core/` made private. (b) Keep the flat namespace and enforce layers internally only.
-   Recommend (a): Go and Rust need the names anyway, and a layer nobody can see will erode.
-2. **Security-check failures in Python: raise or return?** (a) Raise, as token validation
-   does today. (b) Return a result, as the callback checks do today. Recommend (a): a result
-   that is not inspected fails open; an exception that is not caught fails closed.
-3. **`state` before `iss`, or `iss` before `state`?** Recommend `state` first: it ties the
-   response to this user's request, which is what tells the client which issuer to expect.
-   The gap collection must confirm this against RFC 9207 section 2.4 and the security BCP
-   before it is fixed.
-4. **Does the full flow object ship in 5.0, or only the merged callback check?** (a) 5.0 ships
-   start and complete for the authorization code flow only. (b) 5.0 ships one merged callback
-   function and the flow object waits for 5.1. Recommend (a): the merged check alone leaves
-   `nonce` and the verifier with the caller, which is the same problem one step later.
-5. **Is the fastapi rebuild part of 5.0?** Recommend no: 5.0 fixes its callback ordering by
-   calling the new flow, and the rest moves in 5.1.
-6. **Single use of flow state.** Who guarantees it: the storage (recommended, stated in 4.7)
-   or a replay cache inside the flow layer, which would make the flow layer stateful?
+| Question | Decision |
+|---|---|
+| How the layers show in Python | Public modules `py_identity_model.protocol` and `py_identity_model.flows`. **No re-exports of today's names**: 5.0 is a clean break. (The draft proposed keeping them for 5.x; the owner rejected that) |
+| Security-check failures in Python | Raise. A result that is not inspected fails open; an exception that is not caught fails closed |
+| Order of the callback checks | `state`, then `iss`. The gap collection confirms this against RFC 9207 section 2.4 and the security BCP before it is fixed |
+| How much flow ships in 5.0 | Start and complete for the authorization code flow. Refresh, logout and device flows follow in 5.1 |
+| The fastapi rebuild | **In 5.0.** (The draft proposed 5.1; the owner decided otherwise) |
+| Single use of flow state | Guaranteed where it is stored. The flow layer stays stateless |
