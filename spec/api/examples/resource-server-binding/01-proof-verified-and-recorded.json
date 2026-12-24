@@ -1,0 +1,47 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "proof-verified-and-recorded",
+  "summary": "A resource server verifies the proof that came with a DPoP-bound JWT access token whose cnf.jkt it has already read.",
+  "shows": [
+    "The query string of the request URL is not part of htu.",
+    "The replay cache and the window are the caller's, and both ends of the window are stated: here 60 seconds of age and 5 seconds ahead. The proof is held until iat + 60, the last moment the window would accept it again."
+  ],
+  "calls": [
+    {
+      "operation": "verify_dpop_proof",
+      "given": "The replay cache has not seen this thumbprint and jti; it answers recorded.",
+      "inputs": {
+        "proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>",
+        "request": {
+          "method": "GET",
+          "url": "https://api.example/accounts?limit=10",
+          "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+          "expected_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+        },
+        "options": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "max_future_seconds": 5
+        },
+        "now": 1798153204
+      },
+      "outcome": {
+        "returned": {
+          "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+          "jti": "e1j3V_bKic8-LAEB",
+          "htm": "GET",
+          "htu": "https://api.example/accounts",
+          "iat": 1798153200,
+          "public_jwk": {
+            "kty": "EC",
+            "crv": "P-256",
+            "x": "l8tFrhx-34tV3hRICRDY9zCkDlpBhF42UQUfWVAWBFs",
+            "y": "9VE4jf_Ok_o64zbTTlcuNJajHmt6v9TDVrU0CdvGRDA"
+          },
+          "nonce": null
+        }
+      }
+    }
+  ]
+}

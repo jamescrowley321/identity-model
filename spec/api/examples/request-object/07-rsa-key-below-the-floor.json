@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "request-object",
+  "name": "rsa-key-below-the-floor",
+  "summary": "The caller signs with a 1024-bit RSA key.",
+  "calls": [
+    {
+      "operation": "create_request_object",
+      "inputs": {
+        "private_key": "<client signing key, RSA 1024 bits>",
+        "algorithm": "RS256",
+        "client_id": "rp-1",
+        "audience": "https://op.example",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "code_challenge_method": "S256",
+        "kid": "rp-key-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "weak_signing_key",
+          "at_step": 9,
+          "why": "RFC 7518 section 3.3: a key of size 2048 bits or larger MUST be used."
+        }
+      }
+    }
+  ]
+}

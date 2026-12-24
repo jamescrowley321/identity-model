@@ -1,0 +1,76 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "jarm-keys-from-a-local-http-test-server",
+  "summary": "A local test provider on plain http. Its metadata and keys have to be fetched to verify the response JWT.",
+  "shows": [
+    "There is no require_https input any more. The one switch is on the HTTP client the caller builds and passes.",
+    "The callback URL's own scheme is not judged here: the parser accepts any scheme."
+  ],
+  "calls": [
+    {
+      "operation": "process_jarm_response",
+      "inputs": {
+        "callback_url": "http://localhost:8888/callback?response=eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjkwMDAiLCJhdWQiOiJycC0xIiwiZXhwIjoxNzk4MTU2ODYwLCJjb2RlIjoiUHl5RmF1eDJvN1EwWWZYQlUzMmpody41RlhTUXB2cjhha3Y5Q2VSRFNkMFFBIiwic3RhdGUiOiJTOE5KN3VxazVmWTRFak52UF9HX0Z0eUp1NnBVc3ZIOWpzWW5pOWRNQUp3In0.c2lnbmF0dXJlLW9mLXRoZS1yZXNwb25zZS1qd3Q",
+        "response_mode": "query.jwt",
+        "client_id": "rp-1",
+        "issuer": "http://localhost:9000",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "The default HTTP client never fetches over plain http, loopback or not. Nothing is requested."
+        }
+      }
+    },
+    {
+      "operation": "process_jarm_response",
+      "given": "http://localhost:9000 serves its metadata and keys over http.",
+      "inputs": {
+        "callback_url": "http://localhost:8888/callback?response=eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjkwMDAiLCJhdWQiOiJycC0xIiwiZXhwIjoxNzk4MTU2ODYwLCJjb2RlIjoiUHl5RmF1eDJvN1EwWWZYQlUzMmpody41RlhTUXB2cjhha3Y5Q2VSRFNkMFFBIiwic3RhdGUiOiJTOE5KN3VxazVmWTRFak52UF9HX0Z0eUp1NnBVc3ZIOWpzWW5pOWRNQUp3In0.c2lnbmF0dXJlLW9mLXRoZS1yZXNwb25zZS1qd3Q",
+        "response_mode": "query.jwt",
+        "client_id": "rp-1",
+        "issuer": "http://localhost:9000",
+        "cache": "<validation cache>",
+        "http_client": "<HTTP client whose configuration has allow_http_on_loopback true>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "code": "PyyFaux2o7Q0YfXBU32jhw.5FXSQpvr8akv9CeRDSd0QA",
+          "state": "S8NJ7uqk5fY4EjNvP_G_FtyJu6pUsvH9jsYni9dMAJw",
+          "issuer": "http://localhost:9000",
+          "raw": "eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjkwMDAiLCJhdWQiOiJycC0xIiwiZXhwIjoxNzk4MTU2ODYwLCJjb2RlIjoiUHl5RmF1eDJvN1EwWWZYQlUzMmpody41RlhTUXB2cjhha3Y5Q2VSRFNkMFFBIiwic3RhdGUiOiJTOE5KN3VxazVmWTRFak52UF9HX0Z0eUp1NnBVc3ZIOWpzWW5pOWRNQUp3In0.c2lnbmF0dXJlLW9mLXRoZS1yZXNwb25zZS1qd3Q",
+          "values": {
+            "iss": "http://localhost:9000",
+            "code": "PyyFaux2o7Q0YfXBU32jhw.5FXSQpvr8akv9CeRDSd0QA",
+            "state": "S8NJ7uqk5fY4EjNvP_G_FtyJu6pUsvH9jsYni9dMAJw"
+          }
+        }
+      }
+    },
+    {
+      "operation": "process_jarm_response",
+      "inputs": {
+        "callback_url": "http://localhost:8888/callback?response=eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjkwMDAiLCJhdWQiOiJycC0xIiwiZXhwIjoxNzk4MTU2ODYwLCJjb2RlIjoiUHl5RmF1eDJvN1EwWWZYQlUzMmpody41RlhTUXB2cjhha3Y5Q2VSRFNkMFFBIiwic3RhdGUiOiJTOE5KN3VxazVmWTRFak52UF9HX0Z0eUp1NnBVc3ZIOWpzWW5pOWRNQUp3In0.c2lnbmF0dXJlLW9mLXRoZS1yZXNwb25zZS1qd3Q",
+        "response_mode": "query.jwt",
+        "client_id": "rp-1",
+        "issuer": "http://op.example",
+        "cache": "<validation cache>",
+        "http_client": "<HTTP client whose configuration has allow_http_on_loopback true>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "The opt-in covers 127.0.0.1, [::1] and localhost only."
+        }
+      }
+    }
+  ]
+}

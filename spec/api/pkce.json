@@ -1,0 +1,220 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "pkce",
+  "title": "PKCE code verifier and S256 code challenge",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 7636 \u00a74.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+    },
+    {
+      "ref": "RFC 7636 \u00a74.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+    },
+    {
+      "ref": "RFC 7636 Appendix B",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#appendix-B"
+    },
+    {
+      "ref": "RFC 9700 \u00a72.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1"
+    }
+  ],
+  "notes": [
+    "Pure computations for a caller who builds its own authorization request. The authorization code flow generates and keeps its own verifier (authorization-code-flow.json); a caller of the flow needs none of these.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "The published vector: the S256 challenge of the RFC 7636 Appendix B verifier dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk is E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM.",
+    "Kinds. Raised: invalid_argument only. It is today's kind (InvalidArgumentError), but these three functions raise a plain ValueError today.",
+    "DEPARTS: a caller mistake is raised as invalid_argument, a configuration error. Today it is a plain ValueError. (design.md 4.4; design-python-api.md 4.11)",
+    "DEPARTS: the challenge method is always S256 and there is no method input. Today generate_code_challenge and generate_pkce_pair take method, S256 or plain. (design.md 4.10: where the specification fixes the behaviour there is no option, and PKCE is always S256; RFC 7636 section 4.2: a client capable of S256 MUST use it)",
+    "DEPARTS: generate_code_challenge refuses a verifier with a character outside the unreserved set. Today only the length is checked, and a character outside ASCII surfaces as an encoding error. (RFC 7636 section 4.1; decision: an input a MUST depends on is checked before use)",
+    "UNSURE: design-python-api.md 4.11 keeps the method parameter (generate_code_challenge(verifier, method='S256'), generate_pkce_pair(method='S256', ...)) and changes only the error type, while design.md 4.10 says PKCE is always S256. This file follows design.md. If plain must stay reachable, is it a named extension (design.md 4.6)?",
+    "UNSURE: the default verifier length stays 128, as today. Go and Rust always generate 43 (identity-model#1235).",
+    "UNSURE: generate_pkce_pair returns two values, the verifier and the challenge (a tuple in Python today). They are written here as one value with two named fields, plus the method as a constant. Is code_challenge_method wanted on the value?",
+    "examples.schema.json requires a returned value to be an object. generate_code_verifier and generate_code_challenge return a string, so their successes cannot be shown as examples; the published vector is in the note above and the pair is shown instead."
+  ],
+  "types": {
+    "CodeVerifier": {
+      "description": "43 to 128 characters from the unreserved set: letters, digits, hyphen, period, underscore, tilde.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._~-]{43,128}$",
+      "x-secret": true
+    },
+    "CodeChallenge": {
+      "description": "base64url of the SHA-256 of the verifier's ASCII bytes, without padding: always 43 characters.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "PkcePair": {
+      "type": "object",
+      "required": [
+        "code_verifier",
+        "code_challenge",
+        "code_challenge_method"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code_verifier": {
+          "$ref": "#/types/CodeVerifier"
+        },
+        "code_challenge": {
+          "$ref": "#/types/CodeChallenge"
+        },
+        "code_challenge_method": {
+          "const": "S256"
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "generate_code_verifier",
+      "summary": "Generate a random code verifier.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "length",
+          "type": {
+            "type": "integer",
+            "minimum": 43,
+            "maximum": 128
+          },
+          "required": "optional",
+          "default": 128,
+          "summary": "Characters in the verifier.",
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/CodeVerifier",
+      "steps": [
+        {
+          "does": "Check length: 43 to 128.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+            }
+          ]
+        },
+        {
+          "does": "Return that many characters of the unreserved set, drawn from a cryptographically secure random source.",
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+            },
+            {
+              "ref": "RFC 7636 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-7.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "generate_code_challenge",
+      "summary": "Derive the S256 code challenge of a verifier.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "verifier",
+          "type": "#/types/CodeVerifier",
+          "required": "always",
+          "missing": "Configuration error (invalid_argument).",
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/CodeChallenge",
+      "steps": [
+        {
+          "does": "Check the verifier: 43 to 128 characters, all from the unreserved set.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+            }
+          ]
+        },
+        {
+          "does": "Return the base64url encoding, without padding, of the SHA-256 of the verifier's ASCII bytes.",
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+            },
+            {
+              "ref": "RFC 7636 Appendix B",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#appendix-B"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "generate_pkce_pair",
+      "summary": "Generate a verifier and its S256 challenge together.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "verifier_length",
+          "type": {
+            "type": "integer",
+            "minimum": 43,
+            "maximum": 128
+          },
+          "required": "optional",
+          "default": 128,
+          "summary": "Characters in the verifier.",
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/PkcePair",
+      "steps": [
+        {
+          "does": "Generate a verifier of verifier_length, as generate_code_verifier does.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
+            }
+          ]
+        },
+        {
+          "does": "Derive its challenge, as generate_code_challenge does, and return both with the method S256.",
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

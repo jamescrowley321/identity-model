@@ -1,0 +1,24 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dpop-proof",
+  "name": "key-for-an-hmac-algorithm",
+  "summary": "A caller asks for a DPoP key for HS256.",
+  "shows": [
+    "The algorithm is a string checked against the policy, not a member of a closed list, so the schema accepts the value and the operation refuses it."
+  ],
+  "calls": [
+    {
+      "operation": "generate_dpop_key",
+      "inputs": {
+        "algorithm": "HS256"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "unsupported_algorithm",
+          "at_step": 1,
+          "why": "RFC 9449 section 4.2: the proof's alg is an asymmetric digital signature algorithm. No policy can allow a symmetric one."
+        }
+      }
+    }
+  ]
+}

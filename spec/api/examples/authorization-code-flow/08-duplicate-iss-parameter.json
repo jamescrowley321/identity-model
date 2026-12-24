@@ -1,0 +1,40 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-code-flow",
+  "name": "duplicate-iss-parameter",
+  "summary": "The callback carries iss twice with different values.",
+  "calls": [
+    {
+      "operation": "complete_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile"
+        },
+        "flow_state": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "iss_parameter_supported": true,
+          "response_mode": null,
+          "max_age": null,
+          "dpop_jkt": null
+        },
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example&iss=https%3A%2F%2Fattacker.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "duplicate_parameter",
+          "at_step": 2,
+          "why": "A response parameter that appears twice is refused. Today the first value wins."
+        }
+      }
+    }
+  ]
+}

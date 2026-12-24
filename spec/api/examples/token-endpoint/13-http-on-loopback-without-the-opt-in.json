@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "http-on-loopback-without-the-opt-in",
+  "summary": "The same request with no http_client, so the library's default client is used.",
+  "shows": [
+    "Today this request is sent."
+  ],
+  "calls": [
+    {
+      "operation": "request_client_credentials_token",
+      "inputs": {
+        "request": {
+          "address": "http://localhost:8080/token",
+          "client_id": "svc-billing",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
+          },
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "The default client has allow_http_on_loopback false. Nothing is sent, so the secret never travels over plain http by accident."
+        }
+      }
+    }
+  ]
+}

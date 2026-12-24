@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "introspection",
+  "name": "client-authentication-refused",
+  "summary": "The server does not accept the resource server's credentials.",
+  "shows": [
+    "In 4.x this failure had no error_kind. Every endpoint has one in 5.0."
+  ],
+  "calls": [
+    {
+      "operation": "introspect_token",
+      "given": "The endpoint answers 401 {\"error\": \"invalid_client\", \"error_description\": \"Client authentication failed\"}.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/introspect",
+          "token": "2YotnFZFEjr1zCsicMWpAA",
+          "client_id": "rs-1",
+          "token_type_hint": "access_token",
+          "client_auth": {
+            "secret": "rs-secret-7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        },
+        "cache": null
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "invalid_client",
+          "error_description": "Client authentication failed",
+          "error_kind": "oauth_error",
+          "status_code": 401,
+          "claims": null,
+          "jwt_claims": null
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "address-with-a-fragment",
+  "summary": "The token endpoint address a caller passes ends in a fragment.",
+  "shows": [
+    "The request is also invalid against the RefreshTokenRequest schema.",
+    "Today the request is sent to the address as given."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "refresh_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token#v2",
+          "client_id": "rp-1",
+          "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 6749 section 3.2: the endpoint URI MUST NOT include a fragment component. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

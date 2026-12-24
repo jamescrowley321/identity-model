@@ -1,0 +1,43 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "userinfo",
+  "name": "expired-access-token",
+  "summary": "The access token has expired.",
+  "shows": [
+    "The error code comes from the WWW-Authenticate challenge, which 4.x did not read (identity-model#769). The challenge is on the result as fields, so invalid_token and insufficient_scope can be told apart without parsing a header.",
+    "error holds the code. Nothing of the response body is in the result."
+  ],
+  "calls": [
+    {
+      "operation": "get_userinfo",
+      "given": "The endpoint answers 401 with WWW-Authenticate: Bearer error=\"invalid_token\", error_description=\"The access token expired\".",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/userinfo",
+          "token": "SlAV32hkKG",
+          "expected_sub": "user-42"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "invalid_token",
+          "error_description": "The access token expired",
+          "error_kind": "oauth_error",
+          "status_code": 401,
+          "www_authenticate": {
+            "scheme": "Bearer",
+            "realm": null,
+            "error": "invalid_token",
+            "error_description": "The access token expired",
+            "error_uri": null,
+            "scope": null,
+            "algs": null
+          },
+          "dpop_nonce": null,
+          "claims": null
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "discovery-mode-success",
+  "summary": "A resource server validates an RFC 9068 access token knowing only the issuer and its own audience.",
+  "shows": [
+    "profile is stated; there is no default.",
+    "cache is passed on every call; there is no process-wide cache.",
+    "The token is not sender-constrained and the config states required_binding none, so no presentation is needed."
+  ],
+  "calls": [
+    {
+      "operation": "validate_token",
+      "given": "The cache is empty. The metadata and the JWK Set are fetched once and stored. The token has typ at+jwt, is signed by key 2026-12, and carries iss, exp, aud, sub, client_id, iat and jti.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example",
+          "required_binding": "none"
+        },
+        "profile": "rfc9068",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "iss": "https://op.example",
+          "sub": "user-42",
+          "aud": "https://api.example",
+          "exp": 1798156800,
+          "iat": 1798153200,
+          "jti": "at-7f3c",
+          "client_id": "rp-1",
+          "scope": "orders:read"
+        }
+      }
+    },
+    {
+      "operation": "validate_token",
+      "given": "The same cache. Nothing is fetched.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example",
+          "required_binding": "none"
+        },
+        "profile": "rfc9068",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "iss": "https://op.example",
+          "sub": "user-42",
+          "aud": "https://api.example",
+          "exp": 1798156800,
+          "iat": 1798153200,
+          "jti": "at-7f3c",
+          "client_id": "rp-1",
+          "scope": "orders:read"
+        }
+      }
+    }
+  ]
+}

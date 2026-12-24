@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "revocation",
+  "name": "token-already-invalid",
+  "summary": "The token was revoked earlier, or never existed.",
+  "shows": [
+    "RFC 7009 section 2.2: the server answers 200 for an invalid token, so the result is a success. It says the token is not usable now, not that this call revoked it."
+  ],
+  "calls": [
+    {
+      "operation": "revoke_token",
+      "given": "A public client. The endpoint answers 200.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/revoke",
+          "token": "not-a-token-the-server-knows",
+          "client_id": "native-app-1"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200
+        }
+      }
+    }
+  ]
+}

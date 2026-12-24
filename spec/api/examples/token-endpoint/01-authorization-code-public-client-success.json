@@ -1,0 +1,44 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "authorization-code-public-client-success",
+  "summary": "A public client exchanges a code with its PKCE verifier. No secret, no key.",
+  "shows": [
+    "No client_auth means a public client: client_id goes in the body.",
+    "dpop_bound is false and dpop_nonce is null, because no DPoP key was sent."
+  ],
+  "calls": [
+    {
+      "operation": "request_authorization_code_token",
+      "given": "The body carries grant_type, code, redirect_uri, code_verifier and client_id; there is no Authorization header. The server answers 200.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "redirect_uri": "https://rp.example/callback",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "SlAV32hkKG",
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "id_token": "<signed ID Token>",
+            "scope": "openid"
+          },
+          "scope": "openid",
+          "dpop_bound": false,
+          "dpop_nonce": null,
+          "rejected_token": null
+        }
+      }
+    }
+  ]
+}

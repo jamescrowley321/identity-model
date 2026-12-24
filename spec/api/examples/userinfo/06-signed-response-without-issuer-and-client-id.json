@@ -1,0 +1,29 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "userinfo",
+  "name": "signed-response-without-issuer-and-client-id",
+  "summary": "The endpoint answers application/jwt to a caller who passed no issuer and no client_id.",
+  "shows": [
+    "The kind is today's unverifiable_sub, renamed. The JWT is not read and its sub is not compared; the raised error carries the JWT."
+  ],
+  "calls": [
+    {
+      "operation": "get_userinfo",
+      "given": "The endpoint answers 200 application/jwt with a signed JWT.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/userinfo",
+          "token": "SlAV32hkKG",
+          "expected_sub": "user-42"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "signed_response_unverifiable",
+          "at_step": 6,
+          "why": "Without the issuer there are no keys to verify with, and the sub of an unverified JWT proves nothing."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi",
+  "name": "server-that-offers-everything",
+  "summary": "A server's metadata advertises everything FAPI 2.0 requires of it.",
+  "calls": [
+    {
+      "operation": "validate_fapi_discovery",
+      "inputs": {
+        "discovery": {
+          "is_successful": true,
+          "issuer": "https://op.example",
+          "grant_types_supported": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types_supported": [
+            "code"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "private_key_jwt",
+            "tls_client_auth"
+          ],
+          "token_endpoint_auth_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "pushed_authorization_request_endpoint": "https://op.example/par",
+          "authorization_response_iss_parameter_supported": true,
+          "dpop_signing_alg_values_supported": [
+            "ES256",
+            "PS256"
+          ],
+          "tls_client_certificate_bound_access_tokens": true
+        }
+      },
+      "outcome": {
+        "returned": {
+          "violations": [],
+          "is_compliant": true
+        }
+      }
+    }
+  ]
+}

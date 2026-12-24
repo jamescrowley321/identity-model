@@ -1,0 +1,100 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "native-app-loopback-redirect",
+  "summary": "The conformance harness's client: an http redirect URI on localhost, with the native-app flag and without it.",
+  "shows": [
+    "localhost is NOT RECOMMENDED by RFC 8252 section 8.3 and not forbidden, so it is accepted."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": true,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "http://localhost:8888/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "https://op.example",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "http://localhost:8888/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "https://op.example",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "profile_violation",
+          "at_step": 6,
+          "why": "One violation: redirect_uri_not_https. Without native_app, http is not allowed even on loopback."
+        }
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": true,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "http://127.0.0.2:8888/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "https://op.example",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "profile_violation",
+          "at_step": 6,
+          "why": "One violation: redirect_uri_not_https. Loopback is 127.0.0.1, [::1] and localhost, on any port, and nothing else. Today 127.0.0.2 counts."
+        }
+      }
+    }
+  ]
+}

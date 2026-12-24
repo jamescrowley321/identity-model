@@ -1,0 +1,43 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "certificate-bound-token-with-another-certificate",
+  "summary": "A certificate-bound token is presented over a TLS connection that used a different client certificate.",
+  "calls": [
+    {
+      "operation": "check_introspection_binding",
+      "inputs": {
+        "response": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "claims": {
+            "active": true,
+            "sub": "user-42",
+            "scope": "accounts:read",
+            "cnf": {
+              "x5t#S256": "bwcK0esc3ACC3DB2Y5_lESsXE8o9ltc05O89jdN-dg2"
+            }
+          },
+          "jwt_claims": null
+        },
+        "access_token": "2YotnFZFEjr1zCsicMWpAA",
+        "presentation": {
+          "scheme": "Bearer",
+          "client_certificate": "<client certificate, x5t#S256 A4DtL2JmUMhAsvJj5tKyn64SqzmuXbMrJa0n761y5v0>"
+        },
+        "required_binding": "mtls",
+        "dpop": null
+      },
+      "outcome": {
+        "raised": {
+          "kind": "mismatch",
+          "at_step": 7,
+          "why": "RFC 8705 section 3: the certificate's thumbprint is not the one in cnf x5t#S256."
+        }
+      }
+    }
+  ]
+}

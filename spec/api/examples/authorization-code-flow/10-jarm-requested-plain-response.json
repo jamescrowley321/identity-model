@@ -1,0 +1,74 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-code-flow",
+  "name": "jarm-requested-plain-response",
+  "summary": "The flow asked for a JARM response. The callback is a plain code response.",
+  "calls": [
+    {
+      "operation": "start_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_mode": "jwt"
+        },
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "url": "https://op.example/authorize?response_type=code&client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid+profile&state=Zx3kq0b1uYt8mJ2v&nonce=n-7Rk2pLw9&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&response_mode=jwt",
+          "flow_state": {
+            "issuer": "https://op.example",
+            "client_id": "rp-1",
+            "redirect_uri": "https://rp.example/callback",
+            "state": "Zx3kq0b1uYt8mJ2v",
+            "nonce": "n-7Rk2pLw9",
+            "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+            "iss_parameter_supported": true,
+            "response_mode": "jwt",
+            "max_age": null,
+            "dpop_jkt": null
+          }
+        }
+      }
+    },
+    {
+      "operation": "complete_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_mode": "jwt"
+        },
+        "flow_state": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "iss_parameter_supported": true,
+          "response_mode": "jwt",
+          "max_age": null,
+          "dpop_jkt": null
+        },
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "jarm_required",
+          "at_step": 2,
+          "why": "The callback is parsed by the response mode start recorded. Nothing in the callback chooses the mode."
+        }
+      }
+    }
+  ]
+}

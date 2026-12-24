@@ -1,0 +1,49 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "id-token-response-without-a-nonce",
+  "summary": "An OpenID Connect request for an ID Token from the authorization endpoint, with no nonce.",
+  "shows": [
+    "The second call has a nonce and an explicit null scope: no scope parameter is sent. See the UNSURE note on that case."
+  ],
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "response_type": "code id_token",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "extra_params": {
+          "response_mode": "fragment"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 4,
+          "why": "OIDC Core section 3.3.2.1: nonce is REQUIRED when the response type is code id_token."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": null,
+        "response_type": "code id_token",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9"
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/authorize?client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&response_type=code+id_token&state=Zx3kq0b1uYt8mJ2v&nonce=n-7Rk2pLw9"
+        }
+      }
+    }
+  ]
+}

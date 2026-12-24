@@ -1,0 +1,29 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-request",
+  "name": "valid-token-without-the-scope",
+  "summary": "A valid bearer token lacks the scope the endpoint needs.",
+  "shows": [
+    "Status 403, and the scope the resource needs is named (RFC 6750 section 3.1)."
+  ],
+  "calls": [
+    {
+      "operation": "build_www_authenticate_challenge",
+      "inputs": {
+        "required_binding": "none",
+        "reason": "insufficient_scope",
+        "presented_scheme": "Bearer",
+        "scope": "accounts:write"
+      },
+      "outcome": {
+        "returned": {
+          "status": 403,
+          "www_authenticate": [
+            "Bearer error=\"insufficient_scope\", scope=\"accounts:write\""
+          ],
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

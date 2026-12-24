@@ -1,0 +1,37 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-request",
+  "name": "dpop-token-with-a-lower-case-scheme",
+  "summary": "A client writes the scheme as dpop and sends one proof.",
+  "shows": [
+    "The scheme is matched without regard to case (RFC 9110 section 11.1; the OpenID Foundation test rs-dpop-auth-scheme-case-insensitivity) and comes back in its canonical spelling.",
+    "The presentation is what check_introspection_binding and token validation take."
+  ],
+  "calls": [
+    {
+      "operation": "parse_authorization_header",
+      "inputs": {
+        "authorization": [
+          "dpop Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU"
+        ],
+        "dpop": [
+          "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, ath of the token>"
+        ],
+        "method": "GET",
+        "url": "https://api.example/accounts"
+      },
+      "outcome": {
+        "returned": {
+          "token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+          "presentation": {
+            "scheme": "DPoP",
+            "method": "GET",
+            "url": "https://api.example/accounts",
+            "dpop_proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, ath of the token>",
+            "expected_nonce": null
+          }
+        }
+      }
+    }
+  ]
+}

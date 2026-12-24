@@ -1,0 +1,104 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "redirect-uris-that-are-refused",
+  "summary": "Six redirect URIs that are not acceptable.",
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback#done",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "uri_has_fragment",
+          "at_step": 5,
+          "why": "RFC 6749 section 3.1.2: the redirection URI MUST NOT include a fragment component (identity-model#1252)."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "/callback",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "not_absolute_uri",
+          "at_step": 5,
+          "why": "A path is not an absolute URI."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https:",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "not_absolute_uri",
+          "at_step": 5,
+          "why": "A scheme with neither an authority nor a path. Today this passes: only the scheme is looked for."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/call back",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "not_absolute_uri",
+          "at_step": 5,
+          "why": "Whitespace is not allowed in a URI. Today this passes."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "javascript:alert(document.cookie)",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "uri_scheme_not_allowed",
+          "at_step": 5,
+          "why": "Not https, not loopback http, and not a private-use scheme with a period. Today this passes."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "http://rp.example/callback",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "uri_scheme_not_allowed",
+          "at_step": 5,
+          "why": "http to a host that is not loopback, without allow_http_redirect_uri."
+        }
+      }
+    }
+  ]
+}

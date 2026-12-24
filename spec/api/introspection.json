@@ -1,0 +1,404 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "introspection",
+  "title": "Token introspection, plain and signed",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 7662 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.1"
+    },
+    {
+      "ref": "RFC 7662 \u00a72.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.2"
+    },
+    {
+      "ref": "RFC 7662 \u00a72.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.3"
+    },
+    {
+      "ref": "RFC 7662 \u00a74",
+      "url": "https://www.rfc-editor.org/rfc/rfc7662#section-4"
+    },
+    {
+      "ref": "RFC 9701 \u00a74",
+      "url": "https://www.rfc-editor.org/rfc/rfc9701#section-4"
+    },
+    {
+      "ref": "RFC 9701 \u00a75",
+      "url": "https://www.rfc-editor.org/rfc/rfc9701#section-5"
+    },
+    {
+      "ref": "RFC 6749 \u00a72.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3"
+    }
+  ],
+  "notes": [
+    "One call to the introspection endpoint. With signed_response the client asks for a JWT response (RFC 9701) and verifies it before anything in it is read.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
+    "DEPARTS: a signed response that fails verification RAISES (kinds malformed, invalid_type, unsupported_algorithm, signature, claim_validation, the values of today's IntrospectionErrorKind). Today it is returned as a failed response with that error_kind (core/introspection_jwt.py:216). Owner decision 2026-12-24: security checks in protocol calls raise.",
+    "DEPARTS: IntrospectionErrorKind (the returned enum) now holds only network_error, unexpected_status, oauth_error and invalid_response. The five signed-response kinds move to SignedIntrospectionErrorKind, carried by the raised error. Today network and HTTP failures carry no kind (core/error_handlers.py:254-266).",
+    "DEPARTS: a plain 2xx response without a boolean active is returned as invalid_response. Today it is accepted (core/response_processors.py:731-741; identity-model#782). RFC 7662 section 2.2 makes active REQUIRED, and a specification MUST is unconditional.",
+    "DEPARTS: cache has no default and there is no process-wide cache (design.md 4.1; design-python-api.md 4.6). It is required on every call, because the signature of 5.0 has no default; null means fetch every time. It is read only in discovery mode.",
+    "DEPARTS: the five request fields client_secret, private_key_jwt, mtls, client_auth_method and their precedence rule become one client_auth value (design.md 4.3).",
+    "DEPARTS: SignedIntrospectionOptions loses its algorithms field; the allowed algorithms come from the algorithms input, an algorithm policy value (design.md 4.5, identity-brain#191). The advertised introspection_signing_alg_values_supported still narrows it in discovery mode.",
+    "NEW KINDS: discovery_unavailable, jwks_unavailable, discovery_invalid, jwks_invalid name what today raises DiscoveryException, JwksException, DiscoveryValidationError and JwksValidationError (sync/introspection.py:130-133). A validation call that cannot fetch its keys has no result to return the failure on, so it raises. invalid_argument is the kind of every configuration error.",
+    "leeway_seconds is SignedIntrospectionOptions.leeway in Python today.",
+    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. Today an http address is accepted and the token and the client's credentials are posted to it. RFC 7662 does not put this on the client in so many words: section 4 says 'the server MUST support Transport Layer Security (TLS) 1.2' and 'When using TLS, the client or protected resource MUST perform a TLS/SSL server certificate check'. The text requires TLS of the server and a certificate check of the client; 5.0 refuses a plaintext address all the same, by the TLS rule (identity-model#1326).",
+    "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
+    "Decision (owner, 2026-12-24): encrypted responses and encrypted request objects are not supported in 5.0. A signed introspection response that arrives as a compact JWE (five parts; RFC 9701 section 5 says a signed and encrypted response is a Nested JWT) is not decrypted and raises encrypted_response_unsupported. It is never reported as malformed. NEW KIND: encrypted_response_unsupported, in SignedIntrospectionErrorKind; today a five-part body is refused as malformed.",
+    "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
+    "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
+    "DEPARTS: an answer whose active is false is a SUCCESSFUL result: is_successful true, error_kind null, claims.active false. RFC 7662 section 2.3: a properly formed and authorized query for an inactive or otherwise invalid token 'is not considered an error response by this specification'. This is today's behaviour for a boolean false and is written out here so no language turns it into a failure; what departs is that active must be a JSON boolean, so the string \"true\" is invalid_response where today it is a success that reads as active. is_successful says the server answered; it never says the token is usable. Acceptance is check_introspection_binding (resource-server-binding.json), which raises inactive.",
+    "For 5.1, not 5.0: the expected aud of a signed response stays fixed to request.client_id, as today (core/introspection_jwt.py:180). RFC 9701 section 5 says only that aud identifies the resource server, and its own example uses a resource URL, which is refused. Stating a different expected audience is a 5.1 addition (identity-model#1326).",
+    "For 5.1, not 5.0: a backoff retry after 429 or 5xx must not resend a JWT that is meant to be used once (a DPoP proof, a client assertion); each attempt needs its own, with a new jti. 5.0 keeps today's retry behaviour for this call (identity-model#1326).",
+    "UNSURE: the request has no binding field. design-python-api.md section 7 says of TokenIntrospectionRequest 'client authentication and binding become two fields (4.3)', and the brief says both fields are on every request. Nothing is issued at this endpoint, no DPoP proof is sent to it today, and ClientBinding.if_bearer would have nothing to compare, so a binding here would be an option that does nothing (design.md 4.10). Should it be added anyway, limited to a certificate?",
+    "UNSURE: the two signed modes check in different orders today, and this file keeps both: discovery mode finds the key before it checks typ and alg (sync/introspection.py:54-70), manual mode checks typ and alg first (core/introspection_jwt.py:258-268). Should 5.0 use one order?",
+    "UNSURE: RFC 9449 section 6.2 says an introspection response's token_type, if included, MUST be DPoP for a DPoP-bound token. Nothing reads token_type today, here or in check_introspection_binding. Not added.",
+    "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
+    "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
+  ],
+  "types": {
+    "SignedIntrospectionOptions": {
+      "description": "Ask for a JWT introspection response and verify it. issuer is required; jwks selects the mode. Without jwks (discovery mode) the keys and the advertised algorithms come from the discovery document for issuer, through the cache, with one refresh on an unknown kid. With jwks (manual mode) the keys are fixed.",
+      "type": "object",
+      "required": [
+        "issuer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The authorization server's issuer identifier: the expected iss, and in discovery mode where the discovery document is read from."
+        },
+        "jwks": {
+          "x-opaque": "the authorization server's key set, as the JWKS call returns it (manual mode)"
+        },
+        "discovery_policy": {
+          "x-opaque": "discovery validation policy; discovery mode only. Absent: the strict policy."
+        },
+        "leeway_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "default": null,
+          "description": "Clock skew allowed for iat. null: none."
+        }
+      },
+      "not": {
+        "required": [
+          "jwks",
+          "discovery_policy"
+        ]
+      }
+    },
+    "TokenIntrospectionRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "token",
+        "client_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 1,
+          "description": "The introspection endpoint. An absolute https URL. Plain http is accepted only for a loopback host when the http_client has allow_http_on_loopback (common.json, TLS note); otherwise https_required is raised before any request."
+        },
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Also the expected aud of a signed response."
+        },
+        "token_type_hint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "client_auth": {
+          "$ref": "common.json#/types/ClientAuth"
+        },
+        "signed_response": {
+          "$ref": "#/types/SignedIntrospectionOptions"
+        }
+      }
+    },
+    "IntrospectionErrorKind": {
+      "description": "Why the server or the network refused. Carried on the result.",
+      "enum": [
+        "network_error",
+        "unexpected_status",
+        "oauth_error",
+        "invalid_response"
+      ]
+    },
+    "SignedIntrospectionErrorKind": {
+      "description": "Why a signed response was refused, or why its keys could not be had. Carried by the raised error, never by a result.",
+      "enum": [
+        "malformed",
+        "encrypted_response_unsupported",
+        "invalid_type",
+        "unsupported_algorithm",
+        "signature",
+        "claim_validation",
+        "discovery_unavailable",
+        "discovery_invalid",
+        "jwks_unavailable",
+        "jwks_invalid"
+      ]
+    },
+    "TokenIntrospectionResponse": {
+      "description": "is_successful true means the server gave a well-formed answer about the token, and that answer may be active false (RFC 7662 section 2.3: not an error response). It does not mean the token is usable: read claims.active, or pass the result to check_introspection_binding.",
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code. Otherwise a fixed message. Never the raw response body."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/IntrospectionErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The HTTP status of the answer, when there was one."
+        },
+        "claims": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "The RFC 7662 response; always has a boolean active, true or false. For a signed response, the verified token_introspection object."
+        },
+        "jwt_claims": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "For a signed response, the verified claims of the response JWT around it (iss, aud, iat), without token_introspection. null for a plain response."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "introspect_token",
+      "summary": "Ask the authorization server about one token. With signed_response, verify the JWT response before reading it.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/TokenIntrospectionRequest",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "cache",
+          "type": "common.json#/types/ValidationCache",
+          "required": "always",
+          "missing": "The call cannot be made.",
+          "summary": "Holds the discovery document and keys in discovery mode. An explicit null means fetch every time; there is no process-wide cache."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The algorithms a signed response may be signed with. Absent: the documented default policy. none and HS* are never allowed."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/TokenIntrospectionResponse",
+      "steps": [
+        {
+          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty token; client_auth carries its credential and, for an assertion, its audience; signed_response has an issuer, not both jwks and discovery_policy, and a leeway that is not negative.",
+          "raised": [
+            "https_required",
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7662 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.1"
+            },
+            {
+              "ref": "RFC 7662 \u00a74",
+              "url": "https://www.rfc-editor.org/rfc/rfc7662#section-4"
+            }
+          ]
+        },
+        {
+          "does": "POST token and token_type_hint as a form, authenticated as client_auth says. With signed_response, send Accept: application/token-introspection+jwt.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7662 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.1"
+            },
+            {
+              "ref": "RFC 9701 \u00a74",
+              "url": "https://www.rfc-editor.org/rfc/rfc9701#section-4"
+            }
+          ]
+        },
+        {
+          "does": "A status outside 2xx is returned: oauth_error when the body is an OAuth error object, whose error and error_description members are copied, otherwise unexpected_status with a fixed message. The raw body is never put into the result.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7662 \u00a72.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.3"
+            }
+          ]
+        },
+        {
+          "does": "Without signed_response: the body must be a JSON object whose active is a JSON boolean; a missing active and a string such as \"true\" are both invalid_response. It becomes claims and the call returns a successful result, for active false as for active true: an inactive token is an answer, not an error.",
+          "returned": [
+            "invalid_response"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7662 \u00a72.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.2"
+            },
+            {
+              "ref": "RFC 7662 \u00a72.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.3"
+            }
+          ]
+        },
+        {
+          "does": "With signed_response: the content type must be application/token-introspection+jwt and the body a JWT. A plain JSON answer is refused; it is never read as a fallback. A compact JWE (five parts) is refused as encrypted_response_unsupported, not as malformed.",
+          "raised": [
+            "malformed",
+            "encrypted_response_unsupported"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9701 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9701#section-5"
+            }
+          ]
+        },
+        {
+          "does": "Discovery mode only: read the discovery document for signed_response.issuer through the cache, checked by discovery_policy, and find the key for the JWT's kid in its key set, refreshing the keys once for an unknown kid. No key, more than one, or a key that cannot verify the alg is signature.",
+          "raised": [
+            "discovery_unavailable",
+            "discovery_invalid",
+            "jwks_unavailable",
+            "jwks_invalid",
+            "signature"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9701 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9701#section-5"
+            }
+          ]
+        },
+        {
+          "does": "Check the JWT header: typ is token-introspection+jwt (the application/ prefix allowed), and alg is allowed by the algorithm policy, narrowed in discovery mode to what the server advertises in introspection_signing_alg_values_supported.",
+          "raised": [
+            "invalid_type",
+            "unsupported_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9701 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9701#section-5"
+            }
+          ]
+        },
+        {
+          "does": "Manual mode only: find the key for the JWT's kid and alg in signed_response.jwks.",
+          "raised": [
+            "signature"
+          ]
+        },
+        {
+          "does": "Verify the signature with that key and that one alg, then the claims: iss equals the issuer, aud is request.client_id, iat is not in the future beyond the leeway, and iss, aud and iat are all present.",
+          "raised": [
+            "signature",
+            "claim_validation"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9701 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9701#section-5"
+            }
+          ]
+        },
+        {
+          "does": "The token_introspection claim must be an object with a boolean active. It becomes claims; the rest of the JWT's claims become jwt_claims.",
+          "raised": [
+            "malformed"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9701 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9701#section-5"
+            },
+            {
+              "ref": "RFC 7662 \u00a72.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

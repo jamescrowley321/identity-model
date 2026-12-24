@@ -1,0 +1,25 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pkce",
+  "name": "pair-with-the-shortest-verifier",
+  "summary": "A caller building its own authorization request generates a verifier of 43 characters and its challenge.",
+  "shows": [
+    "The values shown are the RFC 7636 Appendix B pair, so the challenge can be checked by hand; a real call returns a new random verifier.",
+    "The method is always S256. There is no input for it."
+  ],
+  "calls": [
+    {
+      "operation": "generate_pkce_pair",
+      "inputs": {
+        "verifier_length": 43
+      },
+      "outcome": {
+        "returned": {
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256"
+        }
+      }
+    }
+  ]
+}

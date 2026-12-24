@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "no-redirect-uris-for-a-code-client",
+  "summary": "The caller registers with an empty redirect_uris and no grant_types.",
+  "shows": [
+    "With grant_types omitted the client uses authorization_code, a flow with redirection. 4.x sent the empty list. A client_credentials-only client may pass an empty list."
+  ],
+  "calls": [
+    {
+      "operation": "register_client",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register",
+          "redirect_uris": []
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 7591 section 2: clients using flows with redirection MUST register their redirection URI values."
+        }
+      }
+    }
+  ]
+}

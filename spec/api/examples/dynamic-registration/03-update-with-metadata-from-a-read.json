@@ -1,0 +1,80 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "update-with-metadata-from-a-read",
+  "summary": "The caller passes a read response's metadata back whole with two members changed.",
+  "shows": [
+    "The members the server issues are left out of the body even though metadata has them (RFC 7592 section 2.2).",
+    "Nothing is copied into typed fields first: metadata is the one place the client's configuration is stated."
+  ],
+  "calls": [
+    {
+      "operation": "update_client",
+      "given": "The body sent has no registration_access_token, registration_client_uri or client_id_issued_at. The endpoint answers 200 with the updated metadata.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register/s6BhdRkqt3",
+          "registration_access_token": "reg-23410913-abewfq.123483",
+          "client_id": "s6BhdRkqt3",
+          "metadata": {
+            "client_id": "s6BhdRkqt3",
+            "client_id_issued_at": 1798153200,
+            "registration_access_token": "reg-23410913-abewfq.123483",
+            "registration_client_uri": "https://op.example/register/s6BhdRkqt3",
+            "redirect_uris": [
+              "https://rp.example/callback",
+              "https://rp.example/callback2"
+            ],
+            "grant_types": [
+              "authorization_code",
+              "refresh_token"
+            ],
+            "response_types": [
+              "code"
+            ],
+            "client_name": "Example RP (renamed)",
+            "token_endpoint_auth_method": "private_key_jwt",
+            "jwks_uri": "https://rp.example/jwks.json",
+            "subject_type": "pairwise"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "client_id": "s6BhdRkqt3",
+          "client_secret": null,
+          "client_id_issued_at": 1798153200,
+          "client_secret_expires_at": null,
+          "registration_access_token": "reg-23410913-abewfq.123483",
+          "registration_client_uri": "https://op.example/register/s6BhdRkqt3",
+          "metadata": {
+            "client_id": "s6BhdRkqt3",
+            "client_id_issued_at": 1798153200,
+            "registration_access_token": "reg-23410913-abewfq.123483",
+            "registration_client_uri": "https://op.example/register/s6BhdRkqt3",
+            "redirect_uris": [
+              "https://rp.example/callback",
+              "https://rp.example/callback2"
+            ],
+            "grant_types": [
+              "authorization_code",
+              "refresh_token"
+            ],
+            "response_types": [
+              "code"
+            ],
+            "client_name": "Example RP (renamed)",
+            "token_endpoint_auth_method": "private_key_jwt",
+            "jwks_uri": "https://rp.example/jwks.json",
+            "subject_type": "pairwise"
+          }
+        }
+      }
+    }
+  ]
+}

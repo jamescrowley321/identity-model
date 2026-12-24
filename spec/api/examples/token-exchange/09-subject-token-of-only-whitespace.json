@@ -1,0 +1,34 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "subject-token-of-only-whitespace",
+  "summary": "A caller passes a subject token that is three spaces.",
+  "shows": [
+    "The request is also invalid against the TokenExchangeRequest schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "gateway",
+          "subject_token": "   ",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 8693 section 2.1: subject_token is REQUIRED. Whitespace is not a token. Nothing is sent. Today this request is sent."
+        }
+      }
+    }
+  ]
+}

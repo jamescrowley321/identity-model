@@ -1,0 +1,58 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "delegation-with-dpop-success",
+  "summary": "A service exchanges a user's token and its own actor token for a DPoP-bound token. The combination is new in 5.0.",
+  "shows": [
+    "Today the token exchange request has no DPoP key.",
+    "The server's new nonce comes back on the result."
+  ],
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "given": "The request carries a DPoP proof with the nonce passed in. The server answers 200 with token_type DPoP and a new DPoP-Nonce.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "svc-orders",
+          "subject_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<subject token claims>.<signature>",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "actor_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<actor token claims>.<signature>",
+          "actor_token_type": "urn:ietf:params:oauth:token-type:jwt",
+          "resource": "https://inventory.example/api",
+          "scope": "stock.read",
+          "client_auth": {
+            "private_key": "<client signing key>",
+            "algorithm": "ES256",
+            "audience": "https://op.example",
+            "kid": "svc-key-1"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
+          },
+          "if_bearer": "reject",
+          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+            "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+            "token_type": "DPoP",
+            "expires_in": 300,
+            "scope": "stock.read"
+          },
+          "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "scope": "stock.read",
+          "dpop_bound": true,
+          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.Tn3bq-9a"
+        }
+      }
+    }
+  ]
+}

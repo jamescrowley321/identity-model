@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "config-without-an-audience",
+  "summary": "A caller states neither the profile nor the audience.",
+  "shows": [
+    "The config is also invalid against the TokenValidationConfig schema, and profile is a required input."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "validate_token",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "required_binding": "none"
+        },
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "Both are required and neither has a default. Nothing is fetched. Today the call proceeds and accepts a token that has no aud."
+        }
+      }
+    }
+  ]
+}

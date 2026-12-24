@@ -1,0 +1,101 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "mtls-authentication-with-dpop",
+  "summary": "A client authenticates with its certificate and binds its tokens with DPoP, against a server that does not issue certificate-bound tokens.",
+  "shows": [
+    "Gap 1 (b) and (d): today this is refused twice, with mtls_with_dpop and with server_sender_constraint_unsupported."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.crt",
+              "private_key_path": "/etc/rp/client.key"
+            },
+            "method": "tls_client_auth"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_server",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.crt",
+              "private_key_path": "/etc/rp/client.key"
+            },
+            "method": "tls_client_auth"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
+        },
+        "metadata": {
+          "is_successful": true,
+          "issuer": "https://op.example",
+          "grant_types_supported": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types_supported": [
+            "code"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "private_key_jwt",
+            "tls_client_auth"
+          ],
+          "token_endpoint_auth_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "pushed_authorization_request_endpoint": "https://op.example/par",
+          "authorization_response_iss_parameter_supported": true,
+          "dpop_signing_alg_values_supported": [
+            "ES256",
+            "PS256"
+          ],
+          "tls_client_certificate_bound_access_tokens": false,
+          "authorization_endpoint": "https://op.example/authorize",
+          "token_endpoint": "https://op.example/token"
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    }
+  ]
+}

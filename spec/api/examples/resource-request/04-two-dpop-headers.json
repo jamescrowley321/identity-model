@@ -1,0 +1,54 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-request",
+  "name": "two-dpop-headers",
+  "summary": "A request carries two DPoP header lines.",
+  "shows": [
+    "Neither proof is read.",
+    "The answer is a DPoP challenge with invalid_dpop_proof, as the fastapi package answered in 4.x."
+  ],
+  "calls": [
+    {
+      "operation": "parse_authorization_header",
+      "inputs": {
+        "authorization": [
+          "DPoP Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU"
+        ],
+        "dpop": [
+          "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, ath of the token>",
+          "<a second DPoP proof>"
+        ],
+        "method": "GET",
+        "url": "https://api.example/accounts"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "multiple_dpop_proofs",
+          "at_step": 4,
+          "why": "RFC 9449 section 4.3: There is not more than one DPoP HTTP request header field."
+        }
+      }
+    },
+    {
+      "operation": "build_www_authenticate_challenge",
+      "inputs": {
+        "required_binding": "none",
+        "reason": "invalid_dpop_proof",
+        "presented_scheme": "DPoP",
+        "dpop_algorithms": [
+          "ES256",
+          "PS256"
+        ]
+      },
+      "outcome": {
+        "returned": {
+          "status": 401,
+          "www_authenticate": [
+            "DPoP error=\"invalid_dpop_proof\", algs=\"ES256 PS256\""
+          ],
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "config-without-a-required-binding",
+  "summary": "The config does not say whether tokens must be sender-constrained.",
+  "shows": [
+    "Whether a bearer token is acceptable is a security choice, so the library does not make it (design.md 4.6)."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "validate_token",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example"
+        },
+        "profile": "rfc9068",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "required_binding has no default: the caller states none, dpop or mtls. Nothing is fetched. Today a missing value means none."
+        }
+      }
+    }
+  ]
+}

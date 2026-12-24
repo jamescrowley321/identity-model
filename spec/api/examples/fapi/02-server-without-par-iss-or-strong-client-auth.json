@@ -1,0 +1,65 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi",
+  "name": "server-without-par-iss-or-strong-client-auth",
+  "summary": "An ordinary OpenID provider: client secrets only, no pushed requests, no iss parameter.",
+  "shows": [
+    "All three are reported together, in the order of the steps. Nothing is raised."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_discovery",
+      "inputs": {
+        "discovery": {
+          "is_successful": true,
+          "issuer": "https://op.example",
+          "grant_types_supported": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types_supported": [
+            "code"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "client_secret_basic",
+            "client_secret_post"
+          ],
+          "token_endpoint_auth_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "dpop_signing_alg_values_supported": [
+            "ES256",
+            "PS256"
+          ],
+          "tls_client_certificate_bound_access_tokens": true
+        }
+      },
+      "outcome": {
+        "returned": {
+          "violations": [
+            {
+              "code": "server_client_auth_unsupported",
+              "message": "Server does not support FAPI-compliant client auth (private_key_jwt or tls_client_auth)"
+            },
+            {
+              "code": "server_par_unsupported",
+              "message": "pushed_authorization_request_endpoint not advertised; FAPI 2.0 Security Profile \u00a75.3.2.2 requires pushed authorization requests (RFC 9126)"
+            },
+            {
+              "code": "server_iss_parameter_unsupported",
+              "message": "authorization_response_iss_parameter_supported is not true; FAPI 2.0 Security Profile \u00a75.3.2.2 requires the iss authorization response parameter (RFC 9207 \u00a73)"
+            }
+          ],
+          "is_compliant": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "extra-metadata-names-a-typed-field",
+  "summary": "The caller sets token_endpoint_auth_method to private_key_jwt and extra_metadata carries it again as none.",
+  "shows": [
+    "4.x merged extra_metadata last, so the client was registered as public. The schema of extra_metadata rejects the name."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "register_client",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register",
+          "redirect_uris": [
+            "https://rp.example/callback"
+          ],
+          "grant_types": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types": [
+            "code"
+          ],
+          "client_name": "Example RP",
+          "token_endpoint_auth_method": "private_key_jwt",
+          "jwks_uri": "https://rp.example/jwks.json",
+          "extra_metadata": {
+            "token_endpoint_auth_method": "none"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "extra_metadata may not name a field the request has. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

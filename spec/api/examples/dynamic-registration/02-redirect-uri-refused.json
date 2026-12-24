@@ -1,0 +1,40 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "redirect-uri-refused",
+  "summary": "A protected registration endpoint refuses a redirect URI.",
+  "shows": [
+    "error is the code and error_description the description. 4.x joined them into one string with no kind."
+  ],
+  "calls": [
+    {
+      "operation": "register_client",
+      "given": "The endpoint answers 400 {\"error\": \"invalid_redirect_uri\", \"error_description\": \"redirect_uris must use https\"}.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register",
+          "redirect_uris": [
+            "http://rp.example/callback"
+          ],
+          "initial_access_token": "iat-ey23f2.d3ab23"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "invalid_redirect_uri",
+          "error_description": "redirect_uris must use https",
+          "error_kind": "oauth_error",
+          "status_code": 400,
+          "client_id": null,
+          "client_secret": null,
+          "client_id_issued_at": null,
+          "client_secret_expires_at": null,
+          "registration_access_token": null,
+          "registration_client_uri": null,
+          "metadata": null
+        }
+      }
+    }
+  ]
+}

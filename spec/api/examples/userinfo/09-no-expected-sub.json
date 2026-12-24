@@ -1,0 +1,28 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "userinfo",
+  "name": "no-expected-sub",
+  "summary": "The caller has no ID Token sub to compare with and leaves expected_sub out.",
+  "shows": [
+    "The comparison is a MUST, so the value it needs is required. There is no way to ask for claims without it."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "get_userinfo",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/userinfo",
+          "token": "SlAV32hkKG"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "expected_sub is required and not empty. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

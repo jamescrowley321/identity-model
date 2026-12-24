@@ -1,0 +1,40 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "required-inputs-missing-or-null",
+  "summary": "A caller leaves scope out, and another passes a null client_id.",
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "scope has no default. Today openid is sent without being asked for."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": null,
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "Today the URL is built with client_id=None, the text."
+        }
+      }
+    }
+  ]
+}

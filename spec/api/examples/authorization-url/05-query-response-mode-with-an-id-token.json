@@ -1,0 +1,33 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "query-response-mode-with-an-id-token",
+  "summary": "A hybrid request asks for the response in the query.",
+  "shows": [
+    "A protocol MUST with no switch. Nothing is built."
+  ],
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "response_type": "code id_token",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "extra_params": {
+          "response_mode": "query"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "query_response_mode_forbidden",
+          "at_step": 8,
+          "why": "A token or id_token returned from the authorization endpoint must not travel in the query, where it reaches server logs and the Referer header (identity-model#1223)."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "proof-for-another-endpoint",
+  "summary": "A proof made for one resource is presented at another.",
+  "shows": [
+    "Nothing is recorded: the replay check runs last, so a refused proof never takes a place in the cache."
+  ],
+  "calls": [
+    {
+      "operation": "verify_dpop_proof",
+      "inputs": {
+        "proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>",
+        "request": {
+          "method": "GET",
+          "url": "https://api.example/payments",
+          "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+          "expected_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+        },
+        "options": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "max_future_seconds": 5
+        },
+        "now": 1798153204
+      },
+      "outcome": {
+        "raised": {
+          "kind": "htu_mismatch",
+          "at_step": 9,
+          "why": "RFC 9449 section 4.3 check 9: htu is https://api.example/accounts and the request is for https://api.example/payments."
+        }
+      }
+    }
+  ]
+}

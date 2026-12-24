@@ -1,0 +1,22 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pkce",
+  "name": "pair-with-the-default-length",
+  "summary": "The same call with no argument: a verifier of 128 characters.",
+  "shows": [
+    "The verifier is written by hand to show the length and the alphabet; the challenge is its real S256 value. The challenge is always 43 characters whatever the verifier's length."
+  ],
+  "calls": [
+    {
+      "operation": "generate_pkce_pair",
+      "inputs": {},
+      "outcome": {
+        "returned": {
+          "code_verifier": "q3Zr8nN0xT5uVw2yB7dF1hJ4kL6mP9sA-cE_gI.oQ~RtUvWxYz0a1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvWxYzAbCdEfGhIjKlMnOpQrStUvWxYz0123456789-._~a",
+          "code_challenge": "26ckpxg9Dy93jOk9gKDeZ_RyMdteDzO1J79g-zUte20",
+          "code_challenge_method": "S256"
+        }
+      }
+    }
+  ]
+}

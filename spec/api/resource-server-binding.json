@@ -1,0 +1,932 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "resource-server-binding",
+  "title": "Checking a presented token's binding at a resource server",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 9449 \u00a74.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+    },
+    {
+      "ref": "RFC 9449 \u00a74.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+    },
+    {
+      "ref": "RFC 9449 \u00a76.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-6.1"
+    },
+    {
+      "ref": "RFC 9449 \u00a76.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-6.2"
+    },
+    {
+      "ref": "RFC 9449 \u00a77.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+    },
+    {
+      "ref": "RFC 9449 \u00a77.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.2"
+    },
+    {
+      "ref": "RFC 9449 \u00a79",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+    },
+    {
+      "ref": "RFC 9449 \u00a711.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+    },
+    {
+      "ref": "RFC 8705 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+    },
+    {
+      "ref": "RFC 8705 \u00a73.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3.1"
+    },
+    {
+      "ref": "RFC 8705 \u00a73.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3.2"
+    },
+    {
+      "ref": "RFC 7662 \u00a72.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.2"
+    },
+    {
+      "ref": "RFC 7638 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc7638#section-3"
+    },
+    {
+      "ref": "RFC 7800 \u00a73.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7800#section-3.1"
+    },
+    {
+      "ref": "RFC 6750 \u00a73.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3.1"
+    }
+  ],
+  "notes": [
+    "What a resource server checks about how an access token arrived: a DPoP proof (verify_dpop_proof), an opaque token's binding as introspection reported it (check_introspection_binding), and a certificate-bound token against the client certificate (validate_certificate_binding). The same binding rules run inside access-token validation for a JWT access token; that call is not in this file.",
+    "Every kind here is raised. Nothing in this file talks to a server; each failure is a failed security check or a caller mistake, so there is no result that could read as success. A normal return is the only acceptance.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "DEPARTS: the URL a proof is checked against (request.url in verify_dpop_proof, presentation.url in check_introspection_binding) must be an absolute https URL; any other raises https_required before the proof is read. Plain http is accepted only for a loopback host (127.0.0.1, [::1], localhost) when the input allow_http_on_loopback is true, default false. The input mirrors the HTTP client setting of the same name (common.json, TLS note; owner, 2026-12-24); these calls take no HTTP client, so they take the boolean itself. Today any absolute http or https URL is accepted (core/dpop_verify.py).",
+    "Certificate binding at a resource server has no option, and that is confirmed against the text. RFC 8705 section 3: 'The protected resource MUST obtain, from its TLS implementation layer, the client certificate used for mutual TLS and MUST verify that the certificate matches the certificate associated with the access token.' A token that carries cnf x5t#S256 is always checked against the presented certificate, and a missing certificate raises; required_binding only adds the demand that a token be bound at all (design.md 4.3: no option that does nothing).",
+    "For 5.1, not 5.0: a limit on the length of a proof's jti. Today any non-empty string is accepted and stored whole (core/dpop_verify.py:611-622, :338-347). RFC 9449 section 11.1 says, in lower case, that a server tracking jti values should reject unnecessarily large ones or store only a hash. 5.0 keeps today's behaviour (resource endpoints audit, identity-model#1326).",
+    "The replay cache is state the caller creates and passes in; there is no process-wide default (design.md 4.1). The replay check runs last, after every other check of the call including the certificate check, so a refused token never records its proof. A proof is identified by its key thumbprint and its jti together.",
+    "DEPARTS: required_binding has no default on check_introspection_binding; leaving it out is a configuration error. Today it defaults to none (core/token_binding.py:233). Whether a resource server accepts unbound tokens is a security choice the specifications leave to the application, so the caller states it (design.md 4.10). Stating none is allowed, and a bound token is still checked under it.",
+    "DEPARTS: the proof's time window is two required numbers with no default, each meaning one thing: max_age_seconds, how long after its creation a proof is accepted, and max_future_seconds, how far in the future its iat may be (0: not at all). The future offset is not added to the maximum age. Today there are max_age (default 60) and one iat_leeway (default 30) that is used both ways: it is added to the maximum age and is also the future offset (core/dpop_verify.py:53-55, :739-743, :780), so a proof is accepted 90 seconds after its creation under a setting that reads 60. RFC 9449 section 11.1 says servers MUST only accept DPoP proofs for a limited time after their creation and MAY accept DPoP proofs that carry an iat time in the reasonably near future, and section 4.3 item 11 requires the creation time to be within an acceptable window; the specification requires a limit and fixes no number, so the caller states both (owner, 2026-12-24; design.md 4.10). iat_leeway_seconds is removed.",
+    "DEPARTS: DPoPVerificationOptions loses its algorithms field; the allowed proof algorithms come from the algorithms input, an algorithm policy value (design.md 4.5, identity-brain#191). none and symmetric algorithms are never allowed (RFC 9449 section 4.3 check 5).",
+    "DEPARTS: a certificate that is not valid PEM or DER raises invalid_certificate from validate_certificate_binding and invalid_argument from compute_certificate_thumbprint. Today both raise a plain ValueError (core/mtls.py:58, :69; client authentication and token binding gap 11; design-python-api.md 4.14 'CHANGED: error type').",
+    "DEPARTS: an options value whose replay_cache is not a replay cache raises invalid_argument. Today it raises the language's TypeError (core/dpop_verify.py:327).",
+    "DEPARTS: because a signed introspection response that fails verification now raises from introspect_token (introspection.json), introspection_failed here is reached only by a returned failure: network_error, unexpected_status, oauth_error or invalid_response.",
+    "NEW KIND: replay_cache_error names what today raises DPoPReplayCacheError: the cache answered something other than recorded, replayed or full, or an awaitable cache was given to the blocking form. invalid_argument is the kind of every other configuration error.",
+    "Kept from today: the kind names of DPoPErrorKind, CertificateBindingErrorKind and IntrospectedTokenErrorKind; the order of the checks; the replay check running last, with the proof kept in the replay cache for exactly as long as the window would accept it again, which is now until iat + max_age_seconds; one kind, iat_out_of_window, for a proof that is too old and for one dated too far ahead; htu compared after lower-casing scheme and host, dropping a default port, treating an empty path as /, and ignoring query and fragment, with the path compared as sent; constant-time comparison of nonce, ath, jkt and the certificate thumbprint.",
+    "Kept from today: the proof checks run iat before nonce, where RFC 9449 section 4.3 lists the nonce check (10) before the iat check (11). Both must pass, so only the kind reported for a proof that fails both differs.",
+    "A resource server answers a DPoP kind with 401 and WWW-Authenticate: DPoP, error invalid_token for jkt_mismatch, proof_required, wrong_scheme and not_bound, and invalid_dpop_proof for the others (RFC 9449 section 7.1). The mapping is part of the contract.",
+    "max_age_seconds is DPoPVerificationOptions.max_age in Python today; max_future_seconds is new and takes over one of the two uses of iat_leeway.",
+    "Client authentication and token binding gap 16 (identity-model#1088): a resource server cannot require 'DPoP or mTLS', which FAPI 2.0 section 5.3.4 item 5 allows. It is additive and planned for 5.1; TokenBinding stays none, dpop, mtls in 5.0 and a fourth value can be added without changing these three.",
+    "Not in this file: certificate_thumbprint_from_file (reads a file, then compute_certificate_thumbprint) and resolve_mtls_endpoint (a client-side lookup in the discovery document), both listed in design-python-api.md 4.14.",
+    "UNSURE: not_bound is a value of both DPoPErrorKind (no cnf.jkt) and CertificateBindingErrorKind (no cnf x5t#S256), and check_introspection_binding can raise either. design.md 4.4 asks for one vocabulary of kinds. They are told apart here only by the step and by the error class. Should the certificate one be renamed, for example certificate_not_bound?",
+    "UNSURE: in check_introspection_binding, a missing presentation.method or url and missing dpop options are configuration errors raised after wrong_scheme, proof_required and a non-string cnf.jkt have been checked, as today (core/token_binding.py:159-170). Whether they are needed is known only once the token is seen to be DPoP-bound. The rule that a caller mistake is raised before any request does not order them, since no request is made.",
+    "UNSURE: RFC 9449 section 6.2 says an introspection response's token_type, if included, MUST be DPoP for a DPoP-bound token. Nothing reads it today. Not added.",
+    "UNSURE: verify_dpop_proof with no expected_jkt and no access_token verifies a proof against no token. That is what a token endpoint needs, not a resource server; kept because the inputs are optional today.",
+    "UNSURE: check_introspection_binding returns nothing today. design.md 4.10 says a result says what happened; a caller who states required_binding none cannot see from the return whether the accepted token was bound. NoValue is written as an empty object so examples can show an acceptance."
+  ],
+  "types": {
+    "DPoPReplayCheck": {
+      "description": "What a replay cache did with one proof. It returns one of these and never raises for a replay or a full cache.",
+      "enum": [
+        "recorded",
+        "replayed",
+        "full"
+      ]
+    },
+    "DPoPReplayCache": {
+      "x-opaque": "A store the caller owns: check_and_store(jkt, jti, expires_at, now) returns a DPoPReplayCheck. Atomic: two concurrent calls for the same proof record at most one. It never forgets a proof before its expires_at, and never evicts a live one; when it cannot record, it answers full. One per resource server, shared by every process that serves it. An in-memory implementation is provided for one process."
+    },
+    "DPoPVerificationOptions": {
+      "type": "object",
+      "required": [
+        "replay_cache",
+        "max_age_seconds",
+        "max_future_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "replay_cache": {
+          "$ref": "#/types/DPoPReplayCache"
+        },
+        "max_age_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "How long after its creation (iat) a proof is accepted. Required; there is no default. Nothing is added to it (RFC 9449 section 11.1)."
+        },
+        "max_future_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "How far in the future a proof's iat may be. Required; there is no default; 0 means none. It is not added to max_age_seconds (RFC 9449 section 11.1)."
+        }
+      }
+    },
+    "DPoPProofRequest": {
+      "description": "The request a proof must match.",
+      "type": "object",
+      "required": [
+        "method",
+        "url"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
+          "description": "The absolute URI as the client addressed it; behind a proxy, the external one. https, or http to a loopback host with allow_http_on_loopback."
+        },
+        "access_token": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "x-secret": true,
+          "description": "When given, the proof must carry its hash as ath."
+        },
+        "expected_jkt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "The token's cnf.jkt. When given, the proof key must have this thumbprint."
+        },
+        "expected_nonce": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "The nonce this server requires, if it enforces one."
+        }
+      }
+    },
+    "DPoPProof": {
+      "description": "A verified proof.",
+      "type": "object",
+      "required": [
+        "jkt",
+        "jti",
+        "htm",
+        "htu",
+        "iat",
+        "public_jwk",
+        "nonce"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jkt": {
+          "type": "string",
+          "description": "RFC 7638 thumbprint of the proof key."
+        },
+        "jti": {
+          "type": "string"
+        },
+        "htm": {
+          "type": "string"
+        },
+        "htu": {
+          "type": "string",
+          "description": "As the proof carried it."
+        },
+        "iat": {
+          "type": "number"
+        },
+        "public_jwk": {
+          "type": "object",
+          "description": "The proof's jwk header."
+        },
+        "nonce": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "AuthorizationScheme": {
+      "description": "The Authorization header scheme the access token arrived with.",
+      "enum": [
+        "Bearer",
+        "DPoP"
+      ]
+    },
+    "TokenBinding": {
+      "description": "The sender constraint a resource server requires of every token. none: no binding is required, and a bound token is still checked. dpop: only tokens with cnf.jkt and a valid proof. mtls: only tokens with cnf x5t#S256 presented with the bound certificate.",
+      "enum": [
+        "none",
+        "dpop",
+        "mtls"
+      ]
+    },
+    "TokenPresentation": {
+      "description": "How an access token was presented on one request.",
+      "type": "object",
+      "required": [
+        "scheme"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scheme": {
+          "$ref": "#/types/AuthorizationScheme"
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "The request's HTTP method. Needed to verify a proof."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "The request's absolute URI as the client addressed it. Needed to verify a proof."
+        },
+        "dpop_proof": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "The DPoP header value."
+        },
+        "client_certificate": {
+          "x-opaque": "the client certificate of the TLS connection, PEM text or DER bytes; which header or connection it is read from is deployment wiring"
+        },
+        "expected_nonce": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "The DPoP nonce this server requires, if it enforces one."
+        }
+      }
+    },
+    "DPoPErrorKind": {
+      "description": "Why a proof or a DPoP-bound token was refused. Raised.",
+      "enum": [
+        "malformed",
+        "invalid_type",
+        "unsupported_algorithm",
+        "invalid_key",
+        "invalid_signature",
+        "missing_claim",
+        "htm_mismatch",
+        "htu_mismatch",
+        "iat_out_of_window",
+        "nonce_mismatch",
+        "ath_mismatch",
+        "jkt_mismatch",
+        "replayed_jti",
+        "replay_cache_full",
+        "proof_required",
+        "wrong_scheme",
+        "not_bound"
+      ]
+    },
+    "CertificateBindingErrorKind": {
+      "description": "Why a certificate-bound token was refused. Raised.",
+      "enum": [
+        "not_bound",
+        "invalid_thumbprint",
+        "mismatch",
+        "certificate_required",
+        "invalid_certificate"
+      ]
+    },
+    "IntrospectedTokenErrorKind": {
+      "description": "Why an introspected token was refused before its binding was looked at. Raised. The error for introspection_failed also carries the response's error_kind.",
+      "enum": [
+        "inactive",
+        "introspection_failed"
+      ]
+    },
+    "Thumbprint": {
+      "type": "string",
+      "description": "Base64url, no padding, of a SHA-256 hash: the x5t#S256 of a certificate's DER encoding."
+    },
+    "NoValue": {
+      "description": "The call returns nothing. A normal return means every check passed.",
+      "type": "object",
+      "additionalProperties": false
+    }
+  },
+  "operations": [
+    {
+      "name": "verify_dpop_proof",
+      "summary": "Verify one DPoP proof against the request it came with, and record it so it cannot be used again.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "proof",
+          "type": {
+            "type": "string"
+          },
+          "required": "always",
+          "missing": "malformed.",
+          "summary": "The DPoP header value."
+        },
+        {
+          "name": "request",
+          "type": "#/types/DPoPProofRequest",
+          "required": "always",
+          "missing": "Configuration error."
+        },
+        {
+          "name": "options",
+          "type": "#/types/DPoPVerificationOptions",
+          "required": "always",
+          "missing": "Configuration error. There is no default replay cache and no default window.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a74.3 item 11",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The proof algorithms accepted and the key floors. Absent: the documented default policy."
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "When true, the request URL the proof is checked against may be plain http if its host is 127.0.0.1, [::1] or localhost, any port. It mirrors the HTTP client setting of the same name (common.json, TLS note); this call takes no HTTP client to read it from."
+        },
+        {
+          "name": "now",
+          "type": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The current time in epoch seconds. Absent: the clock."
+        }
+      ],
+      "returns": "#/types/DPoPProof",
+      "steps": [
+        {
+          "does": "Check the inputs: a method that is not blank; a url that is an absolute https URL, or plain http to a loopback host when allow_http_on_loopback is true (anything else is https_required); a replay cache, and both ends of the window stated: a positive max_age_seconds and a max_future_seconds that is not negative. Neither has a default.",
+          "raised": [
+            "https_required",
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a74.3 item 11",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "The proof must be a non-empty ASCII string and a well-formed JWS.",
+          "raised": [
+            "malformed"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 checks 1-3",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "The typ header must be dpop+jwt.",
+          "raised": [
+            "invalid_type"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 check 4",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "The alg header must be an asymmetric algorithm the policy allows.",
+          "raised": [
+            "unsupported_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 check 5",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "The jwk header must be a non-empty object with no private member, of the key type and curve its alg needs, and at or above the key-strength floor.",
+          "raised": [
+            "invalid_key"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 checks 6-7",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "The signature must verify with that jwk and that one alg, and the payload must be a JSON object.",
+          "raised": [
+            "invalid_signature",
+            "malformed"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 check 6",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "jti must be a non-empty string, htm and htu strings, and iat a finite number.",
+          "raised": [
+            "missing_claim"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        },
+        {
+          "does": "htm must equal request.method exactly.",
+          "raised": [
+            "htm_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 check 8",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "htu must equal request.url after normalization, ignoring query and fragment.",
+          "raised": [
+            "htu_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 check 9",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "Two separate comparisons on iat. It must not be older than max_age_seconds: now - iat <= max_age_seconds. It must not be further ahead than max_future_seconds: iat - now <= max_future_seconds. Both failures are iat_out_of_window, the one kind today's code has for either.",
+          "raised": [
+            "iat_out_of_window"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 item 11",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            },
+            {
+              "ref": "RFC 9449 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+            }
+          ]
+        },
+        {
+          "does": "With request.expected_nonce: the nonce claim must equal it.",
+          "raised": [
+            "nonce_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 check 10",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            },
+            {
+              "ref": "RFC 9449 \u00a79",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+            }
+          ]
+        },
+        {
+          "does": "With request.access_token: the ath claim must be the base64url SHA-256 of the token.",
+          "raised": [
+            "ath_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 check 12",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            }
+          ]
+        },
+        {
+          "does": "With request.expected_jkt: the RFC 7638 thumbprint of the jwk must equal it.",
+          "raised": [
+            "jkt_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 check 12",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            },
+            {
+              "ref": "RFC 9449 \u00a76.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-6.1"
+            },
+            {
+              "ref": "RFC 7638 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc7638#section-3"
+            }
+          ]
+        },
+        {
+          "does": "Last: record the proof in the replay cache under its thumbprint and jti until the end of its window. A proof already recorded is refused, and so is one the cache cannot record.",
+          "raised": [
+            "replayed_jti",
+            "replay_cache_full",
+            "replay_cache_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "check_introspection_binding",
+      "summary": "Decide whether an introspected access token is acceptable as it was presented: active, and bound as required.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "response",
+          "type": "introspection.json#/types/TokenIntrospectionResponse",
+          "required": "always",
+          "missing": "The call cannot be made.",
+          "summary": "What introspect_token returned for this token."
+        },
+        {
+          "name": "access_token",
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "x-secret": true
+          },
+          "required": "always",
+          "missing": "The call cannot be made.",
+          "summary": "The token as received on the request."
+        },
+        {
+          "name": "presentation",
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/types/TokenPresentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": "always",
+          "missing": "The call cannot be made. An explicit null means the caller knows nothing of how the token arrived; a bound token is then refused."
+        },
+        {
+          "name": "required_binding",
+          "type": "#/types/TokenBinding",
+          "required": "always",
+          "missing": "Configuration error. There is no default.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.2"
+            },
+            {
+              "ref": "RFC 8705 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+            }
+          ]
+        },
+        {
+          "name": "dpop",
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/types/DPoPVerificationOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": "conditional",
+          "condition": "the token is DPoP-bound (its cnf has jkt)",
+          "missing": "Configuration error, raised when a proof has to be verified.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+            }
+          ]
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "When true, the request URL the proof is checked against may be plain http if its host is 127.0.0.1, [::1] or localhost, any port. It mirrors the HTTP client setting of the same name (common.json, TLS note); this call takes no HTTP client to read it from."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The proof algorithms accepted. Absent: the documented default policy."
+        }
+      ],
+      "returns": "#/types/NoValue",
+      "steps": [
+        {
+          "does": "required_binding must be stated. When it is not none, a presentation must be given. A presentation.url, when given, must be an absolute https URL, or plain http to a loopback host when allow_http_on_loopback is true.",
+          "raised": [
+            "https_required",
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "The introspection must have succeeded. A failed response leaves the token's state unknown, so it is not accepted.",
+          "raised": [
+            "introspection_failed"
+          ]
+        },
+        {
+          "does": "active must be exactly true.",
+          "raised": [
+            "inactive"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7662 \u00a72.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7662#section-2.2"
+            }
+          ]
+        },
+        {
+          "does": "Read cnf from the response; a cnf that is not an object carries no confirmation. With no presentation: a token with cnf.jkt or cnf x5t#S256 is refused, and an unbound one is accepted here.",
+          "raised": [
+            "proof_required",
+            "certificate_required"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.2"
+            },
+            {
+              "ref": "RFC 8705 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+            },
+            {
+              "ref": "RFC 7800 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc7800#section-3.1"
+            }
+          ]
+        },
+        {
+          "does": "With cnf.jkt: the scheme must be DPoP; a proof must be present; cnf.jkt must be a string. Then presentation.method, presentation.url and dpop must be given. Then the proof is verified as verify_dpop_proof steps 2 to 13 do, for this method, url and access_token, with cnf.jkt as the expected thumbprint and presentation.expected_nonce. It is not recorded yet.",
+          "raised": [
+            "wrong_scheme",
+            "proof_required",
+            "jkt_mismatch",
+            "invalid_argument",
+            "malformed",
+            "invalid_type",
+            "unsupported_algorithm",
+            "invalid_key",
+            "invalid_signature",
+            "missing_claim",
+            "htm_mismatch",
+            "htu_mismatch",
+            "iat_out_of_window",
+            "nonce_mismatch",
+            "ath_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a76.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-6.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a74.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "Without cnf.jkt: the DPoP scheme, or required_binding dpop, is refused.",
+          "raised": [
+            "not_bound"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            }
+          ]
+        },
+        {
+          "does": "With cnf x5t#S256, or required_binding mtls: a client certificate must be presented; cnf x5t#S256 must be a non-empty ASCII string; the certificate must parse; its SHA-256 thumbprint must equal cnf x5t#S256.",
+          "raised": [
+            "certificate_required",
+            "not_bound",
+            "invalid_thumbprint",
+            "invalid_certificate",
+            "mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8705 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+            },
+            {
+              "ref": "RFC 8705 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3.1"
+            },
+            {
+              "ref": "RFC 8705 \u00a73.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3.2"
+            }
+          ]
+        },
+        {
+          "does": "Last, when a proof was verified: record it in the replay cache, as verify_dpop_proof step 14 does.",
+          "raised": [
+            "replayed_jti",
+            "replay_cache_full",
+            "replay_cache_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate_certificate_binding",
+      "summary": "Check that a certificate-bound token is presented with the certificate it is bound to.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "claims",
+          "type": {
+            "type": "object"
+          },
+          "required": "always",
+          "missing": "The call cannot be made.",
+          "summary": "The token's claims, already validated: from a verified JWT access token or an introspection response."
+        },
+        {
+          "name": "certificate",
+          "type": {
+            "x-opaque": "the client certificate of the TLS connection, PEM text or DER bytes"
+          },
+          "required": "always",
+          "missing": "invalid_certificate."
+        }
+      ],
+      "returns": "#/types/NoValue",
+      "steps": [
+        {
+          "does": "cnf must be an object whose x5t#S256 is a non-empty string.",
+          "raised": [
+            "not_bound"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8705 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3.1"
+            }
+          ]
+        },
+        {
+          "does": "That value must be ASCII.",
+          "raised": [
+            "invalid_thumbprint"
+          ]
+        },
+        {
+          "does": "The certificate must not be empty and must parse as PEM or DER X.509.",
+          "raised": [
+            "invalid_certificate"
+          ]
+        },
+        {
+          "does": "The base64url SHA-256 of the certificate's DER encoding must equal cnf x5t#S256, compared in constant time.",
+          "raised": [
+            "mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8705 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+            },
+            {
+              "ref": "RFC 8705 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "compute_certificate_thumbprint",
+      "summary": "Compute the x5t#S256 of a certificate.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "certificate",
+          "type": {
+            "x-opaque": "a certificate, PEM text or DER bytes"
+          },
+          "required": "always",
+          "missing": "Configuration error."
+        }
+      ],
+      "returns": "#/types/Thumbprint",
+      "steps": [
+        {
+          "does": "The certificate must not be empty and must parse as PEM or DER X.509.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Return the base64url encoding, without padding, of the SHA-256 hash of its DER encoding.",
+          "spec": [
+            {
+              "ref": "RFC 8705 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3.1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

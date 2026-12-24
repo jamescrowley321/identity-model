@@ -1,0 +1,512 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "resource-request",
+  "title": "Reading a protected resource request's credentials and answering with a challenge",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 6750 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6750#section-2.1"
+    },
+    {
+      "ref": "RFC 6750 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3"
+    },
+    {
+      "ref": "RFC 6750 \u00a73.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3.1"
+    },
+    {
+      "ref": "RFC 9449 \u00a74.3 item 1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+    },
+    {
+      "ref": "RFC 9449 \u00a77.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+    },
+    {
+      "ref": "RFC 9449 \u00a77.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.2"
+    },
+    {
+      "ref": "RFC 9449 \u00a79",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+    },
+    {
+      "ref": "RFC 9110 \u00a711.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.1"
+    },
+    {
+      "ref": "RFC 9110 \u00a711.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.2"
+    },
+    {
+      "ref": "RFC 9110 \u00a711.6.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1"
+    },
+    {
+      "ref": "RFC 9110 \u00a711.6.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.6.2"
+    }
+  ],
+  "notes": [
+    "Two pure computations a resource server needs on every request: read the Authorization and DPoP headers into a TokenPresentation (parse_authorization_header), and build the WWW-Authenticate challenge for a refusal (build_www_authenticate_challenge). Neither talks to a server, validates a token or verifies a proof; those are token-validation.json and resource-server-binding.json.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "DEPARTS: both calls are new in the library (identity-model#1089; owner, 2026-12-24: in 5.0). Today the fastapi package does this itself: parse_authorization and AuthChallenge in py/packages/fastapi-identity-model/fastapi_identity_model/middleware.py, and _extract_ws_token in websocket.py. In 5.0 the package may not parse the scheme or build a challenge itself, so every binding of every language answers the same way.",
+    "Kept from the fastapi package: the scheme is matched without regard to case (RFC 9110 section 11.1); a request with no credentials or an unsupported scheme gets a challenge with no error code and status 401; a supported scheme with a malformed credential gets invalid_request and status 400; more than one DPoP header gets a DPoP challenge with invalid_dpop_proof; a DPoP challenge always carries algs; a Bearer challenge that would have no auth-param carries realm, 'api' unless one is given; the challenge scheme is DPoP when the request used DPoP or the resource requires DPoP, otherwise Bearer; one challenge per answer; no error_description.",
+    "DEPARTS: more than one Authorization header is refused (multiple_authorization_headers). Today the first one is read and the rest are ignored. RFC 6750 section 3.1 lists a request that 'uses more than one method for including an access token' under invalid_request, and RFC 9110 section 11.6.2 gives the header one credentials value.",
+    "DEPARTS: the credential must be one token68 (RFC 9449 section 7.1: 'credentials = \"DPoP\" 1*SP token68'; RFC 6750 section 2.1 gives Bearer the same syntax as b64token). Today anything without whitespace is taken as the token.",
+    "DEPARTS: a DPoP scheme with no DPoP header raises proof_required here, before any token is validated. Today the presentation is built without a proof and the binding check refuses it later with the same kind. RFC 9449 section 7.1: 'a resource server MUST check that a DPoP proof was also received in the DPoP header field of the HTTP request'.",
+    "DEPARTS: build_www_authenticate_challenge can answer use_dpop_nonce, with the new nonce returned for the DPoP-Nonce header (RFC 9449 section 9: 'Resource servers use an HTTP 401 (Unauthorized) error code with an accompanying WWW-Authenticate: DPoP value and DPoP-Nonce value'). Today a missing or wrong nonce is answered invalid_dpop_proof and no nonce is sent (resource endpoints audit, identity-model#1326).",
+    "DEPARTS: realm and scope are refused when they hold a double quote, a backslash, or a control or non-ASCII character, and each algorithm name must be a token. Today they are put between quotes as they are (AuthChallenge.header), so a configured value could break out of its quoted-string.",
+    "Rule: a challenge never contains an access token, a proof, a claim value or the text of an error. error is one of five fixed codes; there is no error_description parameter, so the reason for a refusal cannot be read from the answer (today's uniform 401 body, kept). The cause is for the server's log.",
+    "Which reason to pass. parse_authorization_header kinds: missing_credentials and unsupported_scheme -> no_credentials; malformed_credentials and multiple_authorization_headers -> invalid_request; multiple_dpop_proofs -> invalid_dpop_proof; proof_required -> invalid_token. DPoPErrorKind (resource-server-binding.json): jkt_mismatch, proof_required, wrong_scheme, not_bound -> invalid_token; nonce_mismatch -> use_dpop_nonce when the server enforces a nonce; every other -> invalid_dpop_proof. CertificateBindingErrorKind, IntrospectedTokenErrorKind inactive and every token validation failure -> invalid_token. A valid token without the needed scope -> insufficient_scope. A failure that is the server's own (keys unavailable, a replay cache error, a configuration error) is not a challenge: answer 503 or 500 without WWW-Authenticate, as today.",
+    "A Bearer scheme together with a DPoP header is not refused here: the presentation is returned with scheme Bearer and the proof kept. RFC 9449 section 7.2 forbids something else, and it needs the token's content: 'such a protected resource MUST reject a DPoP-bound access token received as a bearer token'. That check is wrong_scheme in resource-server-binding.json and in token validation.",
+    "UNSURE: the coordinator asked for a refusal of 'a Bearer scheme with a proof where RFC 9449 section 7.2 forbids it'. Read in full, section 7.2 has no rule about a DPoP header beside a Bearer scheme; its one MUST is the sentence quoted in the note above. Should a Bearer request that carries a DPoP header be refused by this call anyway?",
+    "A token in a WebSocket query parameter is not read by this call. RFC 6750 section 2.3 says the URI query parameter method SHOULD NOT be used; it is a matter for the fastapi package, which keeps it as its own opt-in and passes such a token on as a Bearer presentation.",
+    "method, url, client_certificate and expected_nonce are copied to the returned presentation unchanged, so one call yields the value check_introspection_binding and token validation take. Which header or connection the certificate comes from, and the external URL behind a proxy, are deployment wiring.",
+    "UNSURE: one challenge per answer is today's behaviour. RFC 9449 section 7.2 shows a resource that accepts both schemes answering 'WWW-Authenticate: Bearer, DPoP algs=\"ES256 PS256\"' and RECOMMENDS rules for which challenge carries the error. www_authenticate is a list so that this can be added; should 5.0 send both challenges when required_binding is none?",
+    "UNSURE: resource-server-binding.json gap 16 (identity-model#1088, 'DPoP or mTLS') is planned for 5.1; the challenge for that requirement is not defined here."
+  ],
+  "types": {
+    "ResourceRequestErrorKind": {
+      "description": "Why the request's credentials could not be read. Raised.",
+      "enum": [
+        "missing_credentials",
+        "unsupported_scheme",
+        "malformed_credentials",
+        "multiple_authorization_headers",
+        "multiple_dpop_proofs",
+        "proof_required"
+      ]
+    },
+    "PresentedToken": {
+      "description": "The access token of one request and how it arrived.",
+      "type": "object",
+      "required": [
+        "token",
+        "presentation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true,
+          "description": "The credential after the scheme, unchanged."
+        },
+        "presentation": {
+          "$ref": "resource-server-binding.json#/types/TokenPresentation",
+          "description": "scheme is Bearer or DPoP in its canonical spelling, whatever case the request used. dpop_proof is the single DPoP header value, or null."
+        }
+      }
+    },
+    "ChallengeReason": {
+      "description": "Why the request is refused, as far as the client is told. no_credentials: nothing usable was presented; the challenge carries no error. The other five are the error codes of RFC 6750 section 3.1 and RFC 9449 section 7.1.",
+      "enum": [
+        "no_credentials",
+        "invalid_request",
+        "invalid_token",
+        "insufficient_scope",
+        "invalid_dpop_proof",
+        "use_dpop_nonce"
+      ]
+    },
+    "Challenge": {
+      "description": "What to answer with.",
+      "type": "object",
+      "required": [
+        "status",
+        "www_authenticate",
+        "dpop_nonce"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            400,
+            401,
+            403
+          ],
+          "description": "The HTTP status to send."
+        },
+        "www_authenticate": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "The WWW-Authenticate header value or values, one challenge each. One in 5.0."
+        },
+        "dpop_nonce": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The value for a DPoP-Nonce response header, when one was given; otherwise null."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "parse_authorization_header",
+      "summary": "Read the Authorization and DPoP headers of one request into the token and its presentation.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "authorization",
+          "type": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "required": "always",
+          "missing": "The call cannot be made. An empty list means the request had no Authorization header.",
+          "summary": "Every Authorization header field value of the request, as received, one item per header line.",
+          "spec": [
+            {
+              "ref": "RFC 9110 \u00a711.6.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.6.2"
+            }
+          ]
+        },
+        {
+          "name": "dpop",
+          "type": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "required": "always",
+          "missing": "The call cannot be made. An empty list means the request had no DPoP header.",
+          "summary": "Every DPoP header field value of the request, as received, one item per header line.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 item 1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "name": "method",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The request's HTTP method; copied to the presentation."
+        },
+        {
+          "name": "url",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The request's absolute URI as the client addressed it; copied to the presentation."
+        },
+        {
+          "name": "client_certificate",
+          "type": {
+            "x-opaque": "the client certificate of the TLS connection, PEM text or DER bytes, or nothing"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Copied to the presentation."
+        },
+        {
+          "name": "expected_nonce",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The DPoP nonce this server requires, if it enforces one; copied to the presentation."
+        }
+      ],
+      "returns": "#/types/PresentedToken",
+      "steps": [
+        {
+          "does": "There must be at most one Authorization header value. None, or one that is empty or only whitespace, is missing_credentials.",
+          "raised": [
+            "multiple_authorization_headers",
+            "missing_credentials"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6750 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3.1"
+            },
+            {
+              "ref": "RFC 9110 \u00a711.6.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.6.2"
+            }
+          ]
+        },
+        {
+          "does": "The first word is the scheme, matched without regard to case against Bearer and DPoP. Any other scheme is unsupported_scheme.",
+          "raised": [
+            "unsupported_scheme"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9110 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.1"
+            },
+            {
+              "ref": "RFC 6750 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-2.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            }
+          ]
+        },
+        {
+          "does": "After the scheme and one or more spaces there must be exactly one credential, a token68: letters, digits and - . _ ~ + /, then any number of =. A missing credential, a second word, or any other character is malformed_credentials.",
+          "raised": [
+            "malformed_credentials"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            },
+            {
+              "ref": "RFC 6750 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-2.1"
+            },
+            {
+              "ref": "RFC 9110 \u00a711.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.2"
+            }
+          ]
+        },
+        {
+          "does": "There must be at most one DPoP header value, and it must not be empty. A value that holds a comma is two proofs joined by an intermediary and counts as more than one.",
+          "raised": [
+            "multiple_dpop_proofs"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.3 item 1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "With the DPoP scheme there must be a DPoP header value.",
+          "raised": [
+            "proof_required"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            }
+          ]
+        },
+        {
+          "does": "Return the token and a presentation: the scheme in its canonical spelling, the DPoP header value or null, and method, url, client_certificate and expected_nonce as given. A Bearer scheme keeps a DPoP header value that came with it. The proof is not verified and the token is not read.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "build_www_authenticate_challenge",
+      "summary": "Build the WWW-Authenticate challenge and the status for a refused request.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "required_binding",
+          "type": "resource-server-binding.json#/types/TokenBinding",
+          "required": "always",
+          "missing": "Configuration error. There is no default.",
+          "summary": "What the resource requires of every token; the same value check_introspection_binding takes."
+        },
+        {
+          "name": "reason",
+          "type": "#/types/ChallengeReason",
+          "required": "always",
+          "missing": "Configuration error.",
+          "spec": [
+            {
+              "ref": "RFC 6750 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            }
+          ]
+        },
+        {
+          "name": "presented_scheme",
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "resource-server-binding.json#/types/AuthorizationScheme"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The scheme the request used, when it could be read."
+        },
+        {
+          "name": "realm",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The realm auth-param."
+        },
+        {
+          "name": "scope",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The scope the resource needs, space-delimited. Sent only with insufficient_scope.",
+          "spec": [
+            {
+              "ref": "RFC 6750 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3"
+            }
+          ]
+        },
+        {
+          "name": "dpop_algorithms",
+          "type": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": "conditional",
+          "condition": "the challenge scheme is DPoP",
+          "missing": "Configuration error.",
+          "summary": "The JWS algorithms accepted for a proof; they become algs. The same list the algorithm policy allows for proofs.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            }
+          ]
+        },
+        {
+          "name": "dpop_nonce",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "conditional",
+          "condition": "reason is use_dpop_nonce",
+          "missing": "Configuration error.",
+          "summary": "A new nonce for the client. Returned for the DPoP-Nonce header; may be given with any reason on a DPoP resource.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a79",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/Challenge",
+      "steps": [
+        {
+          "does": "Choose the scheme: DPoP when required_binding is dpop, when presented_scheme is DPoP, or when reason is invalid_dpop_proof or use_dpop_nonce; otherwise Bearer.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.2"
+            }
+          ]
+        },
+        {
+          "does": "Check the inputs: realm and scope hold no double quote, backslash, control or non-ASCII character; with a DPoP scheme dpop_algorithms is not empty and each name is a token; with use_dpop_nonce a non-empty dpop_nonce is given, and a dpop_nonce is a valid nonce value.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9110 \u00a711.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a78.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.1"
+            }
+          ]
+        },
+        {
+          "does": "Choose the status and the error parameter. no_credentials: 401 and no error. invalid_request: 400. invalid_token, invalid_dpop_proof and use_dpop_nonce: 401. insufficient_scope: 403. For every reason but no_credentials, error is the reason's own name.",
+          "spec": [
+            {
+              "ref": "RFC 6750 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a79",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+            }
+          ]
+        },
+        {
+          "does": "Assemble one challenge: the scheme, then realm when given, error when there is one, scope when reason is insufficient_scope and scope is given, and for a DPoP scheme algs, the algorithms joined by spaces. A Bearer challenge that would have no parameter carries realm=\"api\". No error_description, no token, no proof and no error text is ever included. Return it with the status and the dpop_nonce.",
+          "spec": [
+            {
+              "ref": "RFC 6750 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "id-token-validation",
+  "name": "audience-the-client-does-not-trust",
+  "summary": "The ID Token names this client and one other audience.",
+  "shows": [
+    "aud as an array is accepted; what matters is what it holds.",
+    "trusted_audiences adds to the client_id. It cannot remove the rule."
+  ],
+  "calls": [
+    {
+      "operation": "validate_id_token",
+      "given": "aud is [rp-1, https://other.example].",
+      "inputs": {
+        "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "client_id": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "nonce": "n-7Rk2pLw9",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_audience",
+          "at_step": 11,
+          "why": "Every audience must be the client_id or one the caller listed (OIDC Core 1.0 section 3.1.3.7 step 3). The untrusted values are given as detail."
+        }
+      }
+    },
+    {
+      "operation": "validate_id_token",
+      "given": "The same token.",
+      "inputs": {
+        "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "client_id": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "nonce": "n-7Rk2pLw9",
+        "cache": "<validation cache>",
+        "trusted_audiences": [
+          "https://other.example"
+        ]
+      },
+      "outcome": {
+        "returned": {
+          "iss": "https://op.example",
+          "sub": "user-42",
+          "aud": [
+            "rp-1",
+            "https://other.example"
+          ],
+          "exp": 1798156800,
+          "iat": 1798153200,
+          "nonce": "n-7Rk2pLw9",
+          "at_hash": "77QmUPtjPfzWtF2AnpK9RQ"
+        }
+      }
+    }
+  ]
+}

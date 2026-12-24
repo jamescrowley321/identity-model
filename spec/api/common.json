@@ -1,0 +1,282 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "common",
+  "title": "Types shared by every capability",
+  "layer": "shared",
+  "spec": [
+    {
+      "ref": "RFC 6749 \u00a72.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a79",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication"
+    },
+    {
+      "ref": "RFC 7523",
+      "url": "https://www.rfc-editor.org/rfc/rfc7523"
+    },
+    {
+      "ref": "RFC 8705 \u00a73, \u00a74",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705"
+    },
+    {
+      "ref": "RFC 9449 \u00a75",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+    },
+    {
+      "ref": "RFC 7518 \u00a73.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7518#section-3.2"
+    }
+  ],
+  "notes": [
+    "Client authentication and token binding are two independent values on every request (design.md 4.3). Neither is ever derived from the other.",
+    "x-opaque: a language-native object, described in words; not serialized. x-secret: never printed or logged. x-guarded: reading the field on a failed result is an error.",
+    "A client assertion's audience is the authorization server's issuer identifier. A protocol request has no issuer of its own, so the caller states `audience` on the assertion type; a flow fills it from its configured issuer.",
+    "TLS: every endpoint address must be an absolute https URL. The single exception is the allow_http_on_loopback opt-in on the HTTP client's configuration, for local test servers (owner's decision, 2026-12-24). No request type, policy or other option carries its own switch. Loopback means the hosts 127.0.0.1, [::1] and localhost.",
+    "if_bearer is not part of ClientBinding (changed 2026-12-24): UserInfo and pushed authorization requests take a binding and receive no token_type, so the choice would do nothing there."
+  ],
+  "types": {
+    "ClientSecret": {
+      "type": "object",
+      "required": [
+        "secret",
+        "method"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "secret": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true
+        },
+        "method": {
+          "enum": [
+            "client_secret_basic",
+            "client_secret_post"
+          ],
+          "default": "client_secret_basic"
+        }
+      }
+    },
+    "ClientSecretJwt": {
+      "description": "client_secret_jwt: a client assertion signed with an HMAC keyed by the client secret (OIDC Core section 9). In 5.0 by the owner's decision of 2026-12-24; not implemented before. Not valid under the FAPI 2.0 profile.",
+      "type": "object",
+      "required": [
+        "secret",
+        "algorithm"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "secret": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true,
+          "description": "Must be at least as long as the hash output of the algorithm (RFC 7518 section 3.2); shorter is a configuration error."
+        },
+        "algorithm": {
+          "enum": [
+            "HS256",
+            "HS384",
+            "HS512"
+          ],
+          "description": "Stated by the caller; there is no default."
+        },
+        "audience": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The assertion's aud: the authorization server's issuer identifier, never an endpoint URL. In a protocol call it must be stated; absent is a configuration error before any request. In a flow, absent means the configured issuer, and a stated value that differs from it is a configuration error."
+        },
+        "lifetime_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "PrivateKeyJwt": {
+      "type": "object",
+      "required": [
+        "private_key",
+        "algorithm"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "private_key": {
+          "x-opaque": "a private signing key",
+          "x-secret": true
+        },
+        "algorithm": {
+          "type": "string"
+        },
+        "audience": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The assertion's aud: the authorization server's issuer identifier, never an endpoint URL. In a protocol call it must be stated; absent is a configuration error before any request. In a flow, absent means the configured issuer, and a stated value that differs from it is a configuration error."
+        },
+        "kid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The assertion's iss and sub. Absent: the client_id. It is not the audience."
+        },
+        "lifetime_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "ClientCertificate": {
+      "type": "object",
+      "required": [
+        "certificate_path",
+        "private_key_path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "certificate_path": {
+          "type": "string"
+        },
+        "private_key_path": {
+          "type": "string",
+          "x-secret": true
+        },
+        "password": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        }
+      }
+    },
+    "MtlsClientAuth": {
+      "type": "object",
+      "required": [
+        "certificate",
+        "method"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "certificate": {
+          "$ref": "#/types/ClientCertificate"
+        },
+        "method": {
+          "enum": [
+            "tls_client_auth",
+            "self_signed_tls_client_auth"
+          ],
+          "default": "tls_client_auth"
+        }
+      }
+    },
+    "ClientAuth": {
+      "description": "How the client proves who it is to the authorization server. Absent: a public client. Never derived from the binding.",
+      "oneOf": [
+        {
+          "$ref": "#/types/ClientSecret"
+        },
+        {
+          "$ref": "#/types/ClientSecretJwt"
+        },
+        {
+          "$ref": "#/types/PrivateKeyJwt"
+        },
+        {
+          "$ref": "#/types/MtlsClientAuth"
+        }
+      ]
+    },
+    "BearerTokenPolicy": {
+      "description": "What to do when a DPoP proof was sent and the token response says token_type Bearer (RFC 9449 section 5 leaves this to the application). reject: raise token_not_dpop_bound. accept: return the token with dpop_bound false. No default. The field if_bearer is required exactly when the request's binding has a dpop_key, and is refused without one. It exists only on requests whose response carries a token_type, and on the flow's client configuration.",
+      "enum": [
+        "reject",
+        "accept"
+      ]
+    },
+    "ClientBinding": {
+      "description": "The key or keys issued tokens are tied to: a DPoP key, a client certificate, or both. Never derived from the client authentication. It says nothing about what to do when the server answers Bearer: that choice (BearerTokenPolicy) is a separate field, if_bearer, on the requests that receive a token_type and on the flow's client configuration, so it never appears where it would do nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "dpop_key": {
+          "x-opaque": "a DPoP key pair",
+          "x-secret": true
+        },
+        "certificate": {
+          "$ref": "#/types/ClientCertificate"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "dpop_key"
+          ]
+        },
+        {
+          "required": [
+            "certificate"
+          ]
+        }
+      ]
+    },
+    "HttpClient": {
+      "x-opaque": "The HTTP transport. Optional on every networked call; when absent the library's default connection pool is used. It holds no cache and no memory of any answer. Its configuration carries the one transport-wide security opt-in, allow_http_on_loopback (default false): when true, an endpoint address may use plain http if its host is 127.0.0.1, [::1] or localhost, on any port, including for a request that carries a DPoP proof. When false, or for any other host, an http address is a configuration error (https_required) raised before any request. The library's default client has it false, so using it needs a client the caller built."
+    },
+    "ValidationCache": {
+      "x-opaque": "A cache the caller creates and passes, holding fetched metadata and keys. There is no process-wide default. An explicit null means fetch every time and keep nothing."
+    },
+    "DPoPKey": {
+      "x-opaque": "A DPoP key pair. It holds no server nonce.",
+      "x-secret": true
+    },
+    "DPoPNonce": {
+      "description": "The last DPoP-Nonce value a server sent. It goes in on a request and comes out on the response; a protocol call remembers nothing (RFC 9449 sections 8.2 and 9).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ErrorResult": {
+      "description": "The fields every returned result carries. When is_successful is false, error_kind is set and every x-guarded field is unreadable.",
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

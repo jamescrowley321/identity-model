@@ -1,0 +1,30 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "unknown-location",
+  "summary": "A caller passes a location that is not one of the two named ones.",
+  "shows": [
+    "The policy is also invalid against the DiscoveryPolicy schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example",
+          "policy": {
+            "location": "oauth-protected-resource"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "The well-known location is a stated input (RFC 8414 section 3). Today an unknown value silently fetches the OpenID location."
+        }
+      }
+    }
+  ]
+}

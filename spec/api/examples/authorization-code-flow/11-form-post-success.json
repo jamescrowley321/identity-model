@@ -1,0 +1,64 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-code-flow",
+  "name": "form-post-success",
+  "summary": "The server posts the response to the redirect URI as a form body.",
+  "shows": [
+    "Exactly one of callback_url and form_body is given."
+  ],
+  "calls": [
+    {
+      "operation": "complete_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_mode": "form_post"
+        },
+        "flow_state": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "iss_parameter_supported": true,
+          "response_mode": "form_post",
+          "max_age": null,
+          "dpop_jkt": null
+        },
+        "form_body": "code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example",
+        "cache": "<validation cache>"
+      },
+      "given": "The token endpoint returns a Bearer token and a valid ID Token.",
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "SlAV32hkKG",
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "id_token": "<signed ID Token>",
+            "scope": "openid profile"
+          },
+          "dpop_bound": false,
+          "claims": {
+            "iss": "https://op.example",
+            "sub": "user-42",
+            "aud": "rp-1",
+            "exp": 1798156800,
+            "iat": 1798153200,
+            "nonce": "n-7Rk2pLw9",
+            "at_hash": "77QmUPtjPfzWtF2AnpK9RQ"
+          },
+          "userinfo": null
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "jwks",
+  "name": "set-with-a-private-key",
+  "summary": "A misconfigured server publishes a key with its private exponent.",
+  "shows": [
+    "The whole set is refused, not only that key: the server has disclosed a signing key.",
+    "The error names the kid and the member and never prints a value. Today the key is kept as if it were public."
+  ],
+  "calls": [
+    {
+      "operation": "get_jwks",
+      "given": "200 application/jwk-set+json with two RSA keys; the first has a d member.",
+      "inputs": {
+        "jwks_request": {
+          "address": "https://op.example/jwks"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "JWKS contains private or symmetric key material: kid '2026-12' has member 'd'",
+          "error_kind": "invalid_document",
+          "status_code": null,
+          "keys": null,
+          "cache_control": null
+        }
+      }
+    }
+  ]
+}

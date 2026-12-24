@@ -1,0 +1,33 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "poll-dpop-requested-bearer-returned-reject",
+  "summary": "The user approved, the poll carried a DPoP proof, and the server answers token_type Bearer. The caller said a bearer token is not acceptable.",
+  "shows": [
+    "The device code is spent, so the user has to start again; the raised error carries the token response as rejected_response. A caller for whom that is worse than a bearer token states if_bearer accept."
+  ],
+  "calls": [
+    {
+      "operation": "poll_device_token",
+      "given": "The token endpoint answers 200 with token_type Bearer.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "tv-app",
+          "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS",
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
+          },
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "token_not_dpop_bound",
+          "at_step": 6,
+          "why": "RFC 9449 section 5: the client discards the response when the protection matters. The caller said it does."
+        }
+      }
+    }
+  ]
+}

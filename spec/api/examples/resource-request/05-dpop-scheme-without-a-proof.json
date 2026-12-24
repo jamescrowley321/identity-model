@@ -1,0 +1,50 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-request",
+  "name": "dpop-scheme-without-a-proof",
+  "summary": "A client sends Authorization: DPoP and no DPoP header.",
+  "shows": [
+    "Refused before the token is validated. The challenge says invalid_token, as the binding check's proof_required did in 4.x."
+  ],
+  "calls": [
+    {
+      "operation": "parse_authorization_header",
+      "inputs": {
+        "authorization": [
+          "DPoP Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU"
+        ],
+        "dpop": [],
+        "method": "GET",
+        "url": "https://api.example/accounts"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "proof_required",
+          "at_step": 5,
+          "why": "RFC 9449 section 7.1: a resource server MUST check that a DPoP proof was also received in the DPoP header field of the HTTP request."
+        }
+      }
+    },
+    {
+      "operation": "build_www_authenticate_challenge",
+      "inputs": {
+        "required_binding": "dpop",
+        "reason": "invalid_token",
+        "presented_scheme": "DPoP",
+        "dpop_algorithms": [
+          "ES256",
+          "PS256"
+        ]
+      },
+      "outcome": {
+        "returned": {
+          "status": 401,
+          "www_authenticate": [
+            "DPoP error=\"invalid_token\", algs=\"ES256 PS256\""
+          ],
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

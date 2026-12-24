@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dpop-proof",
+  "name": "proof-with-an-empty-method",
+  "summary": "A caller passes an empty HTTP method.",
+  "shows": [
+    "Today's Python behaviour. The Go and Rust libraries sign or skip this today (identity-model#1234)."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "create_dpop_proof",
+      "inputs": {
+        "key": "<DPoP key>",
+        "method": "",
+        "uri": "https://op.example/token"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "htm is REQUIRED (RFC 9449 section 4.2). An empty method is refused, never signed as an empty htm."
+        }
+      }
+    }
+  ]
+}

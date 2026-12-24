@@ -1,0 +1,62 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "implicit-grant-only-by-opt-in",
+  "summary": "A request for an access token straight from the authorization endpoint.",
+  "shows": [
+    "Both opt-ins are off by default and are visible in the calling code when on."
+  ],
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "orders.read",
+        "response_type": "token",
+        "state": "Zx3kq0b1uYt8mJ2v"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "implicit_grant_not_allowed",
+          "at_step": 9,
+          "why": "RFC 9700 section 2.1.2: clients SHOULD NOT use the implicit grant. The specification names the safe behaviour, so it is the default."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "orders.read",
+        "response_type": "token",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "allow_implicit_grant": true
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/authorize?client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=orders.read&response_type=token&state=Zx3kq0b1uYt8mJ2v"
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "http://rp.example/callback",
+        "scope": "openid",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "allow_http_redirect_uri": true
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/authorize?client_id=rp-1&redirect_uri=http%3A%2F%2Frp.example%2Fcallback&scope=openid&response_type=code&state=Zx3kq0b1uYt8mJ2v"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "unknown-kid-after-one-refetch",
+  "summary": "A token names a kid the cached JWK Set does not have.",
+  "calls": [
+    {
+      "operation": "validate_token",
+      "given": "The cache holds the set with key 2026-12. The refetch returns the same set.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid forged-1}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example",
+          "required_binding": "none"
+        },
+        "profile": "rfc9068",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "key_not_found",
+          "at_step": 6,
+          "why": "The set was refetched once, in case the server rotated its keys, and still has no signing key with that kid."
+        }
+      }
+    },
+    {
+      "operation": "validate_token",
+      "given": "One second later.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid forged-2}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example",
+          "required_binding": "none"
+        },
+        "profile": "rfc9068",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "key_not_found",
+          "at_step": 6,
+          "why": "Within the cooldown the set is not refetched again, so made-up kids cannot be turned into requests to the server."
+        }
+      }
+    }
+  ]
+}

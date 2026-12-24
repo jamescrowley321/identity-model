@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "poll-slow-down",
+  "summary": "The app polled too fast.",
+  "shows": [
+    "RFC 8628 section 3.5: the caller adds 5 seconds to the interval it took from the device authorization response. The call does not wait or count.",
+    "The poll result has no interval field: the interval belongs to the device authorization response."
+  ],
+  "calls": [
+    {
+      "operation": "poll_device_token",
+      "given": "The token endpoint answers 400 with error slow_down and an error_description.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "tv-app",
+          "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "slow_down",
+          "error_description": "Polling too frequently.",
+          "error_kind": "slow_down",
+          "token": null,
+          "scope": null,
+          "dpop_bound": null,
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

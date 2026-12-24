@@ -1,0 +1,415 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "dpop-proof",
+  "title": "Creating DPoP proofs",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 9449 \u00a72",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-2"
+    },
+    {
+      "ref": "RFC 9449 \u00a74.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.1"
+    },
+    {
+      "ref": "RFC 9449 \u00a74.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+    },
+    {
+      "ref": "RFC 9449 \u00a77.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+    },
+    {
+      "ref": "RFC 9449 \u00a78",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8"
+    },
+    {
+      "ref": "RFC 9449 \u00a79",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+    }
+  ],
+  "notes": [
+    "Pure computations: no request is made and nothing is remembered. The token-endpoint grants and UserInfo create their own proofs; these operations are for a caller making its own requests to a DPoP-protected resource.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "A key is a key (design.md 4.2): DPoPKey holds no server nonce. The nonce is an argument of create_dpop_proof, as it is today; a caller keeps one nonce per server and passes it.",
+    "Kinds. Raised: invalid_argument and unsupported_algorithm are today's (InvalidArgumentError; DPoPKeyErrorKind.UNSUPPORTED_ALGORITHM); https_required is new.",
+    "TLS (owner, 2026-12-24; common.json): the uri of a proof is an absolute https URL. create_dpop_proof takes no HTTP client, so it has an explicit input allow_http_on_loopback, default false, which mirrors the client setting of that name: with it true, a uri may be plain http when its host is 127.0.0.1, [::1] or localhost, on any port. A caller sets it only for a request it sends through a client that has the same setting.",
+    "DEPARTS: create_dpop_proof refuses a uri whose scheme is not https as https_required (a new raised kind), unless allow_http_on_loopback is true and the host is loopback. Today a proof is created for any http URI. (owner, 2026-12-24; gap 8 of the client authentication and token binding gap table; RFC 9449 section 2: DPoP MUST always be used in conjunction with HTTPS)",
+    "DEPARTS: the algorithm is a string checked against the algorithm policy, not a member of a closed enum, and the default of generate_dpop_key comes from the policy. Today DPoPAlgorithm lists six names and the default is ES256. No default changes in 5.0. (design.md 4.5; identity-brain#191)",
+    "DEPARTS: the key loses nonce_for and remember_nonce. (design.md 4.2; gap 3)",
+    "UNSURE: htm is the method in upper case, as today. The gap table notes that no rule asks for it and HTTP methods are case-sensitive. Keep the upper-casing or sign the method as given?",
+    "UNSURE: an empty access_token or nonce (the empty string) is treated as absent, as today, so no ath or nonce claim is written. Should an empty string be a caller mistake instead, as it is for compute_ath?",
+    "UNSURE: create_dpop_proof reads the clock itself for iat, as today. Should the time be an input, as verify_dpop_proof has now?",
+    "UNSURE: build_dpop_headers pairs any proof with any token and does not check that the proof carries that token's ath, as today; the gap table lists it among the functions with no rule behind them. Keep it, or have one operation take the key, the request and the token and return both headers?",
+    "Not in this file: verify_dpop_proof and the replay cache (the resource server's side), compute_jwk_thumbprint and DPoPKey.from_pem / from_jwk (key handling), and extract_dpop_nonce, which takes a language-native HTTP response. UNSURE: extract_dpop_nonce stays public in design-python-api.md 4.15; a caller making its own resource requests needs it to honour a challenge, but it cannot be described without a neutral response type. Which file owns it?",
+    "examples.schema.json requires a returned value to be an object. create_dpop_proof, compute_ath and generate_dpop_key return a string or an opaque key, so their successes cannot be shown as examples; the build_dpop_headers example describes the proof it is given."
+  ],
+  "types": {
+    "RequestUri": {
+      "description": "The absolute URI of the request: a scheme and a host. https, or http on loopback when allowed (step 2). A query and a fragment are allowed on input and are not signed.",
+      "type": "string",
+      "format": "uri",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]+"
+    },
+    "DPoPProofJwt": {
+      "description": "A signed DPoP proof in compact form. Header: typ dpop+jwt, alg the key's algorithm, jwk the key's public key and nothing private. Claims: jti (new and unique per proof), htm, htu, iat, and ath and nonce when given.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+    },
+    "AccessTokenHash": {
+      "description": "The ath claim: base64url of the SHA-256 of the ASCII access token, without padding.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "DPoPHeaders": {
+      "description": "The request headers for a DPoP request. Authorization is present only when an access token was given.",
+      "type": "object",
+      "required": [
+        "DPoP"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "DPoP": {
+          "$ref": "#/types/DPoPProofJwt"
+        },
+        "Authorization": {
+          "type": "string",
+          "pattern": "^DPoP .+$",
+          "x-secret": true
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "create_dpop_proof",
+      "summary": "Sign a DPoP proof for one request.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "key",
+          "type": "common.json#/types/DPoPKey",
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "method",
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "required": "always",
+          "missing": "Configuration error (invalid_argument). An empty or blank method is refused, never signed as an empty htm.",
+          "summary": "The HTTP method of the request the proof is for.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        },
+        {
+          "name": "uri",
+          "type": "#/types/RequestUri",
+          "required": "always",
+          "missing": "Configuration error (invalid_argument).",
+          "summary": "The full URI of the request the proof is for.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-2"
+            }
+          ]
+        },
+        {
+          "name": "access_token",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-secret": true
+          },
+          "required": "conditional",
+          "condition": "the proof accompanies an access token at a protected resource",
+          "missing": "No ath claim is written. A resource server then refuses the proof; a token endpoint expects none.",
+          "summary": "Absent for a token or pushed authorization request.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a77",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7"
+            }
+          ]
+        },
+        {
+          "name": "nonce",
+          "type": "common.json#/types/DPoPNonce",
+          "required": "conditional",
+          "condition": "the server this request goes to has supplied a DPoP-Nonce",
+          "missing": "No nonce claim is written. A server that requires one answers use_dpop_nonce.",
+          "summary": "The last DPoP-Nonce that server sent. The caller keeps it per server; the key does not.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a78",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8"
+            },
+            {
+              "ref": "RFC 9449 \u00a79",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+            }
+          ]
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Mirrors the HTTP client setting of the same name, because this operation takes no client. True: the uri may be plain http when its host is 127.0.0.1, [::1] or localhost."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the documented default policy. The key's algorithm must be allowed by it."
+        }
+      ],
+      "returns": "#/types/DPoPProofJwt",
+      "steps": [
+        {
+          "does": "Check method: not empty and not blank.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        },
+        {
+          "does": "Check uri: not empty and absolute (a scheme and a host), or invalid_argument. Then the scheme: https, or http when allow_http_on_loopback is true and the host is 127.0.0.1, [::1] or localhost, on any port; anything else is https_required.",
+          "raised": [
+            "invalid_argument",
+            "https_required"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-2"
+            }
+          ]
+        },
+        {
+          "does": "Check that the policy allows the key's algorithm.",
+          "raised": [
+            "unsupported_algorithm"
+          ]
+        },
+        {
+          "does": "Set htu to the uri without its query and fragment, htm to the method in upper case, iat to the current time and jti to a new unique value.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        },
+        {
+          "does": "With access_token: set ath to its hash, as compute_ath does. A token that is not ASCII is refused.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        },
+        {
+          "does": "With nonce: set the nonce claim to it, unchanged.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a78",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8"
+            }
+          ]
+        },
+        {
+          "does": "Sign with the key. The header is typ dpop+jwt, alg the key's algorithm and jwk the key's public key.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "compute_ath",
+      "summary": "Hash an access token for the ath claim.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "access_token",
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[\\x21-\\x7E]+$",
+            "x-secret": true
+          },
+          "required": "always",
+          "missing": "Configuration error (invalid_argument).",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/AccessTokenHash",
+      "steps": [
+        {
+          "does": "Check access_token: not empty, not blank, ASCII only.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Return the base64url encoding, without padding, of the SHA-256 of the token's ASCII bytes.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "build_dpop_headers",
+      "summary": "Put a proof, and an access token when there is one, into request headers.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "proof",
+          "type": "#/types/DPoPProofJwt",
+          "required": "always",
+          "missing": "Configuration error (invalid_argument)."
+        },
+        {
+          "name": "access_token",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-secret": true
+          },
+          "required": "conditional",
+          "condition": "the request goes to a protected resource",
+          "missing": "Only the DPoP header is returned, which is what a token endpoint request needs.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/DPoPHeaders",
+      "steps": [
+        {
+          "does": "Check proof: not empty and not blank.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Return the DPoP header holding the proof and, with an access token, an Authorization header with the DPoP scheme and the token.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a74.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "generate_dpop_key",
+      "summary": "Generate a new DPoP key pair.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "algorithm",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "optional",
+          "default": "ES256",
+          "summary": "A JWS algorithm name. The default is the policy's default for DPoP proofs, which is ES256 in 5.0."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the documented default policy. It decides which algorithm names are accepted and the key-strength floor."
+        }
+      ],
+      "returns": "common.json#/types/DPoPKey",
+      "steps": [
+        {
+          "does": "Check that algorithm is an asymmetric algorithm the policy allows for DPoP proofs. none and the HMAC algorithms are never allowed.",
+          "raised": [
+            "unsupported_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            }
+          ]
+        },
+        {
+          "does": "Generate a key pair for the algorithm, at or above the policy's key-strength floor, and return it. The key holds no server nonce."
+        }
+      ]
+    }
+  ]
+}

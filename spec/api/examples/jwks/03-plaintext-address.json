@@ -1,0 +1,23 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "jwks",
+  "name": "plaintext-address",
+  "summary": "The caller asks for a JWK Set over http from a host that is not loopback.",
+  "calls": [
+    {
+      "operation": "get_jwks",
+      "inputs": {
+        "jwks_request": {
+          "address": "http://op.example/jwks"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 2,
+          "why": "https is required; the only exception is a loopback host with a client that allows it. Raised, and nothing is sent. Today this is returned as invalid_configuration."
+        }
+      }
+    }
+  ]
+}

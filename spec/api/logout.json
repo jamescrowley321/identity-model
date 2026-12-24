@@ -1,0 +1,276 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "logout",
+  "title": "RP-initiated logout URL",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+      "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+    },
+    {
+      "ref": "OIDC RP-Initiated Logout 1.0 \u00a72.1",
+      "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+    },
+    {
+      "ref": "OIDC RP-Initiated Logout 1.0 \u00a73",
+      "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+    },
+    {
+      "ref": "RFC 3986 \u00a74.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986#section-4.3"
+    }
+  ],
+  "notes": [
+    "One pure builder for the URL that sends the user agent to the provider's end-session endpoint. No request is made and nothing is generated or remembered.",
+    "Not in this file: generating state and comparing the state that comes back on the post-logout redirect. That needs the value from the earlier step, so it is a flow (design.md 4.1): start_logout and complete_logout in logout-flow.json, which is in 5.0 by the owner's conformance rule and builds its URL with this operation.",
+    "Not in this file: validating a back-channel logout token (logout-token-validation.json).",
+    "Every failure is a caller mistake, so every failure is raised and there is no result with is_successful. The result is an object with one field so that it can be shown in an example; a language may return the bare URL string.",
+    "Kinds are today's: invalid_argument (InvalidArgumentError), the ProtocolParameterErrorReason values not_absolute_uri and uri_has_fragment, and https_required, the kind every capability uses for a plain http address. No kind is new.",
+    "The endpoint rule and the query-joining rule are the ones authorization-url.json states for its builders (identity-model#1325).",
+    "DEPARTS: the two plain ValueErrors (an empty endpoint, a reserved name in extra_params) become a configuration error of kind invalid_argument (design.md 4.4). A parameter that is given and is not a string is invalid_argument too; today it is turned into text.",
+    "DEPARTS: end_session_endpoint must be an absolute https URL (https_required otherwise) with no fragment, and an endpoint with a fragment is refused. The one exception (owner, 2026-12-24) is the opt-in allow_http_on_loopback, default false: plain http to 127.0.0.1, [::1] or localhost, any port, for a local test server. It is an input here because a builder has no HTTP client to read the setting from; it mirrors the setting of that name on the HTTP client's configuration (common.json). Today any non-empty string is accepted and a fragment is dropped silently (core/logout_logic.py:228-231). Rule: RP-Initiated Logout section 2.1, the end_session_endpoint 'MUST use the https scheme and MAY contain port, path, and query parameter components'.",
+    "DEPARTS: an endpoint query that already names a parameter this call sets is refused. Today a second copy is appended. Rule: one query-joining rule for every builder (authorization-url.json); a parameter sent twice leaves the provider to choose.",
+    "DEPARTS: post_logout_redirect_uri is checked as an absolute URI: a scheme followed by an authority or a path, no whitespace or control character, a host when the scheme is http or https, and no fragment. Today it is not looked at. Rule: section 2 calls it a URI that 'MAY contain port, path, and query parameter components'; a value that is not one cannot equal a registered value.",
+    "DEPARTS: state without post_logout_redirect_uri is invalid_argument. Today it is sent. Rule: section 2 defines state as kept 'between the logout request and the callback to the endpoint specified by the post_logout_redirect_uri parameter', so without that parameter it does nothing, and no option is offered that does nothing (design.md 4.10).",
+    "DEPARTS: post_logout_redirect_uri with neither id_token_hint nor client_id is invalid_argument. Today it is sent. Rule: section 3, 'if it is not supplied with post_logout_redirect_uri, the OP MUST NOT perform post-logout redirection unless the OP has other means of confirming the legitimacy of the post-logout redirection target'; section 2 names client_id as the parameter for the case 'when post_logout_redirect_uri is used but id_token_hint is not'.",
+    "No scheme is refused for post_logout_redirect_uri beyond the syntax: section 2 says it 'SHOULD use the https scheme', 'MAY use the http scheme, provided that the Client Type is confidential' and the OP allows it, and 'MAY use an alternate scheme, such as one that is intended to identify a callback into a native application'. The builder cannot see the client type or the provider's policy.",
+    "No parameter is required by itself, as today: section 2 marks id_token_hint RECOMMENDED and the rest OPTIONAL. With none given the endpoint is returned as it is.",
+    "UNSURE: the refusal of post_logout_redirect_uri without id_token_hint or client_id rests on what the provider must do, not on a requirement of the client. For the client the text only recommends: 'An id_token_hint is also RECOMMENDED when this parameter is included.' A provider with 'other means of confirming the legitimacy' of the target would redirect, and this builder cannot produce that request. Is the refusal wanted, or an opt-in?",
+    "UNSURE: a fragment on post_logout_redirect_uri is refused as part of the same absolute-URI check that redirect_uri gets (RFC 3986 section 4.3 defines an absolute URI without one). RP-Initiated Logout does not say so itself. Keep or drop?"
+  ],
+  "types": {
+    "EndSessionUrl": {
+      "type": "object",
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "description": "The URL to send the user agent to."
+    },
+    "ExtraParameters": {
+      "description": "Further query parameters, one value per name. A name a typed input sets is refused.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "id_token_hint",
+            "logout_hint",
+            "client_id",
+            "post_logout_redirect_uri",
+            "state",
+            "ui_locales"
+          ]
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "build_end_session_url",
+      "summary": "Build the end-session endpoint URL from the logout parameters passed in.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "end_session_endpoint",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "always",
+          "missing": "Raised: invalid_argument.",
+          "summary": "From the provider's metadata. An absolute https URL without a fragment (http on loopback only with allow_http_on_loopback). Its own query is kept.",
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72.1",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        },
+        {
+          "name": "id_token_hint",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-secret": true
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "A previously issued ID Token. RECOMMENDED by the specification.",
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        },
+        {
+          "name": "client_id",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null
+        },
+        {
+          "name": "post_logout_redirect_uri",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Where the provider sends the user agent afterwards. An absolute URI, registered with the provider. Valid only with id_token_hint or client_id.",
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            },
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a73",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        },
+        {
+          "name": "state",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Returned on the post-logout redirect. Valid only with post_logout_redirect_uri. Here the caller generates and keeps it; the logout flow (logout-flow.json) does both and compares it.",
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        },
+        {
+          "name": "logout_hint",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null
+        },
+        {
+          "name": "ui_locales",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "optional",
+          "default": null
+        },
+        {
+          "name": "extra_params",
+          "type": "#/types/ExtraParameters",
+          "required": "optional",
+          "default": {}
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Accept a plain http endpoint whose host is 127.0.0.1, [::1] or localhost, any port, for a local test server. It mirrors the setting of the same name on the HTTP client's configuration (common.json), which this call has no client to read from."
+        }
+      ],
+      "returns": "#/types/EndSessionUrl",
+      "steps": [
+        {
+          "does": "Require end_session_endpoint to be a non-empty string, and every parameter that is given to be a string. A value of another type is never turned into text.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Refuse an extra_params name a typed input sets: id_token_hint, logout_hint, client_id, post_logout_redirect_uri, state, ui_locales.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Refuse state without post_logout_redirect_uri, and post_logout_redirect_uri with neither id_token_hint nor client_id.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            },
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a73",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        },
+        {
+          "does": "post_logout_redirect_uri, when given: an absolute URI, that is a scheme followed by an authority or a path, with a host when the scheme is http or https and no whitespace or control character (not_absolute_uri); no fragment (uri_has_fragment). No scheme is refused.",
+          "raised": [
+            "not_absolute_uri",
+            "uri_has_fragment"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            },
+            {
+              "ref": "RFC 3986 \u00a74.3",
+              "url": "https://www.rfc-editor.org/rfc/rfc3986#section-4.3"
+            }
+          ]
+        },
+        {
+          "does": "end_session_endpoint: an absolute https URL with a host; plain http is accepted only with allow_http_on_loopback and a host of 127.0.0.1, [::1] or localhost, any port, and is https_required otherwise. It has no whitespace or control character and no fragment; an endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets, typed or extra.",
+          "raised": [
+            "https_required",
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72.1",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        },
+        {
+          "does": "Append the parameters that were given, in the order id_token_hint, logout_hint, client_id, post_logout_redirect_uri, state, ui_locales, then extra_params, form-encoded, after the endpoint's query. With none given, return the endpoint unchanged.",
+          "spec": [
+            {
+              "ref": "OIDC RP-Initiated Logout 1.0 \u00a72",
+              "url": "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

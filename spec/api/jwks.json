@@ -1,0 +1,627 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "jwks",
+  "title": "JWK Set fetch and signing-key selection",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 7517 \u00a75",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517#section-5"
+    },
+    {
+      "ref": "RFC 7517 \u00a74.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.2"
+    },
+    {
+      "ref": "RFC 7517 \u00a74.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.3"
+    },
+    {
+      "ref": "RFC 7517 \u00a74.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.4"
+    },
+    {
+      "ref": "RFC 7517 \u00a74.5",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517#section-4.5"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a710.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#Signing"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a710.1.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys"
+    },
+    {
+      "ref": "RFC 8725 \u00a73.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.1"
+    },
+    {
+      "ref": "RFC 7518 \u00a73.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc7518#section-3.3"
+    }
+  ],
+  "notes": [
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Source: spec/contract/jwks.json and py/src/py_identity_model at release/v5 17c55029 (sync/jwks.py, core/response_processors.py:423-592, core/parsers.py:241-470, core/jwks_cache.py:367-465), read 2026-12-24.",
+    "A signing key, wherever this file says it, is a key that may verify a signature: use is absent or sig, and key_ops is absent or contains verify (RFC 7517 sections 4.2 and 4.3).",
+    "One algorithm per key (RFC 8725 section 3.1) needs memory. A key that declares alg is held to it at selection (key_alg_mismatch), with no memory. A key with no alg is bound to the algorithm of the first token it validates, and a later token using that key with another algorithm is refused with key_alg_mismatch. That binding is part of the cache value the caller passes to a validation call: it sits in the cache's entry for the JWK Set the key came from, is made only after a token has passed every check of the call, and goes when the set is refetched or the cache is cleared. A key is identified by its material (kty, crv, n, e, x, y), not its kid. The steps are in token-validation.json.",
+    "UNSURE, the one open question of this file, for the owner: RFC 8725 section 3.1 (each key MUST be used with exactly one algorithm) when cache is null and the key declares no alg. There is then nowhere to keep the binding. Option 1: refuse a key without alg when there is no cache, with a new kind, so the MUST always holds. Option 2: accept it, limited in that one call to the algorithm policy and to the key's type and curve, so the MUST holds only for keys that declare alg. This file currently describes option 2, which is today's behaviour for a set that is not cached.",
+    "Kinds key_not_found, ambiguous_key, key_alg_mismatch and weak_key are the names spec/contract/jwks.json already uses. Python's TokenValidationErrorKind has one value, key_selection, for all four and for two more failures that have no exception class of their own (an empty set, a key type that does not fit alg); those two keep key_selection here.",
+    "DEPARTS from today: an empty address, or one that is not an http or https URL, is raised as invalid_configuration before any request. Today it is returned as error_kind invalid_configuration. Rule: a caller mistake is raised (design.md 4.4). JwksErrorKind, the returned kinds, therefore has five members, not six, which contradicts design-python-api.md 6.2 (unchanged).",
+    "DEPARTS from today: a plaintext address is raised as https_required. Today it is returned as invalid_configuration. https_required is new to this capability; it is discovery's existing name for the same refusal.",
+    "DEPARTS from today (owner, 2026-12-24): JwksRequest has no policy and no http switch of its own. The address is an absolute https URL; the one exception is allow_http_on_loopback on the HTTP client's configuration (common.json HttpClient), default false, for the hosts 127.0.0.1, [::1] and localhost. Today the request takes a DiscoveryPolicy of which only the two scheme fields are read, the default allows http on loopback, and require_https=false allows it anywhere.",
+    "DEPARTS from today: key_ops is read when a key is chosen. A key whose key_ops does not contain verify never verifies a signature (RFC 7517 section 4.3), the same as a key whose use is not sig. Today key_ops is parsed and never used, so such a key verifies.",
+    "DEPARTS from today: a fetched JWK Set in which any key carries private key material (d, p, q, dp, dq, qi, oth) or is symmetric (kty oct, or k) is refused whole as invalid_document, and the error does not print the values. A server that publishes such a set has disclosed a key, and nothing it signs with it can be trusted. Today a key with d is kept as if it were public, and an oct key is kept and can verify an HS token when the caller's algorithms allow HS. Key mode is not affected: there the caller supplies the key.",
+    "DEPARTS from today: jwk_from_dict is the 5.0 name of jwks_from_dict (design-python-api.md 4.2), and its failure is the typed invalid_argument, not an untyped configuration error.",
+    "DEPARTS from today: select_signing_key requires alg. Today a missing header alg falls back to RS256 when the key declares none (core/parsers.py:435, :462). A JWS always carries alg (RFC 7515 section 4.1.1) and a fixed fallback is one of the fixed algorithm choices design.md 4.5 removes.",
+    "As written, pending the per-language review: select_signing_key has no public Python name today or in design-python-api.md 4.2; Python selects inside the validation calls (core/parsers.py find_key_by_kid). Go and Rust export it (ResolveSigningKey, resolve_signing_key). It is written as an operation so the selection order has one home; whether Python exports it is a naming matter for design-python-api.md.",
+    "As written: the size and key-count limits (524288 bytes, 100 keys) are settings of the HTTP client today (HTTPConfig.jwks_max_size, jwks_max_keys), not of the request. Left there; this file only says a larger answer is invalid_document.",
+    "Left for 5.1, noted only: two signing keys under one kid. The first that fits the token's alg is used (step 3 of select_signing_key), as today.",
+    "Left for 5.1, noted only: what a Cache-Control of no-store means for a cache that holds this result. This call returns the header and caches nothing.",
+    "As written, and as today: a set whose keys array is empty is a success with no keys from get_jwks, and jwks_invalid from a validation call. A non-empty set with no usable key is invalid_document."
+  ],
+  "types": {
+    "JsonWebKey": {
+      "description": "One key of a JWK Set (RFC 7517 section 4). Members the library does not model are dropped.",
+      "type": "object",
+      "required": [
+        "kty"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kty": {
+          "type": "string",
+          "minLength": 1
+        },
+        "use": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Absent or sig: may verify a signature, if key_ops also allows it. Any other value: never verifies a signature. An empty string is absent."
+        },
+        "alg": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When present the key is used with this algorithm only."
+        },
+        "kid": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "An empty string is absent."
+        },
+        "x5u": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "x5t": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "x5t#S256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "crv": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "x": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "y": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "n": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "e": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key_ops": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Absent, or a list that contains verify: may verify a signature, if use also allows it. A list without verify: never verifies a signature."
+        },
+        "x5c": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "d": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        },
+        "p": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        },
+        "q": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        },
+        "dp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        },
+        "dq": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        },
+        "qi": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        },
+        "k": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-secret": true
+        },
+        "oth": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object"
+          },
+          "x-secret": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kty": {
+                "const": "EC"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "crv",
+              "x",
+              "y"
+            ],
+            "properties": {
+              "crv": {
+                "enum": [
+                  "P-256",
+                  "P-384",
+                  "P-521",
+                  "secp256k1"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kty": {
+                "const": "RSA"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "n",
+              "e"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kty": {
+                "const": "oct"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "k"
+            ]
+          }
+        }
+      ]
+    },
+    "JwksRequest": {
+      "type": "object",
+      "required": [
+        "address"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^https?://\\S+$",
+          "description": "The jwks_uri."
+        }
+      }
+    },
+    "JwksErrorKind": {
+      "description": "Why the server or the network did not give a usable set. unexpected_status: a status that is not 2xx. network_error: the transport failed. invalid_json: the body is not JSON. invalid_document: too large, the wrong content type, no keys array, too many keys, a key with private or symmetric material, or no usable key. unexpected_error: an unclassified failure.",
+      "enum": [
+        "unexpected_status",
+        "network_error",
+        "invalid_json",
+        "invalid_document",
+        "unexpected_error"
+      ]
+    },
+    "JwksResponse": {
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/JwksErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_code": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "keys": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/types/JsonWebKey"
+          },
+          "x-guarded": true,
+          "description": "The usable keys, in the order the server listed them, public keys only. Keys of every use are kept; selection ignores those that may not verify a signature."
+        },
+        "cache_control": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The response's Cache-Control header. Not guarded."
+        }
+      }
+    },
+    "SelectedKey": {
+      "description": "The one key and the one algorithm a signature is verified with.",
+      "type": "object",
+      "required": [
+        "key",
+        "algorithm"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/types/JsonWebKey"
+        },
+        "algorithm": {
+          "type": "string",
+          "description": "The token's header alg, which the key's own alg, when it has one, equals."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "get_jwks",
+      "summary": "Fetch a JWK Set and keep the keys the library can use. Nothing is cached.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "jwks_request",
+          "type": "#/types/JwksRequest",
+          "required": "always",
+          "missing": "The call cannot be made. An empty or malformed address is a configuration error before any request.",
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a75"
+            }
+          ]
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool, which does not allow http on loopback. Its configuration holds the size and key-count limits and allow_http_on_loopback, the only http switch."
+        }
+      ],
+      "returns": "#/types/JwksResponse",
+      "steps": [
+        {
+          "does": "Check the address: non-empty, with a scheme, and that scheme http or https.",
+          "raised": [
+            "invalid_configuration"
+          ]
+        },
+        {
+          "does": "Require https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback. Nothing has been sent yet.",
+          "raised": [
+            "https_required"
+          ]
+        },
+        {
+          "does": "GET the address. A 429 or 5xx answer is retried with backoff as the HTTP client is configured. A redirect is not followed. A status that is not 2xx ends the call.",
+          "returned": [
+            "network_error",
+            "unexpected_status",
+            "unexpected_error"
+          ]
+        },
+        {
+          "does": "Refuse a body over the size limit, by Content-Length first and then by the bytes received. Require Content-Type application/json or application/jwk-set+json.",
+          "returned": [
+            "invalid_document"
+          ]
+        },
+        {
+          "does": "Parse the body as JSON.",
+          "returned": [
+            "invalid_json"
+          ]
+        },
+        {
+          "does": "Require a JSON object with a keys array, of no more keys than the limit, each a JSON object.",
+          "returned": [
+            "invalid_document"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a75"
+            }
+          ]
+        },
+        {
+          "does": "Refuse the whole set if any key carries private key material (d, p, q, dp, dq, qi, oth) or is symmetric (kty oct, or a k member). The error names the kid and the member, never a value.",
+          "returned": [
+            "invalid_document"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a79.2"
+            },
+            {
+              "ref": "RFC 7518 \u00a76"
+            }
+          ]
+        },
+        {
+          "does": "Build each key. A key the library cannot use (an unknown curve, a missing or wrongly typed parameter) is skipped, so that it cannot block a usable one. A set that listed keys and has none left is refused.",
+          "returned": [
+            "invalid_document"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a75"
+            }
+          ]
+        },
+        {
+          "does": "Return the keys and the Cache-Control header."
+        }
+      ]
+    },
+    {
+      "name": "jwk_from_dict",
+      "summary": "Parse one JWK from its JSON object.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "jwk",
+          "type": {
+            "type": "object"
+          },
+          "required": "always",
+          "missing": "The call cannot be made.",
+          "summary": "The JSON object of one key, not of a set."
+        }
+      ],
+      "returns": "#/types/JsonWebKey",
+      "steps": [
+        {
+          "does": "Read the members the library models; an empty kid or use counts as absent."
+        },
+        {
+          "does": "Require kty; crv, x and y for EC on a supported curve; n and e for RSA; k for oct; use a string; key_ops a list of strings.",
+          "raised": [
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a74"
+            },
+            {
+              "ref": "RFC 7518 \u00a76"
+            }
+          ]
+        },
+        {
+          "does": "Return the key."
+        }
+      ]
+    },
+    {
+      "name": "select_signing_key",
+      "summary": "Choose the one key of a set that verifies a token, from the token's kid and alg. The validation calls run these steps; nothing is fetched or remembered here.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "keys",
+          "type": {
+            "type": "array",
+            "items": {
+              "$ref": "#/types/JsonWebKey"
+            }
+          },
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "kid",
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": "always",
+          "missing": "The call cannot be made. null or an empty string: the token has no kid.",
+          "summary": "The token's kid header."
+        },
+        {
+          "name": "alg",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "always",
+          "missing": "The call cannot be made. There is no fallback algorithm.",
+          "summary": "The token's alg header."
+        }
+      ],
+      "returns": "#/types/SelectedKey",
+      "steps": [
+        {
+          "does": "Refuse an empty set.",
+          "raised": [
+            "key_selection"
+          ]
+        },
+        {
+          "does": "Token without kid. Refuse alg none. Keep the signing keys: use absent or sig, and key_ops absent or containing verify. None is a failure. While more than one is left, narrow to keys whose alg is absent or equal to the token's, then to keys whose kty fits the token's alg, applying each narrowing only when it leaves a key. Exactly one left is the key; several is a failure. A caller that can refetch does not refetch for this.",
+          "raised": [
+            "alg_none",
+            "key_not_found",
+            "ambiguous_key"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a710.1"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.2"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.3"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.4"
+            }
+          ]
+        },
+        {
+          "does": "Token with kid. Keep the signing keys, as defined in step 2, with that kid; a kid that names only a key of another use, or one whose key_ops lacks verify, names no key. Among several, take the first whose kty fits the token's alg, whose alg is absent or equal, and whose crv fits an ECDSA or Ed25519/Ed448 alg; if none fits, take the first so that the next step says why.",
+          "raised": [
+            "key_not_found"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a74.2"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.3"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.5"
+            }
+          ]
+        },
+        {
+          "does": "Check the chosen key against the token's alg: not none; a kty that fits the alg, so that an RSA or EC key is never used for an HS algorithm; and, when the key declares alg, the same alg.",
+          "raised": [
+            "alg_none",
+            "key_selection",
+            "key_alg_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a74.4"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.1"
+            }
+          ]
+        },
+        {
+          "does": "Return the key and the token's alg as the one algorithm to verify with."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pushed-authorization-request",
+  "name": "query-response-mode-with-an-id-token",
+  "summary": "A hybrid request asks for its response, ID Token included, in the query string.",
+  "shows": [
+    "build_authorization_url already refused this in 4.x; the plain pushed request sent it."
+  ],
+  "calls": [
+    {
+      "operation": "push_authorization_request",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/par",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_type": "code id_token",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          },
+          "response_mode": "query"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "query_response_mode_forbidden",
+          "at_step": 3,
+          "why": "OAuth 2.0 Multiple Response Type Encoding Practices sections 3 and 5: for a response type that returns a token or an ID Token the query encoding MUST NOT be used."
+        }
+      }
+    }
+  ]
+}

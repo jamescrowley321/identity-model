@@ -1,0 +1,54 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "key-mode-with-a-scope-validator",
+  "summary": "A resource server holds the key itself and requires a scope.",
+  "shows": [
+    "Key mode fetches nothing; cache is passed as an explicit null."
+  ],
+  "calls": [
+    {
+      "operation": "require_scopes",
+      "given": "Returns a validator, an opaque value shown here as an empty object.",
+      "inputs": {
+        "scopes": [
+          "orders:write"
+        ]
+      },
+      "outcome": {
+        "returned": {}
+      }
+    },
+    {
+      "operation": "validate_token",
+      "given": "The token is validly signed and carries scope orders:read.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": false,
+          "audience": "https://api.example",
+          "key": {
+            "kty": "RSA",
+            "use": "sig",
+            "kid": "2026-12",
+            "alg": "PS256",
+            "n": "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw",
+            "e": "AQAB"
+          },
+          "issuer": "https://op.example",
+          "required_binding": "none",
+          "claims_validator": "<the validator from require_scopes>"
+        },
+        "profile": "rfc9068",
+        "cache": null
+      },
+      "outcome": {
+        "raised": {
+          "kind": "claims_validation",
+          "at_step": 12,
+          "why": "The token grants orders:read. The validator runs after the signature, times, issuer and audience have passed."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,516 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "userinfo",
+  "title": "UserInfo request",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "OIDC Core 1.0 \u00a75.3",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfo"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a75.3.1",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfoRequest"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a75.3.2",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a75.3.3",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#UserInfoError"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a716.17",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#TLSRequirements"
+    },
+    {
+      "ref": "RFC 9110 \u00a711.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.1"
+    },
+    {
+      "ref": "RFC 6750 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc6750#section-2.1"
+    },
+    {
+      "ref": "RFC 6750 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3"
+    },
+    {
+      "ref": "RFC 9449 \u00a74.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+    },
+    {
+      "ref": "RFC 9449 \u00a77.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+    },
+    {
+      "ref": "RFC 9449 \u00a78.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.2"
+    },
+    {
+      "ref": "RFC 9449 \u00a79",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+    },
+    {
+      "ref": "RFC 8705 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+    }
+  ],
+  "notes": [
+    "One GET to the UserInfo endpoint with an access token. expected_sub, the sub of the ID Token the access token came with, is required: OIDC Core section 5.3.2 says the two MUST match exactly and the response MUST NOT be used otherwise, so there is no way to call this without the comparison.",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
+    "DEPARTS: missing_sub and sub_mismatch RAISE, with the same kind names (UserInfoValidationErrorKind). Today each is a failed response with that error_kind (core/userinfo_logic.py:106-150, core/response_processors.py:788-793). Owner decision 2026-12-24: security checks in protocol calls raise.",
+    "DEPARTS: a signed response (content type application/jwt) is VERIFIED by this call (owner, 2026-12-24; OIDC Core section 5.3.2): its signature against the provider's keys under the algorithms policy, iss against the issuer when present, aud against the client_id when present, then sub against expected_sub as for a plain response. Its verified claims are the result's claims. Today every signed response is refused with unverifiable_sub and the JWT is handed back for the caller to verify (core/userinfo_logic.py:106-115).",
+    "DEPARTS: the call gains the inputs issuer, client_id, cache and algorithms for that verification. issuer and client_id are needed only when the response is signed; cache is required, with no default, whenever issuer is given, and null means fetch every time (design.md 4.1).",
+    "The WWW-Authenticate scheme is matched case-insensitively wherever a challenge is read: dpop, DPoP and DPOP are one scheme (RFC 9110 section 11.1; the OpenID Foundation test rs-dpop-auth-scheme-case-insensitivity).",
+    "A signed response is verified with the keys the cache holds. A caller that validated the ID Token through the same cache causes no further request here, which the OpenID Foundation test oidcc-client-test-userinfo-signed requires: it rejects a later key request. With cache null there is nothing to reuse, so this call makes a second key fetch and that test fails; pass the cache the ID Token was validated with.",
+    "RENAMED KIND: today's unverifiable_sub becomes signed_response_unverifiable, and it now means only that a signed response arrived and cannot be verified: the caller gave no issuer and client_id, It raises, and the raised error carries the JWT. The old name said the sub could not be checked; in 5.0 the response is verified whenever the inputs allow.",
+    "Decision (owner, 2026-12-24): encrypted responses and encrypted request objects are not supported in 5.0. A UserInfo response that is a compact JWE (five parts) is not decrypted and raises encrypted_response_unsupported, with or without issuer and client_id. It is never reported as malformed or as a signature failure. NEW KIND: encrypted_response_unsupported; today such a body is refused as unverifiable_sub like every other application/jwt response.",
+    "NEW KINDS, all raised: malformed, invalid_algorithm, invalid_signature, invalid_issuer and invalid_audience for the signed response, named as the token validation files name them; discovery_unavailable, discovery_invalid, jwks_unavailable and jwks_invalid when the keys cannot be had, because a validation that cannot fetch has no result to return the failure on.",
+    "A raised error after the server answered carries the server's latest dpop_nonce, as a result does, so the caller's store stays current whichever way the call ends (owner, 2026-12-24).",
+    "Only the checks OIDC Core section 5.3.2 names are made on a signed response. exp and iat are not required of it and are not checked.",
+    "DEPARTS: UserInfoErrorKind (the returned enum) now holds network_error, unexpected_status, oauth_error and invalid_response; today network and HTTP failures carry no kind (core/error_handlers.py:321-345).",
+    "DEPARTS: dpop_key and mtls become one binding value (design.md 4.3; design-python-api.md 4.8). There is no client_auth: the access token is the credential.",
+    "DEPARTS: dpop_nonce goes in on the request and the server's latest DPoP-Nonce comes out on the result, on success and on failure. Nothing is stored on the key; today DPoPKey remembers it (core/userinfo_logic.py:62, sync/userinfo.py:68-83). The one retry on a use_dpop_nonce challenge stays inside the call.",
+    "DEPARTS: the result loses raw and unverified_jwt. Today a signed response is first parsed into raw and then always refused with the JWT on unverified_jwt, so raw is never readable. In 5.0 a signed response is verified into claims, and one that cannot be verified raises signed_response_unverifiable with the JWT on the raised error.",
+    "DEPARTS: the result gains www_authenticate, the WWW-Authenticate challenge of a failed answer parsed into fields (scheme, realm, error, error_description, error_uri, scope, algs), and error and error_description are taken from it. Today the header is not read, so invalid_token and insufficient_scope cannot be told apart (identity-model#769, identity-model#1326). For this endpoint the OAuth error code is in that header, not in a JSON body (OIDC Core section 5.3.3, RFC 6750 section 3).",
+    "DEPARTS: a 2xx body that is JSON but not an object is invalid_response. Today it is reported as missing_sub, and a body that is not JSON as an unclassified error with no kind.",
+    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. With the opt-in and a DPoP key, the proof's htu is the http loopback address. Today an http address is accepted and the access token is sent to it. OIDC Core section 5.3: 'Communication with the UserInfo Endpoint MUST utilize TLS.' Section 16.17 adds 'Implementations MUST support TLS.' (identity-model#1326).",
+    "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
+    "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
+    "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
+    "For 5.1, not 5.0: a backoff retry after 429 or 5xx must not resend the same DPoP proof. Today the headers are built once, outside the retried function, so such a retry resends the identical proof with the same jti (sync/userinfo.py:54; RFC 9449 section 7.3 RECOMMENDS a unique proof for every attempt; identity-model#1117, identity-model#1326). 5.0 keeps that. The retry after a use_dpop_nonce challenge already makes a new proof, and still does.",
+    "binding is the shared ClientBinding: a DPoP key, a certificate, or both. The request has no if_bearer field, because this endpoint returns no token_type for the choice to act on (common.json, changed 2026-12-24).",
+    "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
+    "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
+  ],
+  "types": {
+    "UserInfoRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "token",
+        "expected_sub"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 1,
+          "description": "The UserInfo endpoint. An absolute https URL. Plain http is accepted only for a loopback host when the http_client has allow_http_on_loopback (common.json, TLS note); otherwise https_required is raised before any request."
+        },
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true,
+          "description": "The access token."
+        },
+        "expected_sub": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The sub of the ID Token the access token was issued with."
+        },
+        "binding": {
+          "$ref": "common.json#/types/ClientBinding",
+          "description": "A DPoP key: the token is sent with the DPoP scheme and a proof. A certificate: it is presented on the TLS connection."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The last DPoP-Nonce this resource server sent, if the caller has one."
+        }
+      }
+    },
+    "WwwAuthenticateChallenge": {
+      "description": "One WWW-Authenticate challenge, parsed into its auth-params (RFC 6750 section 3; RFC 9449 section 7.1 for the DPoP scheme). When the header holds several challenges, the one whose scheme the request used.",
+      "type": "object",
+      "required": [
+        "scheme"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scheme": {
+          "type": "string",
+          "description": "Bearer or DPoP, as sent."
+        },
+        "realm": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "invalid_request, invalid_token, insufficient_scope, use_dpop_nonce, invalid_dpop_proof, or another registered code."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_uri": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The scope the resource needs, with insufficient_scope."
+        },
+        "algs": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The proof algorithms the server accepts, on a DPoP challenge."
+        }
+      }
+    },
+    "UserInfoErrorKind": {
+      "description": "Why the server or the network refused. Carried on the result.",
+      "enum": [
+        "network_error",
+        "unexpected_status",
+        "oauth_error",
+        "invalid_response"
+      ]
+    },
+    "UserInfoValidationErrorKind": {
+      "description": "Why the response must not be used, or why a signed one could not be verified. Carried by the raised error, never by a result. The raised error also carries the server's latest dpop_nonce, and for signed_response_unverifiable the JWT.",
+      "enum": [
+        "missing_sub",
+        "sub_mismatch",
+        "signed_response_unverifiable",
+        "encrypted_response_unsupported",
+        "malformed",
+        "invalid_algorithm",
+        "invalid_signature",
+        "invalid_issuer",
+        "invalid_audience",
+        "discovery_unavailable",
+        "discovery_invalid",
+        "jwks_unavailable",
+        "jwks_invalid"
+      ]
+    },
+    "UserInfoResponse": {
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code. Otherwise a fixed message. Never the raw response body."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/UserInfoErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The HTTP status of the answer, when there was one."
+        },
+        "www_authenticate": {
+          "oneOf": [
+            {
+              "$ref": "#/types/WwwAuthenticateChallenge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The WWW-Authenticate challenge of a failed answer, parsed. null when the answer had none."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The latest DPoP-Nonce header the server sent in this call. Readable on success and on failure; the caller keeps it for the next request to this server."
+        },
+        "claims": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "The claims, whose sub equals expected_sub. For a signed response, the verified claims of the JWT."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "get_userinfo",
+      "summary": "Fetch the claims about the user an access token was issued for, and refuse them unless their sub is the expected one.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/UserInfoRequest",
+          "required": "always",
+          "missing": "Configuration error before any request."
+        },
+        {
+          "name": "issuer",
+          "type": {
+            "type": "string",
+            "format": "uri",
+            "minLength": 1
+          },
+          "required": "conditional",
+          "condition": "the response is signed (content type application/jwt)",
+          "missing": "A signed response raises signed_response_unverifiable. A plain response needs none.",
+          "summary": "The provider's issuer identifier: where its keys are found, and the expected iss of a signed response. Given together with client_id.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "name": "client_id",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "conditional",
+          "condition": "the response is signed (content type application/jwt)",
+          "missing": "A signed response raises signed_response_unverifiable. A plain response needs none.",
+          "summary": "The expected aud of a signed response. Given together with issuer.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "name": "cache",
+          "type": "common.json#/types/ValidationCache",
+          "required": "conditional",
+          "condition": "issuer is given",
+          "missing": "Configuration error before any request. There is no default.",
+          "summary": "Holds the provider's metadata and keys. An explicit null means fetch every time; there is no process-wide cache."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The algorithms a signed response may be signed with. Absent: the documented default policy. none and HS* are never allowed."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool."
+        }
+      ],
+      "returns": "#/types/UserInfoResponse",
+      "steps": [
+        {
+          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty token and a non-empty expected_sub; a binding that names a DPoP key, a certificate or both; issuer and client_id given together or not at all; cache passed (a value or an explicit null) when issuer is given.",
+          "raised": [
+            "https_required",
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            },
+            {
+              "ref": "RFC 6750 \u00a72.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-2.1"
+            }
+          ]
+        },
+        {
+          "does": "GET the endpoint. Without a DPoP key: Authorization: Bearer. With one: Authorization: DPoP and a proof for GET and this address that carries ath, the hash of the token, and request.dpop_nonce when given. With a certificate: it is presented on the connection.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+            },
+            {
+              "ref": "RFC 8705 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+            }
+          ]
+        },
+        {
+          "does": "With a DPoP key, when the answer is a use_dpop_nonce challenge (401, a DPoP-Nonce header, and use_dpop_nonce in WWW-Authenticate; the challenge scheme, DPoP or Bearer, is matched without regard to case): make a new proof with that nonce and send once more. There is no second retry.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a78.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.2"
+            },
+            {
+              "ref": "RFC 9449 \u00a79",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-9"
+            },
+            {
+              "ref": "RFC 9110 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.1"
+            }
+          ]
+        },
+        {
+          "does": "Keep the latest DPoP-Nonce header the server sent. It is on the result when the call returns, and on the raised error when any later step raises.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a78.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.2"
+            }
+          ]
+        },
+        {
+          "does": "A status outside 2xx is returned. Its WWW-Authenticate challenge is parsed into www_authenticate; the scheme, DPoP or Bearer, is matched without regard to case. oauth_error when the challenge, or a JSON error object in the body, names an error code (invalid_token, insufficient_scope, use_dpop_nonce), which becomes error with its error_description; otherwise unexpected_status with a fixed message. The raw body is never put into the result.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.3"
+            },
+            {
+              "ref": "RFC 6750 \u00a73",
+              "url": "https://www.rfc-editor.org/rfc/rfc6750#section-3"
+            },
+            {
+              "ref": "RFC 9110 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9110#section-11.1"
+            }
+          ]
+        },
+        {
+          "does": "A response of type application/jwt whose body is a compact JWE (five parts) is refused as encrypted_response_unsupported: encrypted responses are not supported. One that is signed and cannot be verified, because issuer and client_id were not given, is refused as signed_response_unverifiable, and the raised error carries the JWT. In neither case is its sub read.",
+          "raised": [
+            "encrypted_response_unsupported",
+            "signed_response_unverifiable"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "does": "Signed response: the body must be a JWT. Read the provider's metadata for issuer through the cache and find the key for the JWT's kid in its key set, refreshing the keys once for an unknown kid. When the cache already holds the issuer's metadata and keys and the kid is among them, no request is made. With cache null the metadata and the keys are fetched again inside this call. No key, or more than one, is invalid_signature.",
+          "raised": [
+            "malformed",
+            "discovery_unavailable",
+            "discovery_invalid",
+            "jwks_unavailable",
+            "jwks_invalid",
+            "invalid_signature"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "does": "Signed response: alg must be allowed by the algorithm policy, and the signature must verify with that key and that one alg.",
+          "raised": [
+            "invalid_algorithm",
+            "invalid_signature"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "does": "Signed response: iss, if present, must equal issuer exactly; aud, if present, must contain client_id. The JWT's claims then stand in for the body in the steps below.",
+          "raised": [
+            "invalid_issuer",
+            "invalid_audience"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "does": "Plain response: the body must be a JSON object.",
+          "returned": [
+            "invalid_response"
+          ]
+        },
+        {
+          "does": "Plain or signed: sub must be present, a string, and not empty.",
+          "raised": [
+            "missing_sub"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "does": "Plain or signed: sub must equal expected_sub exactly.",
+          "raised": [
+            "sub_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

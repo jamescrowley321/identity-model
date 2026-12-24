@@ -1,0 +1,699 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "token-validation",
+  "title": "JWT access token validation and claims validators",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 7519 \u00a77.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519#section-7.2"
+    },
+    {
+      "ref": "RFC 7519 \u00a74.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519#section-4.1"
+    },
+    {
+      "ref": "RFC 7515 \u00a74.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7515#section-4.1"
+    },
+    {
+      "ref": "RFC 9068 \u00a72.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9068#section-2.2"
+    },
+    {
+      "ref": "RFC 9068 \u00a74",
+      "url": "https://www.rfc-editor.org/rfc/rfc9068#section-4"
+    },
+    {
+      "ref": "RFC 9701 \u00a78.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9701#section-8.1"
+    },
+    {
+      "ref": "RFC 8725 \u00a73.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.1"
+    },
+    {
+      "ref": "RFC 8725 \u00a73.9",
+      "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.9"
+    },
+    {
+      "ref": "RFC 9449 \u00a77",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7"
+    },
+    {
+      "ref": "RFC 8705 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+    }
+  ],
+  "notes": [
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Source: spec/contract/jwt-validation.json, spec/contract/claims-validators.json and py/src/py_identity_model at release/v5 17c55029 (sync/token_validation.py:472-616, core/token_validation_logic.py, core/jwt_helpers.py, core/validators.py:238, core/claims_validation.py), read 2026-12-24.",
+    "validate_token is for access tokens. ID Tokens and Logout Tokens have their own calls, which run the same steps for the signature and add their own rules (id-token-validation.json, logout-token-validation.json). Each call has its own config type with only the fields it reads; TokenValidationConfig here is the access token's.",
+    "DEPARTS from today (owner, 2026-12-24): TokenValidationConfig.required_binding has no default. The caller states none, dpop or mtls; a config without it is invalid_argument before any request. Today it defaults to none, so a resource server accepts bearer tokens without having said so.",
+    "DEPARTS from today (owner, 2026-12-24): the caller's claims_validator runs in step 12, after every standard check has passed, the sender-constraint check of step 11 included. Custom code never sees a token that failed a standard check. Today it runs inside the shared JWT validation (sync/token_validation.py:614), before the DPoP proof or client certificate is checked (sync/token_validation.py:535).",
+    "The access token profile is a required choice with no default (owner, 2026-12-24). rfc9068: the token is a JWT access token of RFC 9068, so typ must be at+jwt and the seven claims of section 2.2 must be present. generic: a JWT access token of a server that does not follow RFC 9068; typ is checked against the list of known other kinds, and the caller may add reject_id_token_claims.",
+    "The trusted-audience rule. An access token passes the audience check when aud contains the configured audience; its other audiences are not this resource server's business. An ID Token or a Logout Token must also carry no audience the client does not trust: every aud value is the client_id or a member of trusted_audiences (OIDC Core 1.0 section 3.1.3.7 step 3). trusted_audiences only adds to the client_id; an empty list does not turn the rule off.",
+    "Kinds are the lower-case values of Python's TokenValidationErrorKind where it has one (alg_none, invalid_algorithm, invalid_signature, invalid_expiration, invalid_issued_at, invalid_issuer, invalid_audience, invalid_subject, key_selection, nonce_mismatch, invalid_at_hash, invalid_c_hash). invalid_expiration covers a missing, non-numeric and past exp; invalid_issued_at covers a missing or non-numeric iat and an iat or nbf in the future. Where failures share key_selection or the catch-all id_token_validation, the names of spec/contract are used (malformed, token_type, weak_key, key_not_found, ambiguous_key, key_alg_mismatch, claims_validation). New names, because design.md 4.4 gives every failed check a kind and today these have only the catch-all: missing_claim, unsupported_critical_header.",
+    "A validation call that cannot get the metadata or the keys has no result to return the failure on, so it raises: discovery_unavailable and jwks_unavailable (the network or the server; retrying may help; Python DiscoveryException and JwksException) and discovery_invalid and jwks_invalid (the document is wrong; retrying will not help; Python DiscoveryValidationError and JwksValidationError). The four names are new: design.md 4.4 needs one kind vocabulary, and the returned kinds of discovery.json and jwks.json share names (invalid_json, invalid_document) that would not say which fetch failed. The returned kind is carried as detail.",
+    "DEPARTS from today: cache has no default and there is no process-wide cache (design.md 4.1, section 7). An explicit null fetches every time; with it the kid-miss cooldown and the one-algorithm-per-key binding cannot hold, because both are state in the cache (see the UNSURE note on cache null in jwks.json).",
+    "DEPARTS from today (owner, 2026-12-24): profile is a required input with no default. Today there is no such choice and every token gets what generic describes.",
+    "DEPARTS from today (owner, 2026-12-24): under rfc9068, typ must be at+jwt or application/at+jwt; any other value, or no typ, is refused with token_type (RFC 9068 section 4). Today JWT, an unknown value and no typ all pass.",
+    "DEPARTS from today (owner, 2026-12-24): under rfc9068, iss, exp, aud, sub, client_id, iat and jti must all be present (RFC 9068 section 2.2). Today only exp and iat are required.",
+    "DEPARTS from today (owner, 2026-12-24): reject_id_token_claims is new: opt-in hardening for generic, default off, that refuses a token carrying nonce or at_hash with token_type. It is refused as invalid_argument with rfc9068, where the typ check already tells the two kinds apart and it would add nothing the profile asks for.",
+    "Unchanged under generic: exp and iat are required, as today's code requires them of every access token, and the typ deny-list is today's.",
+    "DEPARTS from today (confirmed by the owner, 2026-12-24): audience is required. Today it is optional, and without it a token that carries aud is rejected and one without aud passes. RFC 9068 section 4 makes the aud check a MUST, and a missing input a MUST depends on is a configuration error.",
+    "DEPARTS from today (confirmed by the owner, 2026-12-24): in key mode issuer is required. Today it is optional for an access token and iss is then not checked.",
+    "DEPARTS from today: iss and aud must be present in an access token, which follows from the two lines above (RFC 9068 section 2.2 lists both as REQUIRED).",
+    "DEPARTS from today: required_claims replaces options, a dictionary of PyJWT decode options. Its require list is the only key with an effect: every other key either cannot be turned off or is refused, and no option is offered that does nothing (design.md 4.10). design-python-api.md 4.13 lists TokenValidationConfig as unchanged with fifteen fields; it has fourteen here.",
+    "DEPARTS from today (owner, 2026-12-24): require_https is not on the config, and not on the discovery policy either. Every URL fetched is https; the one exception is allow_http_on_loopback on the HTTP client's configuration (common.json HttpClient; discovery.json).",
+    "DEPARTS from today (owner, 2026-12-24): leeway defaults to 0 and has a maximum of 300 seconds; a larger value is invalid_argument. Today the default is null, which also means 0, and there is no maximum.",
+    "DEPARTS from today (token-validation audit, 2026-12-24): a token that is not a string, a null config, and an algorithms that allows none are caller mistakes, raised as invalid_argument in step 1 before any fetch.",
+    "DEPARTS from today: discovery mode with a key or an issuer on the config is a configuration error. Today both are accepted and ignored.",
+    "DEPARTS from today: an empty algorithms and a missing key are refused in step 1, before any request. Today an empty algorithms is found after the keys are fetched.",
+    "DEPARTS from today: the claims validator builders refuse a bad argument with invalid_argument, not ValueError (design.md 4.4; design-python-api.md 4.13).",
+    "TokenPresentation, TokenBinding and DPoPVerificationOptions are the types of resource-server-binding.json, which also has the steps of the proof and certificate checks that step 11 runs.",
+    "UNSURE: step 11 raises two summary kinds, dpop_binding_failed and certificate_binding_failed, with the DPoPErrorKind or CertificateBindingErrorKind of resource-server-binding.json as detail. Those vocabularies cannot be listed on the step as they are: invalid_signature, malformed, missing_claim and nonce_mismatch there mean the proof, and the same names in this file mean the access token. One call needs one meaning per kind. Either keep the two summary kinds or rename the proof kinds (dpop_invalid_signature and so on).",
+    "UNSURE: a presentation that cannot be checked (no method or URL, or no dpop options for a DPoP-bound token) is a caller mistake found only after the token's cnf claim is read, in step 11. It is listed there as invalid_argument, as today, although the rule puts caller mistakes before any request.",
+    "UNSURE: the shared vectors in spec/vectors/validation.json use a third vocabulary (claim_validation with a claim name). This file follows the Python enum as the brief says; the vectors will need mapping.",
+    "Not covered here: to_principal and the claims model, clear_discovery_cache and clear_jwks_cache (design-python-api.md 3.3, 4.13)."
+  ],
+  "types": {
+    "TrustedAudiences": {
+      "description": "Audiences the client trusts besides its own client_id. Read for ID Tokens and Logout Tokens only.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "default": []
+    },
+    "AccessTokenProfile": {
+      "description": "Which kind of JWT access token the caller expects. There is no default. rfc9068: typ at+jwt and the claims of RFC 9068 section 2.2. generic: a JWT access token of a server that does not follow RFC 9068.",
+      "enum": [
+        "rfc9068",
+        "generic"
+      ]
+    },
+    "TokenValidationConfig": {
+      "description": "What an access token is validated against. Two modes, and the schema allows exactly one.",
+      "type": "object",
+      "required": [
+        "perform_disco",
+        "audience",
+        "required_binding"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "perform_disco": {
+          "type": "boolean",
+          "description": "true: discovery mode, the call fetches the metadata and keys for the issuer argument. false: key mode, the key and the issuer are on this config and nothing is fetched."
+        },
+        "key": {
+          "$ref": "jwks.json#/types/JsonWebKey",
+          "description": "Key mode: the verification key."
+        },
+        "audience": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The resource server's own identifier, which aud must contain."
+        },
+        "issuer": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          ],
+          "description": "Key mode: the issuer, or the list of issuers, iss must equal."
+        },
+        "algorithms": {
+          "x-opaque": "algorithm policy (identity-brain#191): the algorithms a signature may be verified with and the key-strength floors. Absent: the documented default policy, which has no HMAC algorithm. It can never allow none"
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "When set, sub must equal it."
+        },
+        "required_claims": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [],
+          "description": "Claims that must be present, besides the ones the token kind requires. It can only add."
+        },
+        "claims_validator": {
+          "x-opaque": "a ClaimsValidator (token-validation.json), run after the standard checks pass"
+        },
+        "leeway": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0,
+          "description": "Clock skew in seconds for exp, nbf, iat and auth_time. The default allows none; more than 300 is refused."
+        },
+        "allowed_issuers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": null,
+          "description": "Hardening, off by default: the issuers this caller accepts at all. For a caller that takes the issuer from the unverified token."
+        },
+        "discovery_policy": {
+          "oneOf": [
+            {
+              "$ref": "discovery.json#/types/DiscoveryPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Discovery mode: the caller's choices about the metadata document, its endpoints and the jwks_uri. null: every default."
+        },
+        "token_issuers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "default": null,
+          "description": "Discovery mode only: the iss values accepted in place of the discovery issuer, for one provider that signs with several issuer values from one key set. The iss check is never off."
+        },
+        "required_binding": {
+          "allOf": [
+            {
+              "$ref": "resource-server-binding.json#/types/TokenBinding"
+            }
+          ],
+          "description": "Required, with no default: none, dpop or mtls. Missing is invalid_argument before any request."
+        },
+        "dpop": {
+          "$ref": "resource-server-binding.json#/types/DPoPVerificationOptions",
+          "description": "How a DPoP proof is verified. Required when required_binding is dpop, and needed for any DPoP-bound token."
+        }
+      },
+      "oneOf": [
+        {
+          "title": "discovery mode",
+          "properties": {
+            "perform_disco": {
+              "const": true
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "key"
+                ]
+              },
+              {
+                "required": [
+                  "issuer"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "key mode",
+          "properties": {
+            "perform_disco": {
+              "const": false
+            },
+            "token_issuers": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "key",
+            "issuer"
+          ]
+        }
+      ]
+    },
+    "Claims": {
+      "description": "The validated claims of the token, as the JSON object it carried.",
+      "type": "object"
+    },
+    "ClaimsValidator": {
+      "x-opaque": "A function from the validated claims to nothing. It accepts by returning and rejects by failing with claims_validation, which carries a reason and optionally the claim at fault. In languages with both, it may be blocking or non-blocking."
+    }
+  },
+  "operations": [
+    {
+      "name": "validate_token",
+      "summary": "Validate a JWT access token: its kind, signature, times, issuer and audience, the caller's own claim rules, and its sender constraint.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "jwt",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "always",
+          "missing": "The call cannot be made. An empty string is rejected as malformed.",
+          "spec": [
+            {
+              "ref": "RFC 7519 \u00a77.2"
+            }
+          ]
+        },
+        {
+          "name": "token_validation_config",
+          "type": "#/types/TokenValidationConfig",
+          "required": "always",
+          "missing": "The call cannot be made. A null config, a config without audience, or in key mode one without key or issuer, is a configuration error before any request."
+        },
+        {
+          "name": "profile",
+          "type": "#/types/AccessTokenProfile",
+          "required": "always",
+          "missing": "Configuration error before any request. There is no default.",
+          "spec": [
+            {
+              "ref": "RFC 9068 \u00a72.2"
+            },
+            {
+              "ref": "RFC 9068 \u00a74"
+            }
+          ]
+        },
+        {
+          "name": "reject_id_token_claims",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Hardening beyond the specification, for profile generic only: refuse a token that carries nonce or at_hash, which are ID Token claims. Given with rfc9068 it is a configuration error."
+        },
+        {
+          "name": "issuer",
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^https?://[^/?#\\s]+[^?#\\s]*$"
+          },
+          "required": "conditional",
+          "condition": "token_validation_config.perform_disco is true",
+          "missing": "Configuration error before any request.",
+          "summary": "The issuer identifier, not the document URL. The discovery document's issuer and the token's iss must both equal it exactly. Not read in key mode, where the issuer is on the config.",
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.3"
+            },
+            {
+              "ref": "RFC 9068 \u00a74"
+            }
+          ]
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool, which does not allow http on loopback. Used only in discovery mode. Its allow_http_on_loopback is the only http switch, for the metadata URL, the jwks_uri and every advertised endpoint."
+        },
+        {
+          "name": "cache",
+          "type": "common.json#/types/ValidationCache",
+          "required": "always",
+          "summary": "Must be passed. It holds the discovery document, the JWK Set, the kid-miss cooldown and the one-algorithm-per-key bindings. An explicit null means fetch every time and keep nothing. Key mode fetches nothing and does not read it.",
+          "missing": "The call cannot be made. There is no process-wide cache."
+        },
+        {
+          "name": "presentation",
+          "type": "resource-server-binding.json#/types/TokenPresentation",
+          "summary": "How the token arrived on the request: the Authorization scheme, the HTTP method and URL, the DPoP proof, the client certificate, and the DPoP nonce the server expects.",
+          "required": "conditional",
+          "condition": "token_validation_config.required_binding is not none",
+          "missing": "Configuration error before any request. With required_binding none it may be absent, and a sender-constrained token is then rejected.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.2"
+            },
+            {
+              "ref": "RFC 8705 \u00a73"
+            }
+          ]
+        }
+      ],
+      "returns": "#/types/Claims",
+      "steps": [
+        {
+          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. audience is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback, and no key or issuer on the config. Key mode has a key and an issuer; an issuer list is not empty and has no blank entry. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. token_issuers is not empty, is discovery mode only, and comes with at most one allowed_issuers entry. profile is stated, and reject_id_token_claims comes only with generic. required_binding is stated as none, dpop or mtls; there is no default. required_binding dpop comes with dpop options, and a required binding comes with a presentation.",
+          "raised": [
+            "invalid_argument",
+            "https_required"
+          ]
+        },
+        {
+          "does": "Read the typ header without trusting it, compared without regard to case and with or without the application/ prefix. Profile rfc9068: typ must be at+jwt; any other value, or no typ, is refused, and so is a header that cannot be read. Profile generic: a typ that names another kind of JWT is refused (token-introspection+jwt, logout+jwt, secevent+jwt, dpop+jwt, oauth-authz-req+jwt, client-authentication+jwt); at+jwt, JWT, any other value, or no typ passes, and a header that cannot be read passes here and fails at step 5.",
+          "raised": [
+            "token_type",
+            "malformed"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9068 \u00a74"
+            },
+            {
+              "ref": "RFC 9701 \u00a78.1"
+            }
+          ]
+        },
+        {
+          "does": "Discovery mode only. Get the metadata document for issuer under the discovery policy: from the cache when it holds an unexpired one admitted under the same policy and transport trust, otherwise by the steps of get_discovery_document (discovery.json), storing a document the server allows to be cached. Concurrent misses make one request. A document that cannot be fetched is discovery_unavailable; one that fails a check is discovery_invalid; one that fails a security check is raised with the kind get_discovery_document raises: issuer_mismatch, https_required for an advertised URL, and authority_mismatch or internal_endpoint under the discovery policy.",
+          "raised": [
+            "discovery_unavailable",
+            "discovery_invalid",
+            "issuer_mismatch",
+            "https_required",
+            "authority_mismatch",
+            "internal_endpoint"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.3"
+            }
+          ]
+        },
+        {
+          "does": "Discovery mode only. Get the JWK Set at the document's jwks_uri: from the cache, otherwise by the steps of get_jwks (jwks.json). A set that cannot be fetched is jwks_unavailable; one that is unusable or has no key is jwks_invalid.",
+          "raised": [
+            "jwks_unavailable",
+            "jwks_invalid"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a75"
+            }
+          ]
+        },
+        {
+          "does": "Read the header without trusting it: the token is a compact JWS of three base64url segments whose header and payload are JSON objects, and alg is a string.",
+          "raised": [
+            "malformed",
+            "invalid_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7515 \u00a77.1"
+            },
+            {
+              "ref": "RFC 7519 \u00a77.2"
+            }
+          ]
+        },
+        {
+          "does": "Choose the verification key. Discovery mode: by the steps of select_signing_key (jwks.json). When the token's kid names no signing key in the cached set, refetch the set once first, no more often per jwks_uri than the cache's kid-miss cooldown; if the refetch fails the cached keys stand, and if the kid is still absent the result is key_not_found. Key mode: the configured key, which must not declare another alg.",
+          "raised": [
+            "alg_none",
+            "key_not_found",
+            "ambiguous_key",
+            "key_selection",
+            "key_alg_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a710.1.1"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.2"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.4"
+            }
+          ]
+        },
+        {
+          "does": "Check the header alg against the algorithm policy. none is never allowed. An HS algorithm is allowed only when the policy names it, so a public key is never used as an HMAC secret. Verification is then pinned to this one algorithm.",
+          "raised": [
+            "alg_none",
+            "invalid_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7519 \u00a77.2"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.1"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.2"
+            }
+          ]
+        },
+        {
+          "does": "When allowed_issuers is set: the issuer the token is about to be checked against (the discovery document's, or in key mode the configured one) is in it, and if none can be resolved the token is refused. This runs before the signature is verified, so another tenant's validly signed token is refused before its keys are trusted. Otherwise, when token_issuers is set: the discovery document's issuer is one of them.",
+          "raised": [
+            "invalid_issuer"
+          ]
+        },
+        {
+          "does": "Verify. Refuse a key under the strength floor for the algorithm (an RSA modulus under 2048 bits, an EC key under 224 bits, an oct key shorter than the HS hash); a weak key is not skipped and causes no refetch. Refuse a crit header that names an extension the library does not implement. Verify the signature with the one key and the one algorithm. Discovery mode: on a signature failure, refetch the JWK Set once, under the same cooldown, and run steps 6 to 9 again with it; a failed refetch or an active cooldown leaves invalid_signature standing.",
+          "raised": [
+            "weak_key",
+            "unsupported_critical_header",
+            "invalid_signature"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7518 \u00a73.3"
+            },
+            {
+              "ref": "RFC 7515 \u00a74.1.11"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a710.1.1"
+            }
+          ]
+        },
+        {
+          "does": "Check the claims, in this order. Profile generic with reject_id_token_claims: a token that carries nonce or at_hash is refused as an ID Token. Presence, which no setting relaxes: under rfc9068 iss, exp, aud, sub, client_id, iat and jti; under generic exp, iat, iss and aud; and under both every name in required_claims. exp, nbf and iat, when present, are JSON numbers. iat and nbf are not in the future and exp is not in the past, each within leeway. iss equals the expected issuer exactly: the discovery document's issuer, or one of token_issuers when set, or in key mode the configured issuer or one of the configured list. aud contains audience. sub equals subject when subject is set.",
+          "raised": [
+            "token_type",
+            "missing_claim",
+            "invalid_expiration",
+            "invalid_issued_at",
+            "invalid_issuer",
+            "invalid_audience",
+            "invalid_subject"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9068 \u00a72.2"
+            },
+            {
+              "ref": "RFC 9068 \u00a74"
+            },
+            {
+              "ref": "RFC 7519 \u00a74.1"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.9"
+            }
+          ]
+        },
+        {
+          "does": "Check the sender constraint against the presentation. A token with cnf.jkt needs the DPoP scheme and a proof that verifies for this request, this token and that key; presented any other way, or with no presentation, it is rejected. A token with cnf x5t#S256 needs the client certificate with that thumbprint. A token without the binding that required_binding names, or presented with the DPoP scheme while not DPoP-bound, is rejected. A DPoP proof's jti is recorded in the caller's replay cache only after every other check of the proof has passed.",
+          "raised": [
+            "dpop_binding_failed",
+            "certificate_binding_failed",
+            "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a77.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a77.2"
+            },
+            {
+              "ref": "RFC 8705 \u00a73"
+            }
+          ]
+        },
+        {
+          "does": "Run claims_validator, when one is set, with the claims. It is the last check: every standard check above has passed. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
+          "raised": [
+            "claims_validation"
+          ]
+        },
+        {
+          "does": "Only now, with every check passed: when the key came from a cached JWK Set and declares no alg, bind it in that cache entry to this token's algorithm. A key already bound to another algorithm refuses the token. Return the claims.",
+          "raised": [
+            "key_alg_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8725 \u00a73.1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "require_claims",
+      "summary": "Build a claims validator that rejects a token missing any of the named claims.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "names",
+          "type": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": "always",
+          "missing": "Configuration error: at least one name is needed."
+        }
+      ],
+      "returns": "#/types/ClaimsValidator",
+      "steps": [
+        {
+          "does": "Require at least one name.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Return a validator. When run, it rejects with claims_validation, naming the claim, if any named claim is absent or null."
+        }
+      ]
+    },
+    {
+      "name": "require_claim_value",
+      "summary": "Build a claims validator that rejects a token unless one claim has one value.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "name",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "value",
+          "type": {},
+          "required": "always",
+          "missing": "The call cannot be made.",
+          "summary": "Any JSON value. Compared for equality."
+        }
+      ],
+      "returns": "#/types/ClaimsValidator",
+      "steps": [
+        {
+          "does": "Return a validator. When run, it rejects with claims_validation, naming the claim, if the claim is absent or not equal to the value."
+        }
+      ]
+    },
+    {
+      "name": "require_scopes",
+      "summary": "Build a claims validator that rejects a token that does not grant every named scope.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "scopes",
+          "type": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": "always",
+          "missing": "Configuration error: at least one scope is needed."
+        }
+      ],
+      "returns": "#/types/ClaimsValidator",
+      "steps": [
+        {
+          "does": "Require at least one scope.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Return a validator. When run, it reads the granted scopes from scope, a space-delimited string, or from scp, an array, when scope is absent or empty. A scope claim of any other shape grants nothing. It rejects with claims_validation if a named scope is not granted."
+        }
+      ]
+    },
+    {
+      "name": "combine_claims_validators",
+      "summary": "Build one claims validator from several.",
+      "network": false,
+      "inputs": [
+        {
+          "name": "validators",
+          "type": {
+            "type": "array",
+            "items": {
+              "$ref": "#/types/ClaimsValidator"
+            }
+          },
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "require",
+          "type": {
+            "enum": [
+              "all",
+              "any"
+            ]
+          },
+          "required": "optional",
+          "default": "all",
+          "summary": "all: every validator must accept. any: one is enough."
+        }
+      ],
+      "returns": "#/types/ClaimsValidator",
+      "steps": [
+        {
+          "does": "Require require to be all or any, and with any at least one validator. With all, an empty list is allowed and accepts everything.",
+          "raised": [
+            "invalid_argument"
+          ]
+        },
+        {
+          "does": "Return a validator. When run with all, it runs each in order and rejects with the first rejection. With any, it accepts on the first acceptance and otherwise rejects with one claims_validation that gives every reason."
+        }
+      ]
+    }
+  ]
+}

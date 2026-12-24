@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "document-url-passed-as-the-issuer",
+  "summary": "The caller passes a URL with a query string where an issuer belongs.",
+  "shows": [
+    "The request is also invalid against the DiscoveryDocumentRequest schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example/?tenant=a"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_configuration",
+          "at_step": 1,
+          "why": "An issuer has no query or fragment. Raised before any request; today it is returned as an error kind."
+        }
+      }
+    }
+  ]
+}

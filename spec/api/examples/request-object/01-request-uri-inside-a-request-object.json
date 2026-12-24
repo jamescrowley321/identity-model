@@ -1,0 +1,38 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "request-object",
+  "name": "request-uri-inside-a-request-object",
+  "summary": "The caller passes request_uri as an extra claim.",
+  "shows": [
+    "With the other inputs as given and this claim left out, the call returns a JWT with header typ oauth-authz-req+jwt and kid rp-key-1, and claims iss rp-1, aud https://op.example, iat, nbf, exp 300 seconds later, a random jti, client_id rp-1, response_type code and the rest as passed.",
+    "No example shows this operation succeeding: it returns a string, and examples.schema.json allows only an object as a returned value."
+  ],
+  "calls": [
+    {
+      "operation": "create_request_object",
+      "inputs": {
+        "private_key": "<client signing key, P-256>",
+        "algorithm": "ES256",
+        "client_id": "rp-1",
+        "audience": "https://op.example",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "code_challenge_method": "S256",
+        "kid": "rp-key-1",
+        "extra_claims": {
+          "request_uri": "urn:ietf:params:oauth:request_uri:6esc_11ACC5bwc014ltc14eY22c"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "forbidden_claim",
+          "at_step": 7,
+          "why": "RFC 9101 section 4: request and request_uri parameters MUST NOT be included in Request Objects."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "jarm-response-verified-with-passed-keys",
+  "summary": "The request asked for response_mode=jwt with the code response type. The response JWT is verified against keys the caller already holds.",
+  "shows": [
+    "The JWT's iss and aud are compared here, with the issuer and client_id the caller passes, before any claim is used (JARM section 2.4).",
+    "state is read from the verified claims and compared with nothing. That is the flow's step.",
+    "cache is passed as an explicit null; there is no default."
+  ],
+  "calls": [
+    {
+      "operation": "process_jarm_response",
+      "given": "Nothing is fetched: the key set was passed.",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?response=eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwczovL29wLmV4YW1wbGUiLCJhdWQiOiJycC0xIiwiZXhwIjoxNzk4MTU2ODYwLCJjb2RlIjoiUHl5RmF1eDJvN1EwWWZYQlUzMmpody41RlhTUXB2cjhha3Y5Q2VSRFNkMFFBIiwic3RhdGUiOiJTOE5KN3VxazVmWTRFak52UF9HX0Z0eUp1NnBVc3ZIOWpzWW5pOWRNQUp3In0.c2lnbmF0dXJlLW9mLXRoZS1yZXNwb25zZS1qd3Q",
+        "response_mode": "query.jwt",
+        "client_id": "rp-1",
+        "issuer": "https://op.example",
+        "cache": null,
+        "jwks": "<key set of https://op.example>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "code": "PyyFaux2o7Q0YfXBU32jhw.5FXSQpvr8akv9CeRDSd0QA",
+          "state": "S8NJ7uqk5fY4EjNvP_G_FtyJu6pUsvH9jsYni9dMAJw",
+          "issuer": "https://op.example",
+          "raw": "eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwczovL29wLmV4YW1wbGUiLCJhdWQiOiJycC0xIiwiZXhwIjoxNzk4MTU2ODYwLCJjb2RlIjoiUHl5RmF1eDJvN1EwWWZYQlUzMmpody41RlhTUXB2cjhha3Y5Q2VSRFNkMFFBIiwic3RhdGUiOiJTOE5KN3VxazVmWTRFak52UF9HX0Z0eUp1NnBVc3ZIOWpzWW5pOWRNQUp3In0.c2lnbmF0dXJlLW9mLXRoZS1yZXNwb25zZS1qd3Q",
+          "values": {
+            "iss": "https://op.example",
+            "code": "PyyFaux2o7Q0YfXBU32jhw.5FXSQpvr8akv9CeRDSd0QA",
+            "state": "S8NJ7uqk5fY4EjNvP_G_FtyJu6pUsvH9jsYni9dMAJw"
+          }
+        }
+      }
+    }
+  ]
+}

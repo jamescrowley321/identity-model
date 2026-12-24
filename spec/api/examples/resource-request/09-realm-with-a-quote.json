@@ -1,0 +1,26 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-request",
+  "name": "realm-with-a-quote",
+  "summary": "A deployment configures a realm that contains a double quote.",
+  "shows": [
+    "4.x put it between quotes as it was, which ends the quoted-string early and lets the rest be read as further parameters."
+  ],
+  "calls": [
+    {
+      "operation": "build_www_authenticate_challenge",
+      "inputs": {
+        "required_binding": "none",
+        "reason": "no_credentials",
+        "realm": "api\", error=\"invalid_token"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "realm may not hold a double quote."
+        }
+      }
+    }
+  ]
+}

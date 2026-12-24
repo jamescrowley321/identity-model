@@ -1,0 +1,37 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "error-response-with-a-readable-issuer",
+  "summary": "An error response names an issuer. The parser reports both and believes neither.",
+  "shows": [
+    "Gap 2: issuer is readable on a failed response. Today reading it raises, so the iss check could not run on an error.",
+    "The issuer here is not the server the request went to. Nothing in this capability notices: the comparison needs the earlier step and is the flow's (authorization-code-flow example 07).",
+    "Reading code on this result is an error."
+  ],
+  "calls": [
+    {
+      "operation": "parse_authorize_callback_response",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?error=access_denied&error_description=The+user+denied+the+request&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fattacker.example",
+        "response_mode": "query"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "access_denied",
+          "error_description": "The user denied the request",
+          "error_kind": "authorization_error",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "issuer": "https://attacker.example",
+          "raw": "https://rp.example/callback?error=access_denied&error_description=The+user+denied+the+request&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fattacker.example",
+          "values": {
+            "error": "access_denied",
+            "error_description": "The user denied the request",
+            "state": "Zx3kq0b1uYt8mJ2v",
+            "iss": "https://attacker.example"
+          }
+        }
+      }
+    }
+  ]
+}

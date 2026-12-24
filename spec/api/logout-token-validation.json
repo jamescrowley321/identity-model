@@ -1,0 +1,513 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "logout-token-validation",
+  "title": "Back-channel Logout Token validation",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "OIDC Back-Channel Logout 1.0 \u00a72.4",
+      "url": "https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken"
+    },
+    {
+      "ref": "OIDC Back-Channel Logout 1.0 \u00a72.6",
+      "url": "https://openid.net/specs/openid-connect-backchannel-1_0.html#Validation"
+    },
+    {
+      "ref": "OIDC Core 1.0 \u00a73.1.3.7",
+      "url": "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+    },
+    {
+      "ref": "RFC 9068 \u00a72.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9068#section-2.1"
+    },
+    {
+      "ref": "RFC 8725 \u00a73.11",
+      "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.11"
+    },
+    {
+      "ref": "RFC 8417 \u00a72.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8417#section-2.3"
+    }
+  ],
+  "notes": [
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Source: py/src/py_identity_model at release/v5 17c55029 (sync/logout.py:30-96, core/logout_logic.py:57-172, sync/token_validation.py:540-616), read 2026-12-24. There is no spec/contract manifest for this capability.",
+    "The trusted-audience rule is stated in the notes of token-validation.json.",
+    "DEPARTS from today (owner, 2026-12-24): the expected issuer is exactly one string in every mode. In key mode the config's issuer is a string and a list is refused by the type; today it may be a list. OIDC Back-Channel Logout 1.0 section 2.6 validates iss as an ID Token's is validated, against the one issuer (OIDC Core 1.0 section 3.1.3.7 item 2). allowed_issuers stays: it is not an expected issuer but an opt-in pin on which single issuer this caller will validate against at all, and iss is still compared with exactly one value.",
+    "DEPARTS from today (token-validation audit, 2026-12-24): the call takes its own config type, LogoutTokenValidationConfig, with only the fields it reads. The client_id is named client_id, not audience. Today it takes the access token's TokenValidationConfig and silently ignores required_binding, dpop and token_issuers.",
+    "DEPARTS from today (token-validation audit, 2026-12-24, confirmed by running today's code): a Logout Token whose sub or sid is present and is not a non-empty string is rejected (invalid_subject, invalid_sid), also when the other one is good. Today an empty sub or sid counts as present. Back-Channel Logout 1.0 sections 2.4 and 2.6.",
+    "DEPARTS from today (same audit): the value of the back-channel logout member of events must be a JSON object, or the token is rejected with invalid_events. Today any value passes. Back-Channel Logout 1.0 section 2.4.",
+    "DEPARTS from today (owner, 2026-12-24): leeway defaults to 0 and has a maximum of 300 seconds; a larger value is invalid_argument. Today the default is null, which also means 0, and there is no maximum.",
+    "DEPARTS from today (token-validation audit, 2026-12-24): a token that is not a string, a null config, and an algorithms that allows none are caller mistakes, raised as invalid_argument in step 1 before any fetch.",
+    "This call validates the token only. Receiving the POST at the backchannel_logout_uri, ending the session, and refusing a jti seen before (section 2.6 step 7, optional) are the caller's.",
+    "Kinds are the lower-case values of Python's TokenValidationErrorKind where it has one (alg_none, invalid_algorithm, invalid_signature, invalid_expiration, invalid_issued_at, invalid_issuer, invalid_audience, invalid_subject, key_selection, nonce_mismatch, invalid_at_hash, invalid_c_hash). invalid_expiration covers a missing, non-numeric and past exp; invalid_issued_at covers a missing or non-numeric iat and an iat or nbf in the future. Where failures share key_selection or the catch-all id_token_validation, the names of spec/contract are used (malformed, token_type, weak_key, key_not_found, ambiguous_key, key_alg_mismatch, claims_validation). New names, because design.md 4.4 gives every failed check a kind and today these have only the catch-all: missing_claim, unsupported_critical_header. New here for the same reason, since every Logout Token rule raises one untyped LogoutTokenValidationException today: nonce_present, sub_and_sid_missing, invalid_sid, invalid_events. missing_claim, invalid_audience and invalid_subject are reused.",
+    "A validation call that cannot get the metadata or the keys has no result to return the failure on, so it raises: discovery_unavailable and jwks_unavailable (the network or the server; retrying may help; Python DiscoveryException and JwksException) and discovery_invalid and jwks_invalid (the document is wrong; retrying will not help; Python DiscoveryValidationError and JwksValidationError). The four names are new: design.md 4.4 needs one kind vocabulary, and the returned kinds of discovery.json and jwks.json share names (invalid_json, invalid_document) that would not say which fetch failed. The returned kind is carried as detail.",
+    "DEPARTS from today: cache has no default and there is no process-wide cache (design.md 4.1, section 7). An explicit null fetches every time; with it the kid-miss cooldown and the one-algorithm-per-key binding cannot hold, because both are state in the cache (see the UNSURE note on cache null in jwks.json).",
+    "DEPARTS from today: a token whose typ names another kind of JWT is rejected with token_type before anything is fetched: at+jwt above all, and the five kinds validate_token also refuses. Today validate_logout_token never reads typ, and an at+jwt is refused only if it happens to lack jti or events. Rule: the brief (an at+jwt must be rejected); RFC 9068 section 2.1 and RFC 8725 section 3.11.",
+    "UNSURE: typ logout+jwt is not required. Back-Channel Logout section 2.4 only recommends it, so a Logout Token with typ JWT or no typ is accepted, and what makes it a Logout Token is the events member (step 11). Requiring logout+jwt would be hardening beyond the specification, opt-in by design.md 4.10. Offer it as an option?",
+    "DEPARTS from today (owner, 2026-12-24): the caller's claims_validator runs in step 12, after every standard check has passed, the Logout Token rules of step 11 included. Custom code never sees a token that failed a standard check. Today it runs inside the shared JWT validation (sync/token_validation.py:614), before the events, sub, sid and nonce checks.",
+    "Unchanged: the client_id is required, and in key mode so is the issuer; both are configuration errors before any request."
+  ],
+  "types": {
+    "LogoutTokenValidationConfig": {
+      "description": "What a Logout Token is validated against. Two modes, and the schema allows exactly one. It has no binding, DPoP or token-issuer fields: none of them applies to a Logout Token.",
+      "type": "object",
+      "required": [
+        "perform_disco",
+        "client_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "perform_disco": {
+          "type": "boolean",
+          "description": "true: discovery mode, the call fetches the metadata and keys for the issuer argument. false: key mode, the key and the issuer are on this config and nothing is fetched."
+        },
+        "key": {
+          "$ref": "jwks.json#/types/JsonWebKey",
+          "description": "Key mode: the verification key."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The client's own client_id, which aud must contain."
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Key mode: the one issuer iss must equal exactly. A list is refused by this type."
+        },
+        "algorithms": {
+          "x-opaque": "algorithm policy (identity-brain#191): the algorithms a signature may be verified with and the key-strength floors. Absent: the documented default policy, which has no HMAC algorithm. It can never allow none"
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "When set, sub must equal it."
+        },
+        "required_claims": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [],
+          "description": "Claims that must be present, besides the ones the token kind requires. It can only add."
+        },
+        "claims_validator": {
+          "x-opaque": "a ClaimsValidator (token-validation.json), run after the standard checks pass"
+        },
+        "leeway": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0,
+          "description": "Clock skew in seconds for exp, nbf, iat and auth_time. The default allows none; more than 300 is refused."
+        },
+        "allowed_issuers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": null,
+          "description": "Hardening, off by default: the issuers this caller accepts at all. For a caller that takes the issuer from the unverified token."
+        },
+        "discovery_policy": {
+          "oneOf": [
+            {
+              "$ref": "discovery.json#/types/DiscoveryPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Discovery mode: the caller's choices about the metadata document, its endpoints and the jwks_uri. null: every default."
+        }
+      },
+      "oneOf": [
+        {
+          "title": "discovery mode",
+          "properties": {
+            "perform_disco": {
+              "const": true
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "key"
+                ]
+              },
+              {
+                "required": [
+                  "issuer"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "key mode",
+          "properties": {
+            "perform_disco": {
+              "const": false
+            }
+          },
+          "required": [
+            "key",
+            "issuer"
+          ]
+        }
+      ]
+    },
+    "LogoutTokenClaims": {
+      "description": "The validated claims of the Logout Token, as the JSON object it carried. At least one of sub and sid is present.",
+      "type": "object",
+      "required": [
+        "iss",
+        "aud",
+        "iat",
+        "exp",
+        "jti",
+        "events"
+      ],
+      "properties": {
+        "iss": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aud": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "iat": {
+          "type": "number"
+        },
+        "exp": {
+          "type": "number"
+        },
+        "jti": {
+          "type": "string"
+        },
+        "events": {
+          "type": "object",
+          "required": [
+            "http://schemas.openid.net/event/backchannel-logout"
+          ],
+          "properties": {
+            "http://schemas.openid.net/event/backchannel-logout": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "sub"
+          ]
+        },
+        {
+          "required": [
+            "sid"
+          ]
+        }
+      ],
+      "not": {
+        "required": [
+          "nonce"
+        ]
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "validate_logout_token",
+      "summary": "Validate a Logout Token received at the back-channel logout endpoint: that it is one, its signature, issuer, audience and times, and the Logout Token rules.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "logout_token",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "always",
+          "missing": "The call cannot be made. An empty string is rejected as malformed.",
+          "spec": [
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.5"
+            }
+          ]
+        },
+        {
+          "name": "token_validation_config",
+          "type": "#/types/LogoutTokenValidationConfig",
+          "required": "always",
+          "missing": "The call cannot be made. A null config, a config without client_id, or in key mode one without key or issuer, is a configuration error before any request.",
+          "spec": [
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.6 step 4"
+            }
+          ]
+        },
+        {
+          "name": "issuer",
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^https?://[^/?#\\s]+[^?#\\s]*$"
+          },
+          "required": "conditional",
+          "condition": "token_validation_config.perform_disco is true",
+          "missing": "Configuration error before any request.",
+          "summary": "The issuer identifier, not the document URL. The discovery document's issuer and the token's iss must both equal it exactly. Not read in key mode, where the issuer is on the config.",
+          "spec": [
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.6 step 4"
+            }
+          ]
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool, which does not allow http on loopback. Used only in discovery mode. Its allow_http_on_loopback is the only http switch, for the metadata URL, the jwks_uri and every advertised endpoint."
+        },
+        {
+          "name": "trusted_audiences",
+          "type": "token-validation.json#/types/TrustedAudiences",
+          "required": "optional",
+          "default": [],
+          "summary": "Empty: the client_id is the only trusted audience.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a73.1.3.7 step 3"
+            }
+          ]
+        },
+        {
+          "name": "cache",
+          "type": "common.json#/types/ValidationCache",
+          "required": "always",
+          "summary": "Must be passed. It holds the discovery document, the JWK Set, the kid-miss cooldown and the one-algorithm-per-key bindings. An explicit null means fetch every time and keep nothing. Key mode fetches nothing and does not read it.",
+          "missing": "The call cannot be made. There is no process-wide cache."
+        }
+      ],
+      "returns": "#/types/LogoutTokenClaims",
+      "steps": [
+        {
+          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. client_id is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback, and no key or issuer on the config. Key mode has a key and an issuer; the issuer is one non-blank string, never a list. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. ",
+          "raised": [
+            "invalid_argument",
+            "https_required"
+          ]
+        },
+        {
+          "does": "Read the typ header without trusting it. A typ that names another kind of JWT is rejected: at+jwt (an access token), token-introspection+jwt, secevent+jwt, dpop+jwt, oauth-authz-req+jwt, client-authentication+jwt; compared without regard to case and with or without the application/ prefix. logout+jwt, JWT, any other value, or no typ passes. A header that cannot be read passes here and fails at step 5.",
+          "raised": [
+            "token_type"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.4"
+            },
+            {
+              "ref": "RFC 9068 \u00a72.1"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.11"
+            }
+          ]
+        },
+        {
+          "does": "Discovery mode only. Get the metadata document for issuer under the discovery policy: from the cache when it holds an unexpired one admitted under the same policy and transport trust, otherwise by the steps of get_discovery_document (discovery.json), storing a document the server allows to be cached. Concurrent misses make one request. A document that cannot be fetched is discovery_unavailable; one that fails a check is discovery_invalid; one that fails a security check is raised with the kind get_discovery_document raises: issuer_mismatch, https_required for an advertised URL, and authority_mismatch or internal_endpoint under the discovery policy.",
+          "raised": [
+            "discovery_unavailable",
+            "discovery_invalid",
+            "issuer_mismatch",
+            "https_required",
+            "authority_mismatch",
+            "internal_endpoint"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.3"
+            }
+          ]
+        },
+        {
+          "does": "Discovery mode only. Get the JWK Set at the document's jwks_uri: from the cache, otherwise by the steps of get_jwks (jwks.json). A set that cannot be fetched is jwks_unavailable; one that is unusable or has no key is jwks_invalid.",
+          "raised": [
+            "jwks_unavailable",
+            "jwks_invalid"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7517 \u00a75"
+            }
+          ]
+        },
+        {
+          "does": "Read the header without trusting it: the token is a compact JWS of three base64url segments whose header and payload are JSON objects, and alg is a string.",
+          "raised": [
+            "malformed",
+            "invalid_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7515 \u00a77.1"
+            },
+            {
+              "ref": "RFC 7519 \u00a77.2"
+            }
+          ]
+        },
+        {
+          "does": "Choose the verification key. Discovery mode: by the steps of select_signing_key (jwks.json). When the token's kid names no signing key in the cached set, refetch the set once first, no more often per jwks_uri than the cache's kid-miss cooldown; if the refetch fails the cached keys stand, and if the kid is still absent the result is key_not_found. Key mode: the configured key, which must not declare another alg.",
+          "raised": [
+            "alg_none",
+            "key_not_found",
+            "ambiguous_key",
+            "key_selection",
+            "key_alg_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a710.1.1"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.2"
+            },
+            {
+              "ref": "RFC 7517 \u00a74.4"
+            }
+          ]
+        },
+        {
+          "does": "Check the header alg against the algorithm policy. none is never allowed. An HS algorithm is allowed only when the policy names it, so a public key is never used as an HMAC secret. Verification is then pinned to this one algorithm.",
+          "raised": [
+            "alg_none",
+            "invalid_algorithm"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7519 \u00a77.2"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.1"
+            },
+            {
+              "ref": "RFC 8725 \u00a73.2"
+            }
+          ]
+        },
+        {
+          "does": "When allowed_issuers is set: the issuer the token is about to be checked against (the discovery document's, or in key mode the configured one) is in it, and if none can be resolved the token is refused. This runs before the signature is verified, so another tenant's validly signed token is refused before its keys are trusted.",
+          "raised": [
+            "invalid_issuer"
+          ]
+        },
+        {
+          "does": "Verify. Refuse a key under the strength floor for the algorithm (an RSA modulus under 2048 bits, an EC key under 224 bits, an oct key shorter than the HS hash); a weak key is not skipped and causes no refetch. Refuse a crit header that names an extension the library does not implement. Verify the signature with the one key and the one algorithm. Discovery mode: on a signature failure, refetch the JWK Set once, under the same cooldown, and run steps 6 to 9 again with it; a failed refetch or an active cooldown leaves invalid_signature standing.",
+          "raised": [
+            "weak_key",
+            "unsupported_critical_header",
+            "invalid_signature"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7518 \u00a73.3"
+            },
+            {
+              "ref": "RFC 7515 \u00a74.1.11"
+            },
+            {
+              "ref": "OIDC Core 1.0 \u00a710.1.1"
+            }
+          ]
+        },
+        {
+          "does": "Check the registered claims, in this order. Presence: iss, aud, and every name in required_claims. exp, nbf and iat, when present, are JSON numbers. iat and nbf are not in the future and exp is not in the past, each within leeway. iss equals the discovery document's issuer exactly, or in key mode the configured issuer. aud, a string or an array, contains the client_id. sub equals subject when subject is set.",
+          "raised": [
+            "missing_claim",
+            "invalid_expiration",
+            "invalid_issued_at",
+            "invalid_issuer",
+            "invalid_audience",
+            "invalid_subject"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.6 steps 3-4"
+            }
+          ]
+        },
+        {
+          "does": "Check the Logout Token's own rules, in this order. iss, aud, iat, exp, jti and events are all present. aud names at least one audience, and every aud value is the client_id or in trusted_audiences. There is no nonce claim, so that the token cannot pass as an ID Token. At least one of sub and sid is present. sub, when present, is a non-empty string, and so is sid, when present. events is a JSON object with the member http://schemas.openid.net/event/backchannel-logout, and that member's value is a JSON object.",
+          "raised": [
+            "missing_claim",
+            "invalid_audience",
+            "nonce_present",
+            "sub_and_sid_missing",
+            "invalid_subject",
+            "invalid_sid",
+            "invalid_events"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.4"
+            },
+            {
+              "ref": "OIDC Back-Channel Logout 1.0 \u00a72.6 steps 4-6"
+            }
+          ]
+        },
+        {
+          "does": "Run claims_validator, when one is set, with the claims. It is the last check: every standard check above has passed. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
+          "raised": [
+            "claims_validation"
+          ]
+        },
+        {
+          "does": "Only now, with every check passed: when the key came from a cached JWK Set and declares no alg, bind it in that cache entry to this token's algorithm. A key already bound to another algorithm refuses the token. Return the claims.",
+          "raised": [
+            "key_alg_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8725 \u00a73.1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

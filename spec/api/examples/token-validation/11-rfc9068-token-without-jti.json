@@ -1,0 +1,30 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "rfc9068-token-without-jti",
+  "summary": "A token typed at+jwt that lacks a claim RFC 9068 requires.",
+  "calls": [
+    {
+      "operation": "validate_token",
+      "given": "The token is validly signed and has every required claim except jti.",
+      "inputs": {
+        "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "https://api.example",
+          "required_binding": "none"
+        },
+        "profile": "rfc9068",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "missing_claim",
+          "at_step": 10,
+          "why": "RFC 9068 section 2.2 lists jti as REQUIRED. Today only exp and iat are required."
+        }
+      }
+    }
+  ]
+}

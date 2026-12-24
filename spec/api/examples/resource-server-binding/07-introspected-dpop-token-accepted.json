@@ -1,0 +1,51 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "introspected-dpop-token-accepted",
+  "summary": "An opaque access token arrives with the DPoP scheme and a proof. Introspection says it is active and bound to the proof's key.",
+  "shows": [
+    "required_binding is stated; there is no default.",
+    "A normal return is the acceptance. The proof was recorded as the last step."
+  ],
+  "calls": [
+    {
+      "operation": "check_introspection_binding",
+      "given": "The replay cache answers recorded.",
+      "inputs": {
+        "response": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "claims": {
+            "active": true,
+            "sub": "user-42",
+            "scope": "accounts:read",
+            "token_type": "DPoP",
+            "cnf": {
+              "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+            }
+          },
+          "jwt_claims": null
+        },
+        "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+        "presentation": {
+          "scheme": "DPoP",
+          "method": "GET",
+          "url": "https://api.example/accounts?limit=10",
+          "dpop_proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>"
+        },
+        "required_binding": "dpop",
+        "dpop": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "max_future_seconds": 5
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    }
+  ]
+}

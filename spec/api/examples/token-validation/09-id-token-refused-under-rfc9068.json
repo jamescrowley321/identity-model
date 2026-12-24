@@ -1,0 +1,32 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-validation",
+  "name": "id-token-refused-under-rfc9068",
+  "summary": "A client sends the user's ID Token as a bearer token to a service whose audience is the client's own id.",
+  "shows": [
+    "Under rfc9068 the typ header alone tells an access token from every other JWT the same issuer signs."
+  ],
+  "calls": [
+    {
+      "operation": "validate_token",
+      "inputs": {
+        "jwt": "<ID Token: header {alg PS256, typ JWT, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "audience": "rp-1",
+          "required_binding": "none"
+        },
+        "profile": "rfc9068",
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "token_type",
+          "at_step": 2,
+          "why": "typ is JWT, not at+jwt (RFC 9068 section 4). Refused before anything is fetched."
+        }
+      }
+    }
+  ]
+}

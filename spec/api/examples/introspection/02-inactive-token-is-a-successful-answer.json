@@ -1,0 +1,42 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "introspection",
+  "name": "inactive-token-is-a-successful-answer",
+  "summary": "The token was revoked. The server answers 200 with active false.",
+  "shows": [
+    "is_successful is true and error_kind is null: RFC 7662 section 2.3 says this is not an error response. The answer is in claims.active.",
+    "A caller must not treat is_successful as acceptance. check_introspection_binding raises inactive for this result."
+  ],
+  "calls": [
+    {
+      "operation": "introspect_token",
+      "given": "The endpoint answers 200 {\"active\": false}.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/introspect",
+          "token": "2YotnFZFEjr1zCsicMWpAA",
+          "client_id": "rs-1",
+          "token_type_hint": "access_token",
+          "client_auth": {
+            "secret": "rs-secret-7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        },
+        "cache": null
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "claims": {
+            "active": false
+          },
+          "jwt_claims": null
+        }
+      }
+    }
+  ]
+}

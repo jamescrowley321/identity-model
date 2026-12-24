@@ -1,0 +1,22 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pkce",
+  "name": "challenge-of-a-short-verifier",
+  "summary": "A caller derives a challenge from a verifier it made itself, 16 characters long.",
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "generate_code_challenge",
+      "inputs": {
+        "verifier": "abc123def456ghi7"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 7636 section 4.1: 43 to 128 characters. A challenge is never derived from a verifier the server would have to refuse."
+        }
+      }
+    }
+  ]
+}

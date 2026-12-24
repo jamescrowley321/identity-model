@@ -1,0 +1,30 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "server-unavailable",
+  "summary": "The provider answers 503 on every attempt.",
+  "shows": [
+    "A refusal by the server is returned, with the status."
+  ],
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "given": "GET answers 503 after the configured retries.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "Discovery document request failed with status code: 503",
+          "error_kind": "unexpected_status",
+          "status_code": 503,
+          "missing_fields": [],
+          "cache_control": null
+        }
+      }
+    }
+  ]
+}

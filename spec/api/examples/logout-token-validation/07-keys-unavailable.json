@@ -1,0 +1,28 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout-token-validation",
+  "name": "keys-unavailable",
+  "summary": "The JWK Set cannot be fetched and the cache holds none.",
+  "calls": [
+    {
+      "operation": "validate_logout_token",
+      "given": "The metadata is cached. GET https://op.example/jwks answers 502 on every attempt.",
+      "inputs": {
+        "logout_token": "<Logout Token: header {alg PS256, typ logout+jwt, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "client_id": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "jwks_unavailable",
+          "at_step": 4,
+          "why": "The token was not judged. The caller should answer the provider with a server error so that it retries, not with 400."
+        }
+      }
+    }
+  ]
+}

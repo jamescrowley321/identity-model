@@ -1,0 +1,44 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pushed-authorization-request",
+  "name": "client-authentication-refused",
+  "summary": "The server does not accept the client secret.",
+  "shows": [
+    "In 4.x the result had no error_kind and the code was inside a sentence with the response body (gap 11)."
+  ],
+  "calls": [
+    {
+      "operation": "push_authorization_request",
+      "given": "The endpoint answers 401 {\"error\": \"invalid_client\"}.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/par",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_type": "code",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "invalid_client",
+          "error_description": null,
+          "error_kind": "oauth_error",
+          "status_code": 401,
+          "dpop_nonce": null,
+          "request_uri": null,
+          "expires_in": null
+        }
+      }
+    }
+  ]
+}

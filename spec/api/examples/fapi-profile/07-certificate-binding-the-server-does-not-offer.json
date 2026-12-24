@@ -1,0 +1,107 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "certificate-binding-the-server-does-not-offer",
+  "summary": "A valid pair, against a server that does not issue certificate-bound tokens and does not advertise the client's assertion algorithm.",
+  "shows": [
+    "The pair is valid; the server is the problem. This half can only run after the flow has read the metadata.",
+    "The server does advertise DPoP. The profile does not switch the client to it."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "https://op.example",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.crt",
+              "private_key_path": "/etc/rp/client.key"
+            }
+          }
+        }
+      },
+      "outcome": {
+        "returned": {}
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_server",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "https://op.example",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.crt",
+              "private_key_path": "/etc/rp/client.key"
+            }
+          }
+        },
+        "metadata": {
+          "is_successful": true,
+          "issuer": "https://op.example",
+          "grant_types_supported": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types_supported": [
+            "code"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "private_key_jwt",
+            "tls_client_auth"
+          ],
+          "token_endpoint_auth_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "pushed_authorization_request_endpoint": "https://op.example/par",
+          "authorization_response_iss_parameter_supported": true,
+          "dpop_signing_alg_values_supported": [
+            "ES256",
+            "PS256"
+          ],
+          "tls_client_certificate_bound_access_tokens": false,
+          "authorization_endpoint": "https://op.example/authorize",
+          "token_endpoint": "https://op.example/token"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "profile_violation",
+          "at_step": 6,
+          "why": "Two violations, raised together: server_auth_signing_alg_unsupported (ES256 is not advertised for private_key_jwt), from client_auth, and server_sender_constraint_unsupported (no certificate-bound tokens), from binding."
+        }
+      }
+    }
+  ]
+}

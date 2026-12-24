@@ -1,0 +1,29 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout-flow",
+  "name": "post-logout-redirect-uri-that-is-not-a-uri",
+  "summary": "The caller passes a path as the place to come back to.",
+  "calls": [
+    {
+      "operation": "start_logout",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid"
+        },
+        "post_logout_redirect_uri": "/signed-out",
+        "id_token_hint": "eyJhbGciOiJQUzI1NiIsImtpZCI6Im9wLTIwMjYtMTEifQ.eyJpc3MiOiJodHRwczovL29wLmV4YW1wbGUiLCJzdWIiOiIyNDgyODk3NjEwMDEiLCJhdWQiOiJycC0xIiwic2lkIjoiMDhhNTAxOWMtMTdlMSJ9.c2lnbmF0dXJlLW9mLXRoZS1pZC10b2tlbg",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "not_absolute_uri",
+          "at_step": 1,
+          "why": "A caller mistake, raised before the metadata is read."
+        }
+      }
+    }
+  ]
+}

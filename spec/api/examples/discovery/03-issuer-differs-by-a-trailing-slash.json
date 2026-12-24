@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "issuer-differs-by-a-trailing-slash",
+  "summary": "The document's issuer is the requested issuer plus a slash.",
+  "shows": [
+    "No policy field relaxes the comparison."
+  ],
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "given": "The document says issuer https://op.example/.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "issuer_mismatch",
+          "at_step": 6,
+          "why": "The comparison is code point for code point (OIDC Discovery 1.0 section 4.3). It is a failed security check, so it is raised, with the requested and the returned issuer as detail, and there is no document to read. Today it is returned."
+        }
+      }
+    }
+  ]
+}

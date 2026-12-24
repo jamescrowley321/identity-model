@@ -1,0 +1,73 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "openid-configuration-success",
+  "summary": "The metadata of an OpenID Provider, from the default location.",
+  "shows": [
+    "The caller passes the issuer, not the document URL; the URL is built from it.",
+    "No policy is passed: https is required everywhere, and the OpenID location is used.",
+    "Members the document omits hold their specification's default: response_modes_supported, grant_types_supported and token_endpoint_auth_methods_supported are lists, not null. Members with no named default, such as introspection_endpoint, are null and left out here."
+  ],
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "given": "GET https://op.example/.well-known/openid-configuration answers 200 application/json with issuer https://op.example, the seven required members, userinfo_endpoint, code_challenge_methods_supported and authorization_response_iss_parameter_supported, and nothing else.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "status_code": null,
+          "missing_fields": [],
+          "cache_control": "max-age=3600",
+          "issuer": "https://op.example",
+          "jwks_uri": "https://op.example/jwks",
+          "authorization_endpoint": "https://op.example/authorize",
+          "token_endpoint": "https://op.example/token",
+          "userinfo_endpoint": "https://op.example/userinfo",
+          "response_types_supported": [
+            "code"
+          ],
+          "subject_types_supported": [
+            "public"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "authorization_response_iss_parameter_supported": true,
+          "response_modes_supported": [
+            "query",
+            "fragment"
+          ],
+          "grant_types_supported": [
+            "authorization_code",
+            "implicit"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "client_secret_basic"
+          ],
+          "claim_types_supported": [
+            "normal"
+          ],
+          "claims_parameter_supported": false,
+          "request_parameter_supported": false,
+          "request_uri_parameter_supported": true,
+          "require_request_uri_registration": false,
+          "require_pushed_authorization_requests": false,
+          "tls_client_certificate_bound_access_tokens": false,
+          "backchannel_logout_supported": false,
+          "backchannel_logout_session_supported": false
+        }
+      }
+    }
+  ]
+}

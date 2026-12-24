@@ -1,0 +1,41 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-exchange",
+  "name": "server-refuses-the-target",
+  "summary": "The server will not issue a token for the audience asked for.",
+  "shows": [
+    "A refusal by the server is returned with a kind; today it has none."
+  ],
+  "calls": [
+    {
+      "operation": "exchange_token",
+      "given": "The server answers 400 with error invalid_target and an error_description.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "gateway",
+          "subject_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjE2In0.<subject token claims>.<signature>",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "audience": "https://payroll.example",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "invalid_target",
+          "error_description": "The gateway may not act at this audience.",
+          "error_kind": "oauth_error",
+          "token": null,
+          "issued_token_type": null,
+          "scope": null,
+          "dpop_bound": null,
+          "dpop_nonce": null
+        }
+      }
+    }
+  ]
+}

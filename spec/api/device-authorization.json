@@ -1,0 +1,568 @@
+{
+  "$schema": "./api.schema.json",
+  "capability": "device-authorization",
+  "title": "Device authorization grant: the device authorization request and one poll of the token endpoint",
+  "layer": "protocol",
+  "since": "5.0",
+  "spec": [
+    {
+      "ref": "RFC 8628 \u00a73.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.1"
+    },
+    {
+      "ref": "RFC 8628 \u00a73.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.2"
+    },
+    {
+      "ref": "RFC 8628 \u00a73.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.4"
+    },
+    {
+      "ref": "RFC 8628 \u00a73.5",
+      "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.5"
+    },
+    {
+      "ref": "RFC 6749 \u00a75.1, \u00a75.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc6749"
+    },
+    {
+      "ref": "RFC 9449 \u00a75, \u00a78",
+      "url": "https://www.rfc-editor.org/rfc/rfc9449"
+    },
+    {
+      "ref": "RFC 8705 \u00a73",
+      "url": "https://www.rfc-editor.org/rfc/rfc8705#section-3"
+    }
+  ],
+  "notes": [
+    "Two single calls. poll_device_token makes one attempt and never waits: the caller owns the waiting, the interval and the expiry. The device flow as a flow object follows in 5.1 (design.md section 7).",
+    "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "Rule: the error text of a failed result never contains the raw response body, whatever the status. error is the server's error code for an OAuth error and a fixed message otherwise; error_description is the server's own and is set only for an OAuth error. DEPARTS: today the error of a non-2xx answer quotes the response content. (grants audit identity-model#1322, gap 2)",
+    "if_bearer is a field of the request, beside binding, and not a member of ClientBinding (common.json, changed 2026-12-24): it exists only on requests whose response carries a token_type. It is required exactly when binding has a dpop_key and refused without one, in the schema and at step 1 as invalid_argument.",
+    "Decided, not checked in 5.0 (owner, 2026-12-24): a member that appears twice in a JSON response body, and the media type of the response. No specification rule binds the client to either, and providers vary.",
+    "Kinds. DeviceErrorKind is new in 5.0: today neither response has an error_kind (decision: every endpoint has a kind). Its members are the common kinds of design-python-api.md 6.2 (network_error, unexpected_status, oauth_error, invalid_response) and the four polling answers of RFC 8628 section 3.5 (authorization_pending, slow_down, access_denied, expired_token), which only poll_device_token returns. Raised: invalid_argument is today's; https_required and token_not_dpop_bound are new, as in token-endpoint.json.",
+    "DEPARTS: both results gain error_kind and error_description, and error holds the server's error code for an OAuth error. Today error is one message, and for a polling error it is the server's error_description. (design.md 4.4; design-python-api.md 4.5)",
+    "DEPARTS: authorization_pending, slow_down, access_denied and expired_token are error kinds of their own, because a caller branches on them, and DeviceTokenResponse.error_code is removed. Today they are the values of error_code and the result has no kind. (owner, 2026-12-24; design-python-api.md 4.5 said error_code stays)",
+    "DEPARTS: DeviceTokenResponse.interval is removed. The interval belongs to the device authorization response; no rule gives a poll answer one, and slow_down means add 5 seconds to the interval the caller already has. Today an interval member of an error answer is copied to the result. (RFC 8628 sections 3.2 and 3.5)",
+    "NEW in 5.0: client_secret_jwt (common.json ClientSecretJwt; owner, 2026-12-24). The assertion is a JWT with an HMAC keyed by the client secret and the claims of private_key_jwt: iss and sub the client_id, aud the stated audience, jti, exp. A secret shorter than the hash output of the algorithm is refused before any request (RFC 7518 section 3.2). Today the method is not implemented and an HMAC algorithm is refused for an assertion.",
+    "DEPARTS: client_auth, and on the poll binding, replace client_secret, private_key_jwt, mtls and client_auth_method. (design.md 4.3; gap 2 of the client authentication and token binding gap table)",
+    "DEPARTS: the poll takes binding and dpop_nonce and sends a DPoP proof, with the single retry on a use_dpop_nonce challenge; its result gains dpop_bound and dpop_nonce. Today the request has no DPoP key. (decision: DPoP on every token-endpoint grant in 5.0; gap 7)",
+    "DEPARTS: with a DPoP key the caller must state if_bearer, a field beside binding, and a token_type other than DPoP under reject is raised. (design.md 4.10; gap 4)",
+    "TLS (owner, 2026-12-24; common.json): every endpoint address is an absolute https URL. The one exception is allow_http_on_loopback on the HTTP client's configuration, default false: with it true, an address may be plain http when its host is 127.0.0.1, [::1] or localhost, on any port, including for a request that carries a DPoP proof. Otherwise an http address is raised as https_required before any request. No request type carries a switch of its own.",
+    "DEPARTS: an address that is not https is refused before any request as https_required (a new raised kind), with or without a DPoP key, unless the HTTP client's allow_http_on_loopback is true and the host is loopback. Today any address is requested, and a DPoP proof is created for an http URL. (owner, 2026-12-24; gap 8 of the client authentication and token binding gap table; RFC 9449 section 2)",
+    "DEPARTS: an address with a fragment is invalid_argument before any request. Today it is requested as given. (RFC 6749 section 3.2: the endpoint URI MUST NOT include a fragment component)",
+    "DEPARTS: a scope the caller passes is checked against the RFC 6749 section 3.3 syntax before any request: one or more tokens of the characters %x21, %x23-5B and %x5D-7E, separated by single spaces; anything else, the empty string included, is invalid_argument. Today any string is sent.",
+    "DEPARTS: an empty client secret is refused; a public client leaves client_auth out. Today an empty-string secret is treated as no secret. (gap 6)",
+    "DEPARTS: an empty device_code or address is refused before any request. Today neither is checked. (decision: a missing or empty input a MUST depends on is a configuration error; RFC 8628 section 3.4)",
+    "DEPARTS: a 2xx poll answer must carry non-empty access_token and token_type, or the result is invalid_response. Today any JSON object is a success. (RFC 6749 section 5.1; dpop_bound is read from token_type)",
+    "DEPARTS: token_type is matched without regard to case (RFC 6749 section 5.1; conformance test token-type-case-insensitivity), and a 2xx answer whose token_type is neither bearer nor dpop, for example mac, is invalid_response. Today any non-empty token_type is a success. (grants audit identity-model#1322, gap 9)",
+    "Decided (owner, 2026-12-24): when the server sends no scope, the result's scope stays null and the caller reads the requested scope. The call does not fill it in, so the result reports only what the server said.",
+    "DEPARTS: the result has a typed scope field, the scope member of the token response. Null means the server sent none, and the granted scope then equals the requested scope (RFC 6749 section 5.1). Today scope is read out of the token dictionary. A token response without expires_in is accepted, as today (conformance test token-endpoint-response-without-expires). (grants audit identity-model#1322, gap 10)",
+    "DEPARTS: the device authorization response is typed: device_code, user_code and verification_uri are non-empty strings and expires_in is a whole number above zero, or the result is invalid_response; interval is a whole number and is 5 when the server sends none (RFC 8628 section 3.2). Today the three are only checked for being present, and an absent interval is null. (grants audit identity-model#1322, gap 4)",
+    "DEPARTS: scope on the device authorization request has no default; absent sends no scope parameter. Today it defaults to openid. (RFC 8628 section 3.1: scope is OPTIONAL and no default is named)",
+    "DeviceAuthorizationRequest takes client_auth and no binding: no DPoP proof is defined for the device authorization endpoint and it issues no token, so a binding there would be an option that does nothing (design.md 4.10). The certificate of an mTLS client_auth is still presented. (owner, 2026-12-24; design-python-api.md 4.5 gives both requests the two client fields)",
+    "The raised token_not_dpop_bound error carries the full token response as rejected_response (x-secret), as in token-endpoint.json. A private_key_jwt or client_secret_jwt client_auth must state its audience, on both calls.",
+    "The remaining open questions in token-endpoint.json (a catch-all kind, error_uri) apply here unchanged."
+  ],
+  "types": {
+    "DeviceErrorKind": {
+      "description": "Why a device authorization request or a poll was refused by the server or the network. New in 5.0. The last four are the polling answers and come from poll_device_token only. authorization_pending: poll again after the interval. slow_down: add 5 seconds to the interval, then poll again. access_denied and expired_token: stop.",
+      "enum": [
+        "network_error",
+        "unexpected_status",
+        "oauth_error",
+        "invalid_response",
+        "authorization_pending",
+        "slow_down",
+        "access_denied",
+        "expired_token"
+      ]
+    },
+    "DeviceAuthorizationRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "client_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 1,
+          "pattern": "^[^#]*$",
+          "description": "The device authorization endpoint URL: an absolute https URL without a fragment. Plain http only on loopback and only when the HTTP client allows it (step 1)."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+( [\\x21\\x23-\\x5B\\x5D-\\x7E]+)*$",
+          "description": "One or more scope tokens separated by single spaces (RFC 6749 section 3.3). Absent: the parameter is not sent. Never the empty string."
+        },
+        "client_auth": {
+          "$ref": "common.json#/types/ClientAuth",
+          "description": "Absent: a public client; client_id is sent in the body and nothing else identifies the client. The value names its own method; no method is worked out from which credentials are present."
+        }
+      }
+    },
+    "DeviceAuthorizationResponse": {
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code as sent. For every other kind, a fixed message that quotes no response data."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The server's error_description, for oauth_error only."
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/DeviceErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "x-guarded": true,
+          "x-secret": true,
+          "description": "REQUIRED in the server's answer."
+        },
+        "user_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "x-guarded": true,
+          "description": "REQUIRED in the server's answer."
+        },
+        "verification_uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "x-guarded": true,
+          "description": "REQUIRED in the server's answer."
+        },
+        "verification_uri_complete": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true
+        },
+        "expires_in": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "x-guarded": true,
+          "description": "Lifetime of the device code and user code, in seconds. REQUIRED in the server's answer."
+        },
+        "interval": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "default": 5,
+          "x-guarded": true,
+          "description": "Seconds to wait between polls. 5 when the server sent none (RFC 8628 section 3.2). Null only on a failed result."
+        }
+      }
+    },
+    "DeviceTokenRequest": {
+      "type": "object",
+      "required": [
+        "address",
+        "client_id",
+        "device_code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 1,
+          "pattern": "^[^#]*$",
+          "description": "The token endpoint URL: an absolute https URL without a fragment. Plain http only on loopback and only when the HTTP client allows it (step 1)."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "device_code": {
+          "type": "string",
+          "minLength": 1,
+          "x-secret": true
+        },
+        "client_auth": {
+          "$ref": "common.json#/types/ClientAuth",
+          "description": "Absent: a public client; client_id is sent in the body and nothing else identifies the client. The value names its own method; no method is worked out from which credentials are present."
+        },
+        "binding": {
+          "$ref": "common.json#/types/ClientBinding",
+          "description": "A DPoP key, a certificate, or both. Absent: no DPoP proof is sent and the client does not depend on a certificate-bound token. Never read to decide the client authentication."
+        },
+        "if_bearer": {
+          "$ref": "common.json#/types/BearerTokenPolicy",
+          "description": "What to do with a token_type that is not DPoP. A sibling of binding, not a member of it. Required exactly when binding has a dpop_key; refused without one. No default."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The last DPoP-Nonce this authorization server sent, if the caller has one. Used only with binding.dpop_key."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "binding": {
+                "required": [
+                  "dpop_key"
+                ]
+              }
+            },
+            "required": [
+              "binding"
+            ]
+          },
+          "then": {
+            "required": [
+              "if_bearer"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "if_bearer"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "DeviceTokenResponse": {
+      "type": "object",
+      "required": [
+        "is_successful"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is_successful": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For oauth_error, the server's error code as sent. For every other kind, a fixed message that quotes no response data."
+        },
+        "error_description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The server's error_description, for oauth_error only."
+        },
+        "error_kind": {
+          "oneOf": [
+            {
+              "$ref": "#/types/DeviceErrorKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "token": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-guarded": true,
+          "x-secret": true,
+          "description": "The token response body as the server sent it."
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "The scope member of the token response, space-delimited. Null: the server sent none, which means the granted scope equals the requested scope (RFC 6749 section 5.1)."
+        },
+        "dpop_bound": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "Whether the access token's token_type is DPoP, compared without regard to case. False for a request sent without a DPoP key. There is no such field for a certificate: a token response does not say."
+        },
+        "dpop_nonce": {
+          "$ref": "common.json#/types/DPoPNonce",
+          "description": "The latest DPoP-Nonce header the server sent in this call, on success and on failure. Null when it sent none. Not guarded: the caller keeps it for the next request to this server."
+        }
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "request_device_authorization",
+      "summary": "Ask the device authorization endpoint for a device code and a user code.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/DeviceAuthorizationRequest",
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the documented default policy. The algorithm of a client assertion or a DPoP proof this call signs must be allowed by it."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool, which refuses every http address. Its configuration carries allow_http_on_loopback, the one switch for plain http."
+        }
+      ],
+      "returns": "#/types/DeviceAuthorizationResponse",
+      "steps": [
+        {
+          "does": "Check the request: address and client_id are present and not empty; a scope, when given, follows the RFC 6749 section 3.3 syntax (tokens of the characters %x21, %x23-5B and %x5D-7E, separated by single spaces). The address must be an absolute URL without a fragment, or invalid_argument. It must be https. Plain http is accepted only when the http_client passed to the call has allow_http_on_loopback true and the host is 127.0.0.1, [::1] or localhost, on any port; then a DPoP proof may be sent and its htu is that http address. Any other http address, and any http address with the default client, is refused as https_required. client_auth is well formed; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
+          "raised": [
+            "invalid_argument",
+            "https_required"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8628 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.1"
+            },
+            {
+              "ref": "RFC 7518 \u00a73.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7518#section-3.2"
+            }
+          ]
+        },
+        {
+          "does": "Build the form body with client_id, and scope when one was given. Authenticate the client by client_auth alone, as at the token endpoint: a secret, a private_key_jwt or client_secret_jwt assertion, or client_id alone. Present the certificate of an mTLS client_auth on the connection.",
+          "spec": [
+            {
+              "ref": "RFC 8628 \u00a73.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.1"
+            },
+            {
+              "ref": "RFC 6749 \u00a72.3.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1"
+            }
+          ]
+        },
+        {
+          "does": "POST the request. Transport failures are retried as the HTTP client's configuration says; every attempt carries a new client assertion.",
+          "returned": [
+            "network_error"
+          ]
+        },
+        {
+          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member is an OAuth error. Any other status outside 2xx is an unexpected status. The error text of a failed result never contains the response body: for an OAuth error it is the server's error code, with error_description beside it, and otherwise a fixed message with the status code. A 2xx body that is not a JSON object with non-empty string device_code, user_code and verification_uri and a whole-number expires_in above zero is an invalid response, and so is an interval that is not a whole number. An absent interval is 5.",
+          "returned": [
+            "oauth_error",
+            "unexpected_status",
+            "invalid_response"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8628 \u00a73.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.2"
+            },
+            {
+              "ref": "RFC 6749 \u00a75.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-5.2"
+            }
+          ]
+        },
+        {
+          "does": "Return the codes, the verification URIs, expires_in and the interval, which is 5 when the server sent none."
+        }
+      ]
+    },
+    {
+      "name": "poll_device_token",
+      "summary": "Ask the token endpoint once whether the user has approved the device code.",
+      "network": true,
+      "inputs": [
+        {
+          "name": "request",
+          "type": "#/types/DeviceTokenRequest",
+          "required": "always",
+          "missing": "The call cannot be made."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the documented default policy. The algorithm of a client assertion or a DPoP proof this call signs must be allowed by it."
+        },
+        {
+          "name": "http_client",
+          "type": "common.json#/types/HttpClient",
+          "required": "optional",
+          "default": null,
+          "summary": "Absent: the library's default connection pool, which refuses every http address. Its configuration carries allow_http_on_loopback, the one switch for plain http."
+        }
+      ],
+      "returns": "#/types/DeviceTokenResponse",
+      "steps": [
+        {
+          "does": "Check the request: address, client_id and device_code are present and not empty. The address must be an absolute URL without a fragment, or invalid_argument. It must be https. Plain http is accepted only when the http_client passed to the call has allow_http_on_loopback true and the host is 127.0.0.1, [::1] or localhost, on any port; then a DPoP proof may be sent and its htu is that http address. Any other http address, and any http address with the default client, is refused as https_required. client_auth and binding are each checked alone and then as a pair: a DPoP key in binding needs the sibling field if_bearer and if_bearer is refused without a DPoP key; a binding with neither a key nor a certificate is refused; an mTLS client_auth and binding.certificate must be the same certificate; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
+          "raised": [
+            "invalid_argument",
+            "https_required"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8628 \u00a73.4",
+              "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.4"
+            },
+            {
+              "ref": "RFC 9449 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-2"
+            }
+          ]
+        },
+        {
+          "does": "Build the form body with the device_code grant type, device_code and client_id. Authenticate the client by client_auth alone, as in token-endpoint.json: a secret, a private_key_jwt or client_secret_jwt assertion, or client_id alone. Present the certificate of an mTLS client_auth or of binding.certificate on the connection. With binding.dpop_key, sign a DPoP proof for POST and the address, with no ath, carrying dpop_nonce when one was passed.",
+          "spec": [
+            {
+              "ref": "RFC 8628 \u00a73.4",
+              "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.4"
+            },
+            {
+              "ref": "RFC 9449 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+            },
+            {
+              "ref": "RFC 8705 \u00a72",
+              "url": "https://www.rfc-editor.org/rfc/rfc8705#section-2"
+            }
+          ]
+        },
+        {
+          "does": "POST the request, once. A failed attempt is not sent again and the call never waits: the next poll is the caller's.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8628 \u00a73.5",
+              "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.5"
+            }
+          ]
+        },
+        {
+          "does": "With binding.dpop_key: when the answer is a use_dpop_nonce error with a DPoP-Nonce header, send the request once more with a new proof carrying that nonce. One retry, inside this call. Record the latest DPoP-Nonce header of either answer for the result.",
+          "returned": [
+            "network_error"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a78",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8"
+            },
+            {
+              "ref": "RFC 9449 \u00a78.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-8.2"
+            }
+          ]
+        },
+        {
+          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member: when the error is authorization_pending, slow_down, access_denied or expired_token, that is the kind; any other error is an OAuth error. Either way error holds the server's code. Any other status outside 2xx is an unexpected status. The error text of a failed result never contains the response body: for an OAuth error it is the server's error code, with error_description beside it, and otherwise a fixed message with the status code. A 2xx body that is not a JSON object with non-empty string access_token and token_type is an invalid response, and so is a token_type that is neither bearer nor dpop when compared without regard to case. expires_in is optional: an answer without it is accepted. scope is read into the result; absent, the granted scope is the requested one.",
+          "returned": [
+            "authorization_pending",
+            "slow_down",
+            "access_denied",
+            "expired_token",
+            "oauth_error",
+            "unexpected_status",
+            "invalid_response"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 8628 \u00a73.5",
+              "url": "https://www.rfc-editor.org/rfc/rfc8628#section-3.5"
+            },
+            {
+              "ref": "RFC 6749 \u00a75.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-5.1"
+            },
+            {
+              "ref": "RFC 6749 \u00a75.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-5.2"
+            }
+          ]
+        },
+        {
+          "does": "With binding.dpop_key: compare token_type with DPoP, without regard to case. Not DPoP and if_bearer is reject: raise; the raised error carries the full token response as rejected_response (x-secret), so a token the server already issued is not lost. Not DPoP and if_bearer is accept: go on, and dpop_bound is false. Without a DPoP key this step does nothing.",
+          "raised": [
+            "token_not_dpop_bound"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+            }
+          ]
+        },
+        {
+          "does": "Return the token response with dpop_bound and the server's latest dpop_nonce."
+        }
+      ]
+    }
+  ]
+}

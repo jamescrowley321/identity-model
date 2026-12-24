@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "device-authorization-response-without-verification-uri",
+  "summary": "The server answers 200 and leaves out verification_uri.",
+  "shows": [
+    "RFC 8628 section 3.2: verification_uri is REQUIRED. Today the result is the same failure with no kind."
+  ],
+  "calls": [
+    {
+      "operation": "request_device_authorization",
+      "given": "The server answers 200 with device_code, user_code and expires_in only.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/device_authorization",
+          "client_id": "tv-app"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "Device authorization response missing required fields: verification_uri",
+          "error_description": null,
+          "error_kind": "invalid_response",
+          "device_code": null,
+          "user_code": null,
+          "verification_uri": null,
+          "verification_uri_complete": null,
+          "expires_in": null,
+          "interval": null
+        }
+      }
+    }
+  ]
+}

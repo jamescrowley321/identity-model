@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "id-token-validation",
+  "name": "at-hash-of-another-access-token",
+  "summary": "The ID Token's at_hash does not match the access token delivered with it.",
+  "calls": [
+    {
+      "operation": "validate_id_token",
+      "given": "The token's at_hash was computed over a different access token.",
+      "inputs": {
+        "id_token": "<ID Token: header {alg PS256, kid 2026-12}>",
+        "token_validation_config": {
+          "perform_disco": true,
+          "client_id": "rp-1"
+        },
+        "issuer": "https://op.example",
+        "nonce": "n-7Rk2pLw9",
+        "cache": "<validation cache>",
+        "access_token": "attacker-substituted-token",
+        "access_token_issued_with_id_token": false
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_at_hash",
+          "at_step": 11,
+          "why": "The access token was swapped: at_hash is the left half of its hash under the hash of the ID Token's alg, and it differs."
+        }
+      }
+    }
+  ]
+}

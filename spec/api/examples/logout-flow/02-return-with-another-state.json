@@ -1,0 +1,29 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout-flow",
+  "name": "return-with-another-state",
+  "summary": "The redirect back carries a state that is not the stored one.",
+  "shows": [
+    "Raised, as today. Conformance test oidcc-client-test-rp-init-logout-other-state."
+  ],
+  "calls": [
+    {
+      "operation": "complete_logout",
+      "inputs": {
+        "logout_state": {
+          "issuer": "https://op.example",
+          "post_logout_redirect_uri": "https://rp.example/signed-out",
+          "state": "q7Hn2-Lw0cR4tYb9"
+        },
+        "callback_url": "https://rp.example/signed-out?state=attacker-chosen"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "state_mismatch",
+          "at_step": 4,
+          "why": "The redirect did not come from the logout request this user agent started. Compared in constant time, as today."
+        }
+      }
+    }
+  ]
+}

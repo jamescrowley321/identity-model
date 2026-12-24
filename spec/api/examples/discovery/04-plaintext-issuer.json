@@ -1,0 +1,103 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "plaintext-issuer",
+  "summary": "The caller asks for an http issuer that is not on loopback.",
+  "shows": [
+    "The opt-in is on the HTTP client, not on the request or the policy, so one setting covers the document URL and every URL the document advertises.",
+    "It covers only the hosts 127.0.0.1, [::1] and localhost; with it, http://op.example is still refused."
+  ],
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "http://op.example"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 2,
+          "why": "https is required and no option turns it off. It is the caller's own URL, so it is raised and nothing is sent. Today this is returned, and require_https=false allows it."
+        }
+      }
+    },
+    {
+      "operation": "get_discovery_document",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "http://localhost:8080"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 2,
+          "why": "No http_client is passed, and the default client does not allow http on loopback. Today it is allowed by default."
+        }
+      }
+    },
+    {
+      "operation": "get_discovery_document",
+      "given": "A development server on this machine. Its document advertises http://localhost:8080 endpoints, which the same setting allows.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "http://localhost:8080"
+        },
+        "http_client": "<HTTP client whose configuration has allow_http_on_loopback true>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "status_code": null,
+          "missing_fields": [],
+          "cache_control": "max-age=3600",
+          "issuer": "http://localhost:8080",
+          "jwks_uri": "http://localhost:8080/jwks",
+          "authorization_endpoint": "http://localhost:8080/authorize",
+          "token_endpoint": "http://localhost:8080/token",
+          "userinfo_endpoint": "http://localhost:8080/userinfo",
+          "response_types_supported": [
+            "code"
+          ],
+          "subject_types_supported": [
+            "public"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "authorization_response_iss_parameter_supported": true,
+          "response_modes_supported": [
+            "query",
+            "fragment"
+          ],
+          "grant_types_supported": [
+            "authorization_code",
+            "implicit"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "client_secret_basic"
+          ],
+          "claim_types_supported": [
+            "normal"
+          ],
+          "claims_parameter_supported": false,
+          "request_parameter_supported": false,
+          "request_uri_parameter_supported": true,
+          "require_request_uri_registration": false,
+          "require_pushed_authorization_requests": false,
+          "tls_client_certificate_bound_access_tokens": false,
+          "backchannel_logout_supported": false,
+          "backchannel_logout_session_supported": false
+        }
+      }
+    }
+  ]
+}

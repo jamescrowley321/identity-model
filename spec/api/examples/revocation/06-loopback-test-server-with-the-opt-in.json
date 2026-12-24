@@ -1,0 +1,61 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "revocation",
+  "name": "loopback-test-server-with-the-opt-in",
+  "summary": "A local test server on plain http, and an HTTP client the caller built with allow_http_on_loopback true.",
+  "shows": [
+    "The one exception to the https rule: the host is 127.0.0.1, [::1] or localhost, and the opt-in is on the HTTP client, not on the request.",
+    "The same client passed with an http address on any other host still raises https_required."
+  ],
+  "calls": [
+    {
+      "operation": "revoke_token",
+      "given": "The test server answers 200.",
+      "inputs": {
+        "request": {
+          "address": "http://127.0.0.1:8080/revoke",
+          "token": "tGzv3JOkF0XG5Qx2TlKWIA",
+          "client_id": "rp-1",
+          "token_type_hint": "refresh_token",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        },
+        "http_client": "<HTTP client configured with allow_http_on_loopback true>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200
+        }
+      }
+    },
+    {
+      "operation": "revoke_token",
+      "inputs": {
+        "request": {
+          "address": "http://op.example/revoke",
+          "token": "tGzv3JOkF0XG5Qx2TlKWIA",
+          "client_id": "rp-1",
+          "token_type_hint": "refresh_token",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        },
+        "http_client": "<HTTP client configured with allow_http_on_loopback true>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "op.example is not a loopback host."
+        }
+      }
+    }
+  ]
+}

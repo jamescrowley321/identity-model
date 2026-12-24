@@ -1,0 +1,27 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "jwks",
+  "name": "html-error-page-with-status-200",
+  "summary": "A proxy answers the JWKS request with an HTML page and status 200.",
+  "calls": [
+    {
+      "operation": "get_jwks",
+      "given": "200 text/html.",
+      "inputs": {
+        "jwks_request": {
+          "address": "https://op.example/jwks"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "Invalid JWKS Content-Type: expected application/json or application/jwk-set+json, got: text/html",
+          "error_kind": "invalid_document",
+          "status_code": null,
+          "keys": null,
+          "cache_control": null
+        }
+      }
+    }
+  ]
+}

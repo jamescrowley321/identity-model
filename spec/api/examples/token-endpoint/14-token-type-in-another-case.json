@@ -1,0 +1,43 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "token-type-in-another-case",
+  "summary": "The server answers token_type in lower case and leaves out expires_in.",
+  "shows": [
+    "token_type is matched without regard to case (RFC 6749 section 5.1; conformance test token-type-case-insensitivity).",
+    "expires_in is optional (conformance test token-endpoint-response-without-expires).",
+    "scope is null, so the granted scope is the requested one."
+  ],
+  "calls": [
+    {
+      "operation": "request_authorization_code_token",
+      "given": "The token endpoint answers 200 with token_type bearer, no expires_in and no scope.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "redirect_uri": "https://rp.example/callback",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "SlAV32hkKG",
+            "token_type": "bearer",
+            "id_token": "<signed ID Token>"
+          },
+          "scope": null,
+          "dpop_bound": false,
+          "dpop_nonce": null,
+          "rejected_token": null
+        }
+      }
+    }
+  ]
+}

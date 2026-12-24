@@ -1,0 +1,38 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pushed-authorization-request",
+  "name": "plaintext-endpoint",
+  "summary": "The pushed authorization request endpoint is configured with an http URL.",
+  "shows": [
+    "4.x prepared the request, client secret included. A loopback host is accepted only with an http_client that has allow_http_on_loopback (see the revocation examples)."
+  ],
+  "calls": [
+    {
+      "operation": "push_authorization_request",
+      "inputs": {
+        "request": {
+          "address": "http://op.example/par",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_type": "code",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "RFC 9126 section 2: The PAR endpoint URL MUST use the \"https\" scheme. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

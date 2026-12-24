@@ -1,0 +1,40 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "message-signing-without-a-request-object-key",
+  "summary": "The profile asks for message signing; the client has no request object key and asked for a plain response.",
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": false,
+          "message_signing": true
+        },
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "https://op.example",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "response_mode": null,
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "profile_violation",
+          "at_step": 6,
+          "why": "Two violations: request_object_key_missing and response_mode_not_jarm. The profile requires them; it does not create a key or change the response mode."
+        }
+      }
+    }
+  ]
+}

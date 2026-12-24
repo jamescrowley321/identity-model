@@ -1,0 +1,29 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "userinfo",
+  "name": "sub-of-another-user",
+  "summary": "The UserInfo response is about a different subject than the ID Token.",
+  "shows": [
+    "In 4.x this was a failed response with error_kind sub_mismatch. In 5.0 it raises, so a caller who does not look cannot use the claims."
+  ],
+  "calls": [
+    {
+      "operation": "get_userinfo",
+      "given": "The endpoint answers 200 {\"sub\": \"user-17\", \"email\": \"mallory@example.com\"}.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/userinfo",
+          "token": "SlAV32hkKG",
+          "expected_sub": "user-42"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "sub_mismatch",
+          "at_step": 12,
+          "why": "OIDC Core section 5.3.2: the sub values MUST match exactly; if they do not, the UserInfo response values MUST NOT be used."
+        }
+      }
+    }
+  ]
+}

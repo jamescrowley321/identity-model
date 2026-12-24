@@ -1,0 +1,109 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "endpoints-that-are-refused",
+  "summary": "Three authorization endpoints the builder will not join a request to.",
+  "shows": [
+    "The same rule, at the same place, in each builder.",
+    "The fifth call is a local test server with the opt-in on: the one case where an http endpoint is accepted."
+  ],
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize#top",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 7,
+          "why": "An endpoint with a fragment is refused, not trimmed (RFC 6749 section 3.1). Today the fragment is dropped silently."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize?scope=admin",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 7,
+          "why": "The endpoint's query already names scope, which this request sets (RFC 6749 section 3.1: not more than once)."
+        }
+      }
+    },
+    {
+      "operation": "build_jar_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "http://op.example/authorize",
+        "client_id": "rp-1",
+        "request_object": "eyJhbGciOiJQUzI1NiIsImtpZCI6InJwLTIwMjYtMTEiLCJ0eXAiOiJvYXV0aC1hdXRoei1yZXErand0In0.eyJpc3MiOiJycC0xIiwiYXVkIjoiaHR0cHM6Ly9vcC5leGFtcGxlIiwiY2xpZW50X2lkIjoicnAtMSIsInJlc3BvbnNlX3R5cGUiOiJjb2RlIiwicmVkaXJlY3RfdXJpIjoiaHR0cHM6Ly9ycC5leGFtcGxlL2NhbGxiYWNrIiwic2NvcGUiOiJvcGVuaWQiLCJzdGF0ZSI6Ilp4M2txMGIxdVl0OG1KMnYiLCJub25jZSI6Im4tN1JrMnBMdzkifQ.c2lnbmF0dXJlLW9mLXRoZS1yZXF1ZXN0LW9iamVjdA",
+        "scope": "openid",
+        "response_type": "code"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 7,
+          "why": "Not https. Today any string is accepted."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "http://localhost:9000/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 7,
+          "why": "Loopback, but the opt-in is off, as it is by default."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "http://localhost:9000/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "allow_http_on_loopback": true
+      },
+      "outcome": {
+        "returned": {
+          "url": "http://localhost:9000/authorize?client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid&response_type=code"
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "http://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "allow_http_on_loopback": true
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 7,
+          "why": "The opt-in covers 127.0.0.1, [::1] and localhost only."
+        }
+      }
+    }
+  ]
+}

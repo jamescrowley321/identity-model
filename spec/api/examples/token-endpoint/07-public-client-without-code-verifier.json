@@ -1,0 +1,26 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "public-client-without-code-verifier",
+  "summary": "A public client exchanges a code and passes no PKCE verifier.",
+  "calls": [
+    {
+      "operation": "request_authorization_code_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "redirect_uri": "https://rp.example/callback"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "pkce_required",
+          "at_step": 2,
+          "why": "RFC 9700 section 2.1.1: public clients use PKCE. Raised before anything is sent."
+        }
+      }
+    }
+  ]
+}

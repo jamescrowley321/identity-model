@@ -1,0 +1,33 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "revocation",
+  "name": "confidential-client-revokes-a-refresh-token",
+  "summary": "A client with a secret revokes a refresh token at logout.",
+  "calls": [
+    {
+      "operation": "revoke_token",
+      "given": "The endpoint answers 200 with an empty body.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/revoke",
+          "token": "tGzv3JOkF0XG5Qx2TlKWIA",
+          "client_id": "rp-1",
+          "token_type_hint": "refresh_token",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200
+        }
+      }
+    }
+  ]
+}

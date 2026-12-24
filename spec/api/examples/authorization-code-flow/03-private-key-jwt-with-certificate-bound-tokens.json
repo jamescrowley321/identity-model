@@ -1,0 +1,54 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-code-flow",
+  "name": "private-key-jwt-with-certificate-bound-tokens",
+  "summary": "private_key_jwt for authentication with tokens bound to a client certificate: the combination identity-model#1083 asks for, which today's API cannot express.",
+  "shows": [
+    "Neither field is derived from the other.",
+    "A certificate binding has no if_bearer: a token response does not say whether a token is certificate-bound, so there is nothing to choose."
+  ],
+  "calls": [
+    {
+      "operation": "start_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "client_auth": {
+            "private_key": "<client signing key>",
+            "algorithm": "PS256"
+          },
+          "binding": {
+            "certificate": {
+              "certificate_path": "/etc/rp/client.pem",
+              "private_key_path": "/etc/rp/client.key"
+            }
+          },
+          "scope": "openid"
+        },
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "url": "https://op.example/authorize?response_type=code&client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid+profile&state=Zx3kq0b1uYt8mJ2v&nonce=n-7Rk2pLw9&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
+          "flow_state": {
+            "issuer": "https://op.example",
+            "client_id": "rp-1",
+            "redirect_uri": "https://rp.example/callback",
+            "state": "Zx3kq0b1uYt8mJ2v",
+            "nonce": "n-7Rk2pLw9",
+            "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+            "iss_parameter_supported": true,
+            "response_mode": null,
+            "max_age": null,
+            "dpop_jkt": null
+          }
+        }
+      }
+    }
+  ]
+}

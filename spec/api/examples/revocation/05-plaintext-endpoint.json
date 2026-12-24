@@ -1,0 +1,56 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "revocation",
+  "name": "plaintext-endpoint",
+  "summary": "The revocation endpoint is configured with an http URL.",
+  "shows": [
+    "4.x posted the token and the client secret to it.",
+    "The kind is https_required, the same for every endpoint. The default HTTP client does not allow plain http to any host."
+  ],
+  "calls": [
+    {
+      "operation": "revoke_token",
+      "inputs": {
+        "request": {
+          "address": "http://op.example/revoke",
+          "token": "tGzv3JOkF0XG5Qx2TlKWIA",
+          "client_id": "rp-1",
+          "token_type_hint": "refresh_token",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "RFC 7009 section 2: Clients MUST verify that the URL is an HTTPS URL. Nothing is sent."
+        }
+      }
+    },
+    {
+      "operation": "revoke_token",
+      "inputs": {
+        "request": {
+          "address": "http://127.0.0.1:8080/revoke",
+          "token": "tGzv3JOkF0XG5Qx2TlKWIA",
+          "client_id": "rp-1",
+          "token_type_hint": "refresh_token",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "A loopback host, but no http_client with allow_http_on_loopback was passed. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

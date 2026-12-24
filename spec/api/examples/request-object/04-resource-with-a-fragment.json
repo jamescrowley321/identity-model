@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "request-object",
+  "name": "resource-with-a-fragment",
+  "summary": "The caller asks for a resource whose URI has a fragment.",
+  "shows": [
+    "The same typed kind build_authorization_url raises. 4.x signed it into the object."
+  ],
+  "calls": [
+    {
+      "operation": "create_request_object",
+      "inputs": {
+        "private_key": "<client signing key, P-256>",
+        "algorithm": "ES256",
+        "client_id": "rp-1",
+        "audience": "https://op.example",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        "code_challenge_method": "S256",
+        "kid": "rp-key-1",
+        "extra_claims": {
+          "resource": [
+            "https://api.example/accounts#v2"
+          ]
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "uri_has_fragment",
+          "at_step": 5,
+          "why": "RFC 8707 section 2: The URI MUST NOT include a fragment component."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi",
+  "name": "assertion-audience-is-the-token-endpoint",
+  "summary": "A private_key_jwt client whose assertion would name the token endpoint as its audience.",
+  "shows": [
+    "The comparison is between PrivateKeyJwt.audience and the issuer. PrivateKeyJwt.issuer is the assertion's iss and sub and is not looked at."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_client_config",
+      "inputs": {
+        "issuer": "https://op.example",
+        "client_auth": {
+          "private_key": "<client signing key, P-256>",
+          "algorithm": "ES256",
+          "audience": "https://op.example/token",
+          "kid": "rp-2026-11"
+        },
+        "binding": {
+          "dpop_key": "<DPoP key, ES256>"
+        },
+        "if_bearer": "reject"
+      },
+      "outcome": {
+        "returned": {
+          "violations": [
+            {
+              "code": "assertion_audience_not_issuer",
+              "message": "private_key_jwt assertion aud would be 'https://op.example/token', not the issuer 'https://op.example' (FAPI 2.0 Security Profile \u00a75.3.3.1)"
+            }
+          ],
+          "is_compliant": false
+        }
+      }
+    }
+  ]
+}
