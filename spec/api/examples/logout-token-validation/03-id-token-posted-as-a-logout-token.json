@@ -19,7 +19,7 @@
       "outcome": {
         "raised": {
           "kind": "missing_claim",
-          "at_step": 12,
+          "at_step": 11,
           "why": "An ID Token has no jti and no events claim. Had it both, its nonce would refuse it."
         }
       }

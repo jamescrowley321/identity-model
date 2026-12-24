@@ -45,8 +45,8 @@
     "A validation call that cannot get the metadata or the keys has no result to return the failure on, so it raises: discovery_unavailable and jwks_unavailable (the network or the server; retrying may help; Python DiscoveryException and JwksException) and discovery_invalid and jwks_invalid (the document is wrong; retrying will not help; Python DiscoveryValidationError and JwksValidationError). The four names are new: design.md 4.4 needs one kind vocabulary, and the returned kinds of discovery.json and jwks.json share names (invalid_json, invalid_document) that would not say which fetch failed. The returned kind is carried as detail.",
     "DEPARTS from today: cache has no default and there is no process-wide cache (design.md 4.1, section 7). An explicit null fetches every time; with it the kid-miss cooldown and the one-algorithm-per-key binding cannot hold, because both are state in the cache (see the UNSURE note on cache null in jwks.json).",
     "DEPARTS from today: a token whose typ names another kind of JWT is rejected with token_type before anything is fetched: at+jwt above all, and the five kinds validate_token also refuses. Today validate_logout_token never reads typ, and an at+jwt is refused only if it happens to lack jti or events. Rule: the brief (an at+jwt must be rejected); RFC 9068 section 2.1 and RFC 8725 section 3.11.",
-    "UNSURE: typ logout+jwt is not required. Back-Channel Logout section 2.4 only recommends it, so a Logout Token with typ JWT or no typ is accepted, and what makes it a Logout Token is the events member (step 12). Requiring logout+jwt would be hardening beyond the specification, opt-in by design.md 4.10. Offer it as an option?",
-    "UNSURE: the caller's claims_validator runs in step 11, before the Logout Token rules of step 12, as today. See the same question in id-token-validation.json.",
+    "UNSURE: typ logout+jwt is not required. Back-Channel Logout section 2.4 only recommends it, so a Logout Token with typ JWT or no typ is accepted, and what makes it a Logout Token is the events member (step 11). Requiring logout+jwt would be hardening beyond the specification, opt-in by design.md 4.10. Offer it as an option?",
+    "DEPARTS from today (owner, 2026-12-24): the caller's claims_validator runs in step 12, after every standard check has passed, the Logout Token rules of step 11 included. Custom code never sees a token that failed a standard check. Today it runs inside the shared JWT validation (sync/token_validation.py:614), before the events, sub, sid and nonce checks.",
     "Unchanged: the client_id is required, and in key mode so is the issuer; both are configuration errors before any request."
   ],
   "types": {
@@ -471,12 +471,6 @@
           ]
         },
         {
-          "does": "Run claims_validator, when one is set, with the claims. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
-          "raised": [
-            "claims_validation"
-          ]
-        },
-        {
           "does": "Check the Logout Token's own rules, in this order. iss, aud, iat, exp, jti and events are all present. aud names at least one audience, and every aud value is the client_id or in trusted_audiences. There is no nonce claim, so that the token cannot pass as an ID Token. At least one of sub and sid is present. sub, when present, is a non-empty string, and so is sid, when present. events is a JSON object with the member http://schemas.openid.net/event/backchannel-logout, and that member's value is a JSON object.",
           "raised": [
             "missing_claim",
@@ -494,6 +488,12 @@
             {
               "ref": "OIDC Back-Channel Logout 1.0 \u00a72.6 steps 4-6"
             }
+          ]
+        },
+        {
+          "does": "Run claims_validator, when one is set, with the claims. It is the last check: every standard check above has passed. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
+          "raised": [
+            "claims_validation"
           ]
         },
         {

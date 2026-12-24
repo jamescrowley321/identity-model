@@ -24,7 +24,7 @@
       "outcome": {
         "raised": {
           "kind": "invalid_audience",
-          "at_step": 12,
+          "at_step": 11,
           "why": "Every audience must be the client_id or one the caller listed (OIDC Core 1.0 section 3.1.3.7 step 3). The untrusted values are given as detail."
         }
       }

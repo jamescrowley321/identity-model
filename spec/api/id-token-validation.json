@@ -58,7 +58,7 @@
     "DEPARTS from today: the kind azp_requires_client_id is gone. With the client_id required it cannot happen, and no kind is offered that cannot occur.",
     "DEPARTS from today: trusted_audiences that is not a list is refused by its type; today a bare string is a configuration error at the audience step, after the keys are fetched.",
     "Unchanged and explicit already: nonce has no default. The caller passes the nonce it sent, null when it sent none, or the original nonce of a refreshed ID Token. An empty string is a configuration error.",
-    "UNSURE: the caller's claims_validator runs in step 11, before the ID Token rules of step 12, as today (sync/token_validation.py:614 runs it inside the shared JWT validation). spec/contract/claims-validators.json says a validator runs only after every standard check passes. Should it move after step 12?",
+    "DEPARTS from today (owner, 2026-12-24): the caller's claims_validator runs in step 12, after every standard check has passed, the ID Token rules of step 11 included. Custom code never sees a token that failed a standard check. Today it runs inside the shared JWT validation (sync/token_validation.py:614), before the nonce, azp, auth_time, at_hash and c_hash checks.",
     "UNSURE: max_age is compared with auth_time using the config's leeway, as today. Nothing checks that auth_time is not in the future."
   ],
   "types": {
@@ -600,12 +600,6 @@
           ]
         },
         {
-          "does": "Run claims_validator, when one is set, with the claims. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
-          "raised": [
-            "claims_validation"
-          ]
-        },
-        {
           "does": "Check the ID Token's own rules, in this order. exp and iat are present, which no setting relaxes. sub is present and not empty. aud names at least one audience, and every aud value is the client_id or in trusted_audiences. With validate_azp: several audiences require azp, and a present azp equals the client_id. nonce: with a string, the claim is present and equal, compared in constant time; with null, the claim is absent; with a RefreshNonce, the claim is absent or equal to the original. With max_age: auth_time is a number and now minus auth_time is at most max_age plus leeway. With access_token: at_hash is present when access_token_issued_with_id_token is true, and when present equals the left half of the hash of the access token under the hash of the header alg; an alg with no known hash is refused. With code: c_hash the same way against the code.",
           "raised": [
             "invalid_expiration",
@@ -632,6 +626,12 @@
             {
               "ref": "OIDC Core 1.0 \u00a712.2"
             }
+          ]
+        },
+        {
+          "does": "Run claims_validator, when one is set, with the claims. It is the last check: every standard check above has passed. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
+          "raised": [
+            "claims_validation"
           ]
         },
         {

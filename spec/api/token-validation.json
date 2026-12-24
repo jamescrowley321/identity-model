@@ -51,6 +51,7 @@
     "Source: spec/contract/jwt-validation.json, spec/contract/claims-validators.json and py/src/py_identity_model at release/v5 17c55029 (sync/token_validation.py:472-616, core/token_validation_logic.py, core/jwt_helpers.py, core/validators.py:238, core/claims_validation.py), read 2026-12-24.",
     "validate_token is for access tokens. ID Tokens and Logout Tokens have their own calls, which run the same steps for the signature and add their own rules (id-token-validation.json, logout-token-validation.json). Each call has its own config type with only the fields it reads; TokenValidationConfig here is the access token's.",
     "DEPARTS from today (owner, 2026-12-24): TokenValidationConfig.required_binding has no default. The caller states none, dpop or mtls; a config without it is invalid_argument before any request. Today it defaults to none, so a resource server accepts bearer tokens without having said so.",
+    "DEPARTS from today (owner, 2026-12-24): the caller's claims_validator runs in step 12, after every standard check has passed, the sender-constraint check of step 11 included. Custom code never sees a token that failed a standard check. Today it runs inside the shared JWT validation (sync/token_validation.py:614), before the DPoP proof or client certificate is checked (sync/token_validation.py:535).",
     "The access token profile is a required choice with no default (owner, 2026-12-24). rfc9068: the token is a JWT access token of RFC 9068, so typ must be at+jwt and the seven claims of section 2.2 must be present. generic: a JWT access token of a server that does not follow RFC 9068; typ is checked against the list of known other kinds, and the caller may add reject_id_token_claims.",
     "The trusted-audience rule. An access token passes the audience check when aud contains the configured audience; its other audiences are not this resource server's business. An ID Token or a Logout Token must also carry no audience the client does not trust: every aud value is the client_id or a member of trusted_audiences (OIDC Core 1.0 section 3.1.3.7 step 3). trusted_audiences only adds to the client_id; an empty list does not turn the rule off.",
     "Kinds are the lower-case values of Python's TokenValidationErrorKind where it has one (alg_none, invalid_algorithm, invalid_signature, invalid_expiration, invalid_issued_at, invalid_issuer, invalid_audience, invalid_subject, key_selection, nonce_mismatch, invalid_at_hash, invalid_c_hash). invalid_expiration covers a missing, non-numeric and past exp; invalid_issued_at covers a missing or non-numeric iat and an iat or nbf in the future. Where failures share key_selection or the catch-all id_token_validation, the names of spec/contract are used (malformed, token_type, weak_key, key_not_found, ambiguous_key, key_alg_mismatch, claims_validation). New names, because design.md 4.4 gives every failed check a kind and today these have only the catch-all: missing_claim, unsupported_critical_header.",
@@ -71,9 +72,9 @@
     "DEPARTS from today: discovery mode with a key or an issuer on the config is a configuration error. Today both are accepted and ignored.",
     "DEPARTS from today: an empty algorithms and a missing key are refused in step 1, before any request. Today an empty algorithms is found after the keys are fetched.",
     "DEPARTS from today: the claims validator builders refuse a bad argument with invalid_argument, not ValueError (design.md 4.4; design-python-api.md 4.13).",
-    "TokenPresentation, TokenBinding and DPoPVerificationOptions are the types of resource-server-binding.json, which also has the steps of the proof and certificate checks that step 12 runs.",
-    "UNSURE: step 12 raises two summary kinds, dpop_binding_failed and certificate_binding_failed, with the DPoPErrorKind or CertificateBindingErrorKind of resource-server-binding.json as detail. Those vocabularies cannot be listed on the step as they are: invalid_signature, malformed, missing_claim and nonce_mismatch there mean the proof, and the same names in this file mean the access token. One call needs one meaning per kind. Either keep the two summary kinds or rename the proof kinds (dpop_invalid_signature and so on).",
-    "UNSURE: a presentation that cannot be checked (no method or URL, or no dpop options for a DPoP-bound token) is a caller mistake found only after the token's cnf claim is read, in step 12. It is listed there as invalid_argument, as today, although the rule puts caller mistakes before any request.",
+    "TokenPresentation, TokenBinding and DPoPVerificationOptions are the types of resource-server-binding.json, which also has the steps of the proof and certificate checks that step 11 runs.",
+    "UNSURE: step 11 raises two summary kinds, dpop_binding_failed and certificate_binding_failed, with the DPoPErrorKind or CertificateBindingErrorKind of resource-server-binding.json as detail. Those vocabularies cannot be listed on the step as they are: invalid_signature, malformed, missing_claim and nonce_mismatch there mean the proof, and the same names in this file mean the access token. One call needs one meaning per kind. Either keep the two summary kinds or rename the proof kinds (dpop_invalid_signature and so on).",
+    "UNSURE: a presentation that cannot be checked (no method or URL, or no dpop options for a DPoP-bound token) is a caller mistake found only after the token's cnf claim is read, in step 11. It is listed there as invalid_argument, as today, although the rule puts caller mistakes before any request.",
     "UNSURE: the shared vectors in spec/vectors/validation.json use a third vocabulary (claim_validation with a claim name). This file follows the Python enum as the brief says; the vectors will need mapping.",
     "Not covered here: to_principal and the claims model, clear_discovery_cache and clear_jwks_cache (design-python-api.md 3.3, 4.13)."
   ],
@@ -522,12 +523,6 @@
           ]
         },
         {
-          "does": "Run claims_validator, when one is set, with the claims. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
-          "raised": [
-            "claims_validation"
-          ]
-        },
-        {
           "does": "Check the sender constraint against the presentation. A token with cnf.jkt needs the DPoP scheme and a proof that verifies for this request, this token and that key; presented any other way, or with no presentation, it is rejected. A token with cnf x5t#S256 needs the client certificate with that thumbprint. A token without the binding that required_binding names, or presented with the DPoP scheme while not DPoP-bound, is rejected. A DPoP proof's jti is recorded in the caller's replay cache only after every other check of the proof has passed.",
           "raised": [
             "dpop_binding_failed",
@@ -544,6 +539,12 @@
             {
               "ref": "RFC 8705 \u00a73"
             }
+          ]
+        },
+        {
+          "does": "Run claims_validator, when one is set, with the claims. It is the last check: every standard check above has passed. Whatever it raises rejects the token; a failure that is not a claims_validation of its own is reported as one.",
+          "raised": [
+            "claims_validation"
           ]
         },
         {

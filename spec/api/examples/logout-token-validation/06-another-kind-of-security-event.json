@@ -22,7 +22,7 @@
       "outcome": {
         "raised": {
           "kind": "invalid_events",
-          "at_step": 12,
+          "at_step": 11,
           "why": "events has no back-channel logout member."
         }
       }
@@ -42,7 +42,7 @@
       "outcome": {
         "raised": {
           "kind": "invalid_events",
-          "at_step": 12,
+          "at_step": 11,
           "why": "The member is there and its value is not a JSON object (OIDC Back-Channel Logout 1.0 section 2.4). Today any value passes."
         }
       }
