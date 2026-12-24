@@ -26,6 +26,9 @@ from py_identity_model.exceptions import (
 )
 
 
+pytestmark = pytest.mark.unit
+
+
 def _rsa(kid=None, alg=None, use=None):
     return JsonWebKey(kty="RSA", kid=kid, alg=alg, use=use, n="n", e="e")
 

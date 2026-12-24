@@ -24,6 +24,9 @@ from py_identity_model.core.key_strength import enforce_key_strength
 from py_identity_model.exceptions import WeakKeyException
 
 
+pytestmark = pytest.mark.unit
+
+
 def _fixture_dir() -> Path:
     # Walk up to the repo root by its spec/ marker, so the test also runs from
     # the mutation gate's py/mutants/ sandbox.
