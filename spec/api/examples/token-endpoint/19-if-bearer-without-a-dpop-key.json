@@ -1,0 +1,31 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "if-bearer-without-a-dpop-key",
+  "summary": "A caller states if_bearer on a request that sends no DPoP proof.",
+  "shows": [
+    "if_bearer is a field of the request, beside binding. It is required exactly when binding has a dpop_key and refused without one.",
+    "The request is also invalid against the RefreshTokenRequest schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "refresh_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g",
+          "if_bearer": "reject"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "if_bearer decides what happens to a Bearer answer to a DPoP request. Without a DPoP key there is nothing for it to decide, and an option that does nothing is not accepted."
+        }
+      }
+    }
+  ]
+}

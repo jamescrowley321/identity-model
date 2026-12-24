@@ -11,7 +11,8 @@
         "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "https://api.example"
+          "audience": "https://api.example",
+          "required_binding": "none"
         },
         "profile": "rfc9068",
         "issuer": "https://op.example",

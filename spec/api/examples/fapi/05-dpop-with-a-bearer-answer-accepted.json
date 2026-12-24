@@ -4,7 +4,7 @@
   "name": "dpop-with-a-bearer-answer-accepted",
   "summary": "A DPoP client that said a bearer token would be acceptable.",
   "shows": [
-    "accept is a valid choice outside FAPI and a violation inside it. It is reported, not raised: the value is a valid binding."
+    "accept is a valid choice outside FAPI and a violation inside it. It is reported, not raised: the value is a valid choice. It is read from beside the binding, where the caller wrote it."
   ],
   "calls": [
     {
@@ -18,16 +18,16 @@
           "kid": "rp-2026-11"
         },
         "binding": {
-          "dpop_key": "<DPoP key, ES256>",
-          "if_bearer": "accept"
-        }
+          "dpop_key": "<DPoP key, ES256>"
+        },
+        "if_bearer": "accept"
       },
       "outcome": {
         "returned": {
           "violations": [
             {
               "code": "bearer_token_accepted",
-              "message": "binding.if_bearer must be reject: FAPI 2.0 requires sender-constrained access tokens, so a Bearer answer to a DPoP request is discarded (RFC 9449 \u00a75)"
+              "message": "if_bearer must be reject: FAPI 2.0 requires sender-constrained access tokens, so a Bearer answer to a DPoP request is discarded (RFC 9449 \u00a75)"
             }
           ],
           "is_compliant": false

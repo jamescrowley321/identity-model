@@ -16,9 +16,9 @@
           "redirect_uri": "https://rp.example/callback",
           "scope": "openid profile",
           "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
-            "if_bearer": "accept"
-          }
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
+          },
+          "if_bearer": "accept"
         },
         "flow_state": {
           "issuer": "https://op.example",

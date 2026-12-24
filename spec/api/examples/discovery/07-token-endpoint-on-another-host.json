@@ -5,7 +5,7 @@
   "summary": "The document is the right issuer's, and its token endpoint is on another host.",
   "shows": [
     "No specification requires endpoints to be on the issuer's host, so by default the document is accepted. Today it is refused by default.",
-    "require_same_authority is hardening the caller opts into; with it the caller can name other hosts."
+    "require_same_authority is hardening the caller opts into; with it the caller can name other hosts, and a failure is raised, not returned."
   ],
   "calls": [
     {
@@ -80,13 +80,10 @@
         }
       },
       "outcome": {
-        "returned": {
-          "is_successful": false,
-          "error": "token_endpoint authority 'https://tokens.elsewhere.example' does not match expected authorities: ['https://op.example']",
-          "error_kind": "invalid_document",
-          "status_code": null,
-          "missing_fields": [],
-          "cache_control": null
+        "raised": {
+          "kind": "authority_mismatch",
+          "at_step": 9,
+          "why": "token_endpoint is on https://tokens.elsewhere.example and the caller required https://op.example. A failed security check: raised, and no document is returned. Today it is returned as invalid_document."
         }
       }
     },

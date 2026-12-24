@@ -5,8 +5,7 @@
   "summary": "A DPoP-bound token. The caller has no nonce for this server yet; the server demands one.",
   "shows": [
     "The single retry happens inside the call.",
-    "The nonce comes out on the result. The caller stores it for this resource server and passes it in next time; the key holds nothing (RFC 9449 sections 8.2 and 9).",
-    "if_bearer has to be stated because the shared binding type requires it; it has no effect at this endpoint (see the UNSURE note in userinfo.json)."
+    "The nonce comes out on the result. The caller stores it for this resource server and passes it in next time; the key holds nothing (RFC 9449 sections 8.2 and 9)."
   ],
   "calls": [
     {
@@ -18,8 +17,7 @@
           "token": "SlAV32hkKG",
           "expected_sub": "user-42",
           "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
-            "if_bearer": "reject"
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
           },
           "dpop_nonce": null
         }

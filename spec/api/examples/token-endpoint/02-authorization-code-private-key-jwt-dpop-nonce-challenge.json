@@ -4,7 +4,7 @@
   "name": "authorization-code-private-key-jwt-dpop-nonce-challenge",
   "summary": "A confidential client with a DPoP key has no nonce for this server yet. The server challenges, the call retries once, and the new nonce comes back on the result.",
   "shows": [
-    "client_auth and binding are two separate fields.",
+    "client_auth and binding are two separate fields, and if_bearer is a third beside them.",
     "The nonce goes in on the request and comes out on the result. The key holds none, and the caller keeps the returned value for the next request to this server (RFC 9449 section 8.2).",
     "The one retry is inside the call: the nonce it uses arrived in this call's own first answer."
   ],
@@ -26,9 +26,9 @@
             "kid": "rp-key-1"
           },
           "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
-            "if_bearer": "reject"
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
           },
+          "if_bearer": "reject",
           "dpop_nonce": null
         }
       },

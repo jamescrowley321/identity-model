@@ -70,6 +70,7 @@
     "What a resource server checks about how an access token arrived: a DPoP proof (verify_dpop_proof), an opaque token's binding as introspection reported it (check_introspection_binding), and a certificate-bound token against the client certificate (validate_certificate_binding). The same binding rules run inside access-token validation for a JWT access token; that call is not in this file.",
     "Every kind here is raised. Nothing in this file talks to a server; each failure is a failed security check or a caller mistake, so there is no result that could read as success. A normal return is the only acceptance.",
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
+    "DEPARTS: the URL a proof is checked against (request.url in verify_dpop_proof, presentation.url in check_introspection_binding) must be an absolute https URL; any other raises https_required before the proof is read. Plain http is accepted only for a loopback host (127.0.0.1, [::1], localhost) when the input allow_http_on_loopback is true, default false. The input mirrors the HTTP client setting of the same name (common.json, TLS note; owner, 2026-12-24); these calls take no HTTP client, so they take the boolean itself. Today any absolute http or https URL is accepted (core/dpop_verify.py).",
     "Certificate binding at a resource server has no option, and that is confirmed against the text. RFC 8705 section 3: 'The protected resource MUST obtain, from its TLS implementation layer, the client certificate used for mutual TLS and MUST verify that the certificate matches the certificate associated with the access token.' A token that carries cnf x5t#S256 is always checked against the presented certificate, and a missing certificate raises; required_binding only adds the demand that a token be bound at all (design.md 4.3: no option that does nothing).",
     "For 5.1, not 5.0: a limit on the length of a proof's jti. Today any non-empty string is accepted and stored whole (core/dpop_verify.py:611-622, :338-347). RFC 9449 section 11.1 says, in lower case, that a server tracking jti values should reject unnecessarily large ones or store only a hash. 5.0 keeps today's behaviour (resource endpoints audit, identity-model#1326).",
     "The replay cache is state the caller creates and passes in; there is no process-wide default (design.md 4.1). The replay check runs last, after every other check of the call including the certificate check, so a refused token never records its proof. A proof is identified by its key thumbprint and its jti together.",
@@ -146,7 +147,7 @@
           "type": "string",
           "format": "uri",
           "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
-          "description": "The absolute http or https URI as the client addressed it. Behind a proxy, the external one."
+          "description": "The absolute URI as the client addressed it; behind a proxy, the external one. https, or http to a loopback host with allow_http_on_loopback."
         },
         "access_token": {
           "type": [
@@ -377,6 +378,15 @@
           "summary": "The proof algorithms accepted and the key floors. Absent: the documented default policy."
         },
         {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "When true, the request URL the proof is checked against may be plain http if its host is 127.0.0.1, [::1] or localhost, any port. It mirrors the HTTP client setting of the same name (common.json, TLS note); this call takes no HTTP client to read it from."
+        },
+        {
           "name": "now",
           "type": {
             "type": [
@@ -392,8 +402,9 @@
       "returns": "#/types/DPoPProof",
       "steps": [
         {
-          "does": "Check the inputs: a method that is not blank, an absolute http or https url, a replay cache, and both ends of the window stated: a positive max_age_seconds and a max_future_seconds that is not negative. Neither has a default.",
+          "does": "Check the inputs: a method that is not blank; a url that is an absolute https URL, or plain http to a loopback host when allow_http_on_loopback is true (anything else is https_required); a replay cache, and both ends of the window stated: a positive max_age_seconds and a max_future_seconds that is not negative. Neither has a default.",
           "raised": [
+            "https_required",
             "invalid_argument"
           ],
           "spec": [
@@ -665,6 +676,15 @@
           ]
         },
         {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "When true, the request URL the proof is checked against may be plain http if its host is 127.0.0.1, [::1] or localhost, any port. It mirrors the HTTP client setting of the same name (common.json, TLS note); this call takes no HTTP client to read it from."
+        },
+        {
           "name": "algorithms",
           "type": {
             "x-opaque": "algorithm policy (identity-brain#191)"
@@ -677,8 +697,9 @@
       "returns": "#/types/NoValue",
       "steps": [
         {
-          "does": "required_binding must be stated. When it is not none, a presentation must be given.",
+          "does": "required_binding must be stated. When it is not none, a presentation must be given. A presentation.url, when given, must be an absolute https URL, or plain http to a loopback host when allow_http_on_loopback is true.",
           "raised": [
+            "https_required",
             "invalid_argument"
           ]
         },

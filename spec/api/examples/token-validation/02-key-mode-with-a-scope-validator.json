@@ -36,6 +36,7 @@
             "e": "AQAB"
           },
           "issuer": "https://op.example",
+          "required_binding": "none",
           "claims_validator": "<the validator from require_scopes>"
         },
         "profile": "rfc9068",

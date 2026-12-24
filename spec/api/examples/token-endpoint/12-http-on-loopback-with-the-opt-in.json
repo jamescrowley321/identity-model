@@ -21,9 +21,9 @@
             "method": "client_secret_basic"
           },
           "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
+          },
+          "if_bearer": "reject"
         },
         "http_client": "<HTTP client, allow_http_on_loopback true>"
       },

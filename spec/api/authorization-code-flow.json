@@ -54,7 +54,8 @@
     "The profile check is two operations because its client half needs no network and its server half needs the metadata; both raise profile_violation.",
     "Held against the conformance tests the repository runs on 2026-12-24 (a reading, not a run): the flow does not require at_hash, always pushes under a FAPI profile, limits algorithms to the profile's set, and uses mTLS endpoint aliases.",
     "Not in this file: OpenID Connect request_uri by reference (the conformance harness builds that URL itself), and a request to a resource other than UserInfo (the caller makes it, with dpop-proof.json or its certificate).",
-    "TLS: the issuer and every endpoint the flow calls are https. Plain http to a loopback host is accepted only when the http_client passed to the flow has allow_http_on_loopback (common.json, TLS note); the flow passes that setting to the builders it calls. Otherwise an http issuer raises https_required at step 1."
+    "TLS: the issuer and every endpoint the flow calls are https. Plain http to a loopback host is accepted only when the http_client passed to the flow has allow_http_on_loopback (common.json, TLS note); the flow passes that setting to the builders it calls. Otherwise an http issuer raises https_required at step 1.",
+    "Changed 2026-12-24 after the gap coverage check: scope has no default and must contain openid; leeway defaults to 0 and is capped at 300 seconds; if_bearer sits on the client configuration, not inside the binding; start reports when a pushed request expires."
   ],
   "types": {
     "ClientConfig": {
@@ -62,7 +63,8 @@
       "required": [
         "issuer",
         "client_id",
-        "redirect_uri"
+        "redirect_uri",
+        "scope"
       ],
       "additionalProperties": false,
       "properties": {
@@ -81,7 +83,8 @@
         },
         "scope": {
           "type": "string",
-          "default": "openid"
+          "minLength": 1,
+          "description": "Space-separated scope values. No default. It must contain openid: this flow validates an ID Token (OIDC Core 3.1.2.1)."
         },
         "client_auth": {
           "$ref": "common.json#/types/ClientAuth"
@@ -132,19 +135,50 @@
           "default": false
         },
         "leeway_seconds": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "default": null
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0,
+          "description": "Clock leeway for the ID Token's time claims. Default 0; more than 300 is a configuration error."
         },
         "discovery_policy": {
           "x-opaque": "discovery validation policy"
         },
         "algorithms": {
           "x-opaque": "algorithm policy (identity-brain#191)"
+        },
+        "if_bearer": {
+          "$ref": "common.json#/types/BearerTokenPolicy"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "binding": {
+                "required": [
+                  "dpop_key"
+                ]
+              }
+            },
+            "required": [
+              "binding"
+            ]
+          },
+          "then": {
+            "required": [
+              "if_bearer"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "if_bearer"
+              ]
+            }
+          }
+        }
+      ]
     },
     "AuthorizationFlowState": {
       "x-wire": true,
@@ -276,6 +310,14 @@
             }
           ],
           "x-guarded": true
+        },
+        "request_uri_expires_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "When the request was pushed: the time, in seconds since the epoch, after which the URL no longer works (from the pushed request's expires_in, RFC 9126 section 2.2). The URL is for one use (section 4); the caller sends the user to it once."
         }
       }
     },
@@ -400,7 +442,7 @@
       "returns": "#/types/AuthorizationStart",
       "steps": [
         {
-          "does": "Check the inputs; apply the client half of client.profile to the pair of client_auth and binding (fapi-profile.json, validate_fapi_profile_client).",
+          "does": "Check the inputs; apply the client half of client.profile to the pair of client_auth and binding (fapi-profile.json, validate_fapi_profile_client). scope must contain openid. With a DPoP key in the binding, if_bearer must be stated; without one it must be absent.",
           "raised": [
             "invalid_argument",
             "profile_violation",

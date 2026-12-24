@@ -16,9 +16,9 @@
           "client_id": "tv-app",
           "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS",
           "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
+          },
+          "if_bearer": "reject"
         }
       },
       "outcome": {

@@ -41,6 +41,7 @@
   "notes": [
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "Source: spec/contract/id-token-validation.json and py/src/py_identity_model at release/v5 17c55029 (sync/id_token.py:35-165, core/id_token_logic.py:159-596, sync/token_validation.py:540-616), read 2026-12-24.",
+    "DEPARTS from today (owner, 2026-12-24): the expected issuer is exactly one string in every mode. In key mode the config's issuer is a string and a list is refused by the type; today it may be a list. OIDC Core 1.0 section 3.1.3.7 item 2: the issuer MUST exactly match the iss claim. allowed_issuers stays: it is not an expected issuer but an opt-in pin on which single issuer this caller will validate against at all, and iss is still compared with exactly one value.",
     "This is a protocol call although it takes a nonce: the nonce is an argument of the one call. Remembering it between the request and the response is the flow's job (authorization-code-flow.json).",
     "DEPARTS from today (token-validation audit, 2026-12-24): the call takes its own config type, IdTokenValidationConfig, with only the fields it reads. The client_id is named client_id, not audience. Today it takes the access token's TokenValidationConfig and silently ignores required_binding, dpop and token_issuers; an ID Token arrives with no presentation, and its iss must be the server's own issuer.",
     "DEPARTS from today (owner, 2026-12-24): leeway defaults to 0 and has a maximum of 300 seconds; a larger value is invalid_argument. Today the default is null, which also means 0, and there is no maximum.",
@@ -99,22 +100,10 @@
           "description": "The client's own client_id, which aud must contain."
         },
         "issuer": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "\\S"
-              }
-            }
-          ],
-          "description": "Key mode: the issuer, or the list of issuers, iss must equal."
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Key mode: the one issuer iss must equal exactly. A list is refused by this type."
         },
         "algorithms": {
           "x-opaque": "algorithm policy (identity-brain#191): the algorithms a signature may be verified with and the key-strength floors. Absent: the documented default policy, which has no HMAC algorithm. It can never allow none"
@@ -460,7 +449,7 @@
       "returns": "#/types/IdTokenClaims",
       "steps": [
         {
-          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. client_id is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback, and no key or issuer on the config. Key mode has a key and an issuer; an issuer list is not empty and has no blank entry. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. nonce is not an empty string and a RefreshNonce's original is not empty. access_token comes with access_token_issued_with_id_token and code with code_issued_with_id_token, and neither flag comes alone.",
+          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. client_id is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback, and no key or issuer on the config. Key mode has a key and an issuer; the issuer is one non-blank string, never a list. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. nonce is not an empty string and a RefreshNonce's original is not empty. access_token comes with access_token_issued_with_id_token and code with code_issued_with_id_token, and neither flag comes alone.",
           "raised": [
             "invalid_argument",
             "https_required"
@@ -484,11 +473,14 @@
           ]
         },
         {
-          "does": "Discovery mode only. Get the metadata document for issuer under the discovery policy: from the cache when it holds an unexpired one admitted under the same policy and transport trust, otherwise by the steps of get_discovery_document (discovery.json), storing a document the server allows to be cached. Concurrent misses make one request. A document that cannot be fetched is discovery_unavailable; one that fails a check is discovery_invalid; one whose issuer is not the requested issuer is issuer_mismatch, as get_discovery_document raises it.",
+          "does": "Discovery mode only. Get the metadata document for issuer under the discovery policy: from the cache when it holds an unexpired one admitted under the same policy and transport trust, otherwise by the steps of get_discovery_document (discovery.json), storing a document the server allows to be cached. Concurrent misses make one request. A document that cannot be fetched is discovery_unavailable; one that fails a check is discovery_invalid; one that fails a security check is raised with the kind get_discovery_document raises: issuer_mismatch, https_required for an advertised URL, and authority_mismatch or internal_endpoint under the discovery policy.",
           "raised": [
             "discovery_unavailable",
             "discovery_invalid",
-            "issuer_mismatch"
+            "issuer_mismatch",
+            "https_required",
+            "authority_mismatch",
+            "internal_endpoint"
           ],
           "spec": [
             {

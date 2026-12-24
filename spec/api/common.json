@@ -33,7 +33,8 @@
     "Client authentication and token binding are two independent values on every request (design.md 4.3). Neither is ever derived from the other.",
     "x-opaque: a language-native object, described in words; not serialized. x-secret: never printed or logged. x-guarded: reading the field on a failed result is an error.",
     "A client assertion's audience is the authorization server's issuer identifier. A protocol request has no issuer of its own, so the caller states `audience` on the assertion type; a flow fills it from its configured issuer.",
-    "TLS: every endpoint address must be an absolute https URL. The single exception is the allow_http_on_loopback opt-in on the HTTP client's configuration, for local test servers (owner's decision, 2026-12-24). No request type, policy or other option carries its own switch. Loopback means the hosts 127.0.0.1, [::1] and localhost."
+    "TLS: every endpoint address must be an absolute https URL. The single exception is the allow_http_on_loopback opt-in on the HTTP client's configuration, for local test servers (owner's decision, 2026-12-24). No request type, policy or other option carries its own switch. Loopback means the hosts 127.0.0.1, [::1] and localhost.",
+    "if_bearer is not part of ClientBinding (changed 2026-12-24): UserInfo and pushed authorization requests take a binding and receive no token_type, so the choice would do nothing there."
   ],
   "types": {
     "ClientSecret": {
@@ -197,14 +198,14 @@
       ]
     },
     "BearerTokenPolicy": {
-      "description": "What to do when a DPoP request is answered with a token_type that is not DPoP. RFC 9449 section 5 leaves it to the application, so the caller states it; there is no default.",
+      "description": "What to do when a DPoP proof was sent and the token response says token_type Bearer (RFC 9449 section 5 leaves this to the application). reject: raise token_not_dpop_bound. accept: return the token with dpop_bound false. No default. The field if_bearer is required exactly when the request's binding has a dpop_key, and is refused without one. It exists only on requests whose response carries a token_type, and on the flow's client configuration.",
       "enum": [
         "reject",
         "accept"
       ]
     },
     "ClientBinding": {
-      "description": "How issued tokens are tied to a key the client holds: a DPoP key, a client certificate, or both. Never derived from the client authentication.",
+      "description": "The key or keys issued tokens are tied to: a DPoP key, a client certificate, or both. Never derived from the client authentication. It says nothing about what to do when the server answers Bearer: that choice (BearerTokenPolicy) is a separate field, if_bearer, on the requests that receive a token_type and on the flow's client configuration, so it never appears where it would do nothing.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -215,9 +216,6 @@
         },
         "certificate": {
           "$ref": "#/types/ClientCertificate"
-        },
-        "if_bearer": {
-          "$ref": "#/types/BearerTokenPolicy"
         }
       },
       "anyOf": [
@@ -231,15 +229,7 @@
             "certificate"
           ]
         }
-      ],
-      "dependencies": {
-        "dpop_key": [
-          "if_bearer"
-        ],
-        "if_bearer": [
-          "dpop_key"
-        ]
-      }
+      ]
     },
     "HttpClient": {
       "x-opaque": "The HTTP transport. Optional on every networked call; when absent the library's default connection pool is used. It holds no cache and no memory of any answer. Its configuration carries the one transport-wide security opt-in, allow_http_on_loopback (default false): when true, an endpoint address may use plain http if its host is 127.0.0.1, [::1] or localhost, on any port, including for a request that carries a DPoP proof. When false, or for any other host, an http address is a configuration error (https_required) raised before any request. The library's default client has it false, so using it needs a client the caller built."

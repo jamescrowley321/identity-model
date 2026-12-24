@@ -26,9 +26,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         }
       },
       "outcome": {
@@ -57,9 +57,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         },
         "allow_http_on_loopback": true
       },
@@ -85,9 +85,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         },
         "metadata": {
           "is_successful": true,
@@ -147,9 +147,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         },
         "metadata": {
           "is_successful": true,

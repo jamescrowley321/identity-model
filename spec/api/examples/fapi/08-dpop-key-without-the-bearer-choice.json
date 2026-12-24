@@ -2,7 +2,7 @@
   "$schema": "../../examples.schema.json",
   "capability": "fapi",
   "name": "dpop-key-without-the-bearer-choice",
-  "summary": "A DPoP binding that does not say what to do with a bearer answer.",
+  "summary": "A DPoP binding with no if_bearer beside it, and an if_bearer beside a certificate binding.",
   "shows": [
     "The one way these validators raise: a value that is not a configuration at all."
   ],
@@ -26,7 +26,33 @@
         "raised": {
           "kind": "invalid_argument",
           "at_step": 1,
-          "why": "Not a FAPI violation but an invalid binding, under FAPI or not: the choice has no default (design.md 4.10). The input also fails the ClientBinding schema."
+          "why": "Not a FAPI violation but an incomplete configuration, under FAPI or not: the choice has no default (design.md 4.10). if_bearer is required when binding has a dpop_key."
+        }
+      }
+    },
+    {
+      "operation": "validate_fapi_client_config",
+      "inputs": {
+        "issuer": "https://op.example",
+        "client_auth": {
+          "private_key": "<client signing key, P-256>",
+          "algorithm": "ES256",
+          "audience": "https://op.example",
+          "kid": "rp-2026-11"
+        },
+        "binding": {
+          "certificate": {
+            "certificate_path": "/etc/rp/client.crt",
+            "private_key_path": "/etc/rp/client.key"
+          }
+        },
+        "if_bearer": "reject"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "No DPoP proof is sent, so there is no bearer answer to decide about. if_bearer is refused where it would do nothing."
         }
       }
     }

@@ -90,6 +90,7 @@
     "Loopback means the same thing here, in fapi.json and in fapi-profile.json: the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port. The conformance harness's redirect, http://localhost:8888/callback, is one.",
     "DEPARTS: when scope contains openid and response_type includes id_token, nonce is required (invalid_argument). Today no nonce is asked for. Rule: OIDC Core sections 3.2.2.1 and 3.3.2.1 mark nonce REQUIRED when an ID Token is returned from the authorization endpoint.",
     "DEPARTS: the absolute-URI check is more than 'has a scheme'. Today 'https:' alone, a URI with whitespace, and javascript:alert(1) pass (core/validators.py:59). Rule: RFC 6749 section 3.1.2 requires an absolute URI as RFC 3986 section 4.3 defines it; RFC 8252 section 7.1 describes the private-use scheme of a native application as a reversed domain name.",
+    "DEPARTS: in build_authorization_url an empty state or an empty nonce, when given, is invalid_argument. Today each is sent as an empty parameter (core/authorize_url.py:135-138), which looks like protection and is none. Rule: a value that is present must be usable; RFC 6749 section 10.12 asks for a non-guessable state value, which an empty one is not. Absent is still allowed where it is today.",
     "DEPARTS: endpoints must be absolute https URLs; anything else is https_required. Today any non-empty string is accepted. Rule: RFC 6749 section 3.1, the authorization server MUST require TLS on the authorization endpoint. The one exception (owner, 2026-12-24) is the opt-in allow_http_on_loopback, default false: plain http to the hosts 127.0.0.1, [::1] or localhost, any port, for a local test server.",
     "allow_http_on_loopback is an input of each builder because a builder makes no request and so has no HTTP client to read the setting from. It mirrors, with the same meaning, the setting of that name on the HTTP client's configuration (common.json), which is the only http switch a networked call has. https_required is the kind used everywhere for this refusal.",
     "The endpoint's scheme and the redirect URI's scheme are separate matters. allow_http_on_loopback is about the endpoint. An http redirect URI follows RFC 8252 and allow_http_redirect_uri, as before; loopback means the same three hosts in both.",
@@ -275,15 +276,20 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "minLength": 1
           },
           "required": "optional",
           "default": null,
-          "summary": "Absent: no state parameter is sent.",
+          "summary": "Absent: no state parameter is sent. Given and empty: invalid_argument.",
           "spec": [
             {
               "ref": "RFC 6749 \u00a74.1.1",
               "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.1"
+            },
+            {
+              "ref": "RFC 6749 \u00a710.12",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-10.12"
             }
           ]
         },
@@ -295,7 +301,7 @@
           },
           "required": "conditional",
           "condition": "scope contains openid and response_type includes id_token",
-          "missing": "Raised: invalid_argument. Otherwise optional: absent, no nonce parameter is sent.",
+          "missing": "Raised: invalid_argument. Otherwise optional: absent, no nonce parameter is sent. Given and empty: invalid_argument.",
           "spec": [
             {
               "ref": "OIDC Core 1.0 \u00a73.2.2.1",
@@ -402,7 +408,7 @@
       "returns": "#/types/AuthorizationUrl",
       "steps": [
         {
-          "does": "Require authorization_endpoint, client_id, redirect_uri and response_type to be non-empty strings, and scope to be stated: a non-empty string or an explicit null. A null or a value of another type is never turned into text.",
+          "does": "Require authorization_endpoint, client_id, redirect_uri and response_type to be non-empty strings, and scope to be stated: a non-empty string or an explicit null. state and nonce, when given, must be non-empty strings: a value that is present must be usable. A null or a value of another type is never turned into text.",
           "raised": [
             "invalid_argument"
           ],
@@ -410,6 +416,10 @@
             {
               "ref": "RFC 6749 \u00a74.1.1",
               "url": "https://www.rfc-editor.org/rfc/rfc6749#section-4.1.1"
+            },
+            {
+              "ref": "RFC 6749 \u00a710.12",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-10.12"
             }
           ]
         },

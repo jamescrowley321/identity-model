@@ -1,0 +1,34 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-request",
+  "name": "asking-for-a-nonce",
+  "summary": "A resource server that enforces a DPoP nonce refuses a proof that has none and supplies one.",
+  "shows": [
+    "verify_dpop_proof raised nonce_mismatch; the server answers use_dpop_nonce and sends the nonce in a DPoP-Nonce header. 4.x answered invalid_dpop_proof and sent no nonce.",
+    "The client retries with the nonce in its proof (userinfo.json does this inside get_userinfo)."
+  ],
+  "calls": [
+    {
+      "operation": "build_www_authenticate_challenge",
+      "inputs": {
+        "required_binding": "dpop",
+        "reason": "use_dpop_nonce",
+        "presented_scheme": "DPoP",
+        "dpop_algorithms": [
+          "ES256",
+          "PS256"
+        ],
+        "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v"
+      },
+      "outcome": {
+        "returned": {
+          "status": 401,
+          "www_authenticate": [
+            "DPoP error=\"use_dpop_nonce\", algs=\"ES256 PS256\""
+          ],
+          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v"
+        }
+      }
+    }
+  ]
+}

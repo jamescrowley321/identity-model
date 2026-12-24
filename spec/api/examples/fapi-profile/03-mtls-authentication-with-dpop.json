@@ -26,9 +26,9 @@
             "method": "tls_client_auth"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         }
       },
       "outcome": {
@@ -54,9 +54,9 @@
             "method": "tls_client_auth"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         },
         "metadata": {
           "is_successful": true,

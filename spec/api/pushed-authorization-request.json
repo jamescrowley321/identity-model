@@ -81,7 +81,7 @@
     "DEPARTS: when client_auth is mTLS and binding names a certificate, the two must be the same certificate, or the call raises invalid_argument: a TLS connection presents one (design.md 4.3; design-python-api.md 3.1). Today there is one mtls field, so the case cannot arise.",
     "Kept from today: any 2xx status is success (RFC 9126 section 2.2 specifies 201); the proof and the client assertion are made anew for every attempt, each with its own jti.",
     "The dpop_jkt authorization parameter (RFC 9449 section 10.1) is not supported; the DPoP header on the pushed request names the key (client authentication and token binding gap 14, additive in 5.1).",
-    "UNSURE: binding is the shared ClientBinding, whose schema requires if_bearer with a dpop_key. This endpoint returns no token_type, so if_bearer has nothing to act on here: an option that does nothing (design.md 4.10). Should requests that are not token requests take a binding type without it?",
+    "binding is the shared ClientBinding: a DPoP key, a certificate, or both. The request has no if_bearer field, because this endpoint returns no token_type for the choice to act on (common.json, changed 2026-12-24).",
     "UNSURE: request_uri is marked x-secret because today's response redacts it from its printed form (core/models.py:1365). The value also goes into a front-channel URL.",
     "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
     "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
@@ -378,7 +378,7 @@
       "returns": "#/types/PushedAuthorizationResponse",
       "steps": [
         {
-          "does": "Check the inputs. Both forms: address is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; client_id is a non-empty string; client_auth carries its credential and, for an assertion, its audience; a DPoP key comes with if_bearer; an mTLS client_auth and a binding certificate are the same certificate. Plain: redirect_uri, scope and response_type are non-empty strings; no whitespace or control character in redirect_uri or in any resource; code_challenge and code_challenge_method are both set or both absent, and the method is S256; max_age is not negative. Signed: request is not blank. A wrong type or an empty required value is refused here and is never a returned failure.",
+          "does": "Check the inputs. Both forms: address is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; client_id is a non-empty string; client_auth carries its credential and, for an assertion, its audience; an mTLS client_auth and a binding certificate are the same certificate. Plain: redirect_uri, scope and response_type are non-empty strings; no whitespace or control character in redirect_uri or in any resource; code_challenge and code_challenge_method are both set or both absent, and the method is S256; max_age is not negative. Signed: request is not blank. A wrong type or an empty required value is refused here and is never a returned failure.",
           "raised": [
             "https_required",
             "invalid_argument"

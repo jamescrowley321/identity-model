@@ -43,9 +43,11 @@
     "One call fetches one document and remembers nothing. Caching belongs to the validation calls, which take a cache (token-validation.json).",
     "Source: spec/contract/discovery.json and py/src/py_identity_model at release/v5 17c55029 (sync/discovery.py, core/discovery_policy.py, core/response_processors.py:178, core/validators.py, core/error_handlers.py:83), read 2026-12-24.",
     "DEPARTS from today: a bad issuer (empty, not an http or https URL with a host, a query or fragment, a well-known URL) is raised as invalid_configuration before any request. Today it is returned as error_kind invalid_configuration. Rule: a caller mistake is raised (design.md 4.4).",
-    "DEPARTS from today: a plaintext issuer URL is raised as https_required before any request. Today it is returned. Same rule. A plaintext URL the document advertises is judged by the same rule and is returned as https_required: it is the server's document that is wrong, and this call has a result to say so on.",
+    "DEPARTS from today: a plaintext issuer URL is raised as https_required before any request. Today it is returned. Same rule. A plaintext URL the document advertises is judged by the same rule and is raised as https_required too (next note).",
     "DEPARTS from today (owner, 2026-12-24): a document whose issuer is not the requested issuer is a failed security check and is raised as issuer_mismatch, with both values as detail. Today it is returned. The result loses requested_issuer and returned_issuer.",
-    "DEPARTS from today: DiscoveryErrorKind, the returned kinds, has seven members, not nine: invalid_configuration and issuer_mismatch are only raised. An advertised endpoint with no host or a scheme other than http or https is returned as invalid_document; today it is returned as invalid_configuration (core/error_handlers.py:95). This contradicts design-python-api.md 4.1 and 6.2, which list DiscoveryErrorKind as unchanged with nine members.",
+    "The split between returned and raised (owner, 2026-12-24). RETURNED, as error_kind, is what the server or the network got wrong with no security meaning: the transport failed, the status is not 2xx, the body is not JSON, a required member is missing, a member has a malformed value. RAISED is every failed security check on the document, because information that fails validation MUST NOT be used (OIDC Discovery 1.0 section 4.3) and a returned result can be read without looking at its error: the issuer is not the requested one (issuer_mismatch), an advertised URL is not https and the loopback opt-in does not cover it (https_required), with require_same_authority an endpoint is off the issuer's authority (authority_mismatch), an mtls alias points at an internal address (internal_endpoint).",
+    "DEPARTS from today (owner, 2026-12-24): an advertised URL that is not https is raised as https_required; today it is returned. With require_same_authority, an endpoint on another authority is raised as authority_mismatch; today it is returned as invalid_document. An mtls_endpoint_aliases URL whose host is an internal address is raised as internal_endpoint; today it is returned as invalid_document. authority_mismatch and internal_endpoint are new kind names.",
+    "DEPARTS from today: DiscoveryErrorKind, the returned kinds, has six members, not nine: invalid_configuration, issuer_mismatch and https_required are only raised. An advertised endpoint that is not an absolute http or https URL with a host is a malformed value and is returned as invalid_document; today it is returned as invalid_configuration (core/error_handlers.py:95). This contradicts design-python-api.md 4.1 and 6.2, which list DiscoveryErrorKind as unchanged with nine members.",
     "DEPARTS from today (owner, 2026-12-24): DiscoveryPolicy has no require_https and no allow_http_on_loopback; no request or policy carries an http switch. Every URL this call fetches, and every URL the document advertises, is an absolute https URL. The one exception is allow_http_on_loopback on the HTTP client's configuration (common.json HttpClient), default false: with it, a URL may be plain http when its host is 127.0.0.1, [::1] or localhost, on any port. Today require_https=false accepts http anywhere, http on loopback is allowed by default, and loopback means all of 127.0.0.0/8.",
     "DEPARTS from today: DiscoveryPolicy has no validate_issuer. It did nothing: the document's issuer must equal the requested issuer, which has already passed the same URL checks in steps 1 and 2. A document whose issuer is malformed is now issuer_mismatch, where today it could be https_required or invalid_configuration.",
     "DEPARTS from today: DiscoveryPolicy has no validate_endpoints. It turned off two things at once. One is a MUST and now always runs: every advertised endpoint is an absolute URL, https (OIDC Discovery 1.0 section 3) or http on loopback when the HTTP client allows that. The other is the same-authority rule, which is hardening beyond the specification and is now its own field, require_same_authority.",
@@ -157,13 +159,12 @@
       }
     },
     "DiscoveryErrorKind": {
-      "description": "Why the server or the network did not give a usable document. unexpected_status: a status that is not 2xx, a refused redirect included. network_error: the transport failed. invalid_json: the body is not a JSON object. missing_fields: a required field is absent, null or empty. https_required: a URL in the document is not https. invalid_document: any other check of the document failed. unexpected_error: an unclassified failure. A document from the wrong issuer is not here: it is raised.",
+      "description": "Why the server or the network did not give a usable document. unexpected_status: a status that is not 2xx, a refused redirect included. network_error: the transport failed. invalid_json: the body is not a JSON object. missing_fields: a required field is absent, null or empty. invalid_document: a member has a malformed value. unexpected_error: an unclassified failure. A failed security check is not here: the wrong issuer, an advertised URL that is not https, an endpoint off the required authority and an internal alias address are raised.",
       "enum": [
         "unexpected_status",
         "network_error",
         "invalid_json",
         "missing_fields",
-        "https_required",
         "invalid_document",
         "unexpected_error"
       ]
@@ -810,9 +811,11 @@
           ]
         },
         {
-          "does": "Each of jwks_uri, authorization_endpoint, token_endpoint, userinfo_endpoint, registration_endpoint, introspection_endpoint, end_session_endpoint and pushed_authorization_request_endpoint that is present is an absolute URL with a host, and is https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback. No policy field turns this off.",
+          "does": "Each of jwks_uri, authorization_endpoint, token_endpoint, userinfo_endpoint, registration_endpoint, introspection_endpoint, end_session_endpoint and pushed_authorization_request_endpoint that is present is an absolute URL with a host, and is https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback. No policy field turns this off. A value that is not an absolute URL with a host is malformed and returned; a URL the scheme rule refuses is a failed security check and raised.",
+          "raised": [
+            "https_required"
+          ],
           "returned": [
-            "https_required",
             "invalid_document"
           ],
           "spec": [
@@ -822,15 +825,23 @@
           ]
         },
         {
-          "does": "With policy.require_same_authority: each of those endpoints is on the issuer's authority or on one the policy names.",
-          "returned": [
-            "invalid_document"
+          "does": "With policy.require_same_authority: each of those endpoints is on the issuer's authority or on one the policy names. One that is not is a failed security check and raised, naming the member and its authority.",
+          "raised": [
+            "authority_mismatch"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Discovery 1.0 \u00a74.3"
+            }
           ]
         },
         {
-          "does": "Each mtls_endpoint_aliases URL: the same scheme rule, and a host that is not an internal address literal in any encoding (loopback only with policy.allow_loopback_endpoints). Its authority may differ from the issuer's.",
-          "returned": [
+          "does": "Each mtls_endpoint_aliases URL: the same scheme rule, and a host that is not an internal address literal in any encoding (loopback only with policy.allow_loopback_endpoints). Its authority may differ from the issuer's. A value that is not an absolute URL is malformed and returned; the scheme rule and the internal address rule are security checks and raised.",
+          "raised": [
             "https_required",
+            "internal_endpoint"
+          ],
+          "returned": [
             "invalid_document"
           ],
           "spec": [

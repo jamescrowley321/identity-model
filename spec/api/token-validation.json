@@ -50,6 +50,7 @@
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "Source: spec/contract/jwt-validation.json, spec/contract/claims-validators.json and py/src/py_identity_model at release/v5 17c55029 (sync/token_validation.py:472-616, core/token_validation_logic.py, core/jwt_helpers.py, core/validators.py:238, core/claims_validation.py), read 2026-12-24.",
     "validate_token is for access tokens. ID Tokens and Logout Tokens have their own calls, which run the same steps for the signature and add their own rules (id-token-validation.json, logout-token-validation.json). Each call has its own config type with only the fields it reads; TokenValidationConfig here is the access token's.",
+    "DEPARTS from today (owner, 2026-12-24): TokenValidationConfig.required_binding has no default. The caller states none, dpop or mtls; a config without it is invalid_argument before any request. Today it defaults to none, so a resource server accepts bearer tokens without having said so.",
     "The access token profile is a required choice with no default (owner, 2026-12-24). rfc9068: the token is a JWT access token of RFC 9068, so typ must be at+jwt and the seven claims of section 2.2 must be present. generic: a JWT access token of a server that does not follow RFC 9068; typ is checked against the list of known other kinds, and the caller may add reject_id_token_claims.",
     "The trusted-audience rule. An access token passes the audience check when aud contains the configured audience; its other audiences are not this resource server's business. An ID Token or a Logout Token must also carry no audience the client does not trust: every aud value is the client_id or a member of trusted_audiences (OIDC Core 1.0 section 3.1.3.7 step 3). trusted_audiences only adds to the client_id; an empty list does not turn the rule off.",
     "Kinds are the lower-case values of Python's TokenValidationErrorKind where it has one (alg_none, invalid_algorithm, invalid_signature, invalid_expiration, invalid_issued_at, invalid_issuer, invalid_audience, invalid_subject, key_selection, nonce_mismatch, invalid_at_hash, invalid_c_hash). invalid_expiration covers a missing, non-numeric and past exp; invalid_issued_at covers a missing or non-numeric iat and an iat or nbf in the future. Where failures share key_selection or the catch-all id_token_validation, the names of spec/contract are used (malformed, token_type, weak_key, key_not_found, ambiguous_key, key_alg_mismatch, claims_validation). New names, because design.md 4.4 gives every failed check a kind and today these have only the catch-all: missing_claim, unsupported_critical_header.",
@@ -98,7 +99,8 @@
       "type": "object",
       "required": [
         "perform_disco",
-        "audience"
+        "audience",
+        "required_binding"
       ],
       "additionalProperties": false,
       "properties": {
@@ -207,7 +209,7 @@
               "$ref": "resource-server-binding.json#/types/TokenBinding"
             }
           ],
-          "default": "none"
+          "description": "Required, with no default: none, dpop or mtls. Missing is invalid_argument before any request."
         },
         "dpop": {
           "$ref": "resource-server-binding.json#/types/DPoPVerificationOptions",
@@ -365,7 +367,7 @@
       "returns": "#/types/Claims",
       "steps": [
         {
-          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. audience is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback, and no key or issuer on the config. Key mode has a key and an issuer; an issuer list is not empty and has no blank entry. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. token_issuers is not empty, is discovery mode only, and comes with at most one allowed_issuers entry. profile is stated, and reject_id_token_claims comes only with generic. required_binding dpop comes with dpop options, and a required binding comes with a presentation.",
+          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. audience is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback, and no key or issuer on the config. Key mode has a key and an issuer; an issuer list is not empty and has no blank entry. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. token_issuers is not empty, is discovery mode only, and comes with at most one allowed_issuers entry. profile is stated, and reject_id_token_claims comes only with generic. required_binding is stated as none, dpop or mtls; there is no default. required_binding dpop comes with dpop options, and a required binding comes with a presentation.",
           "raised": [
             "invalid_argument",
             "https_required"
@@ -387,11 +389,14 @@
           ]
         },
         {
-          "does": "Discovery mode only. Get the metadata document for issuer under the discovery policy: from the cache when it holds an unexpired one admitted under the same policy and transport trust, otherwise by the steps of get_discovery_document (discovery.json), storing a document the server allows to be cached. Concurrent misses make one request. A document that cannot be fetched is discovery_unavailable; one that fails a check is discovery_invalid; one whose issuer is not the requested issuer is issuer_mismatch, as get_discovery_document raises it.",
+          "does": "Discovery mode only. Get the metadata document for issuer under the discovery policy: from the cache when it holds an unexpired one admitted under the same policy and transport trust, otherwise by the steps of get_discovery_document (discovery.json), storing a document the server allows to be cached. Concurrent misses make one request. A document that cannot be fetched is discovery_unavailable; one that fails a check is discovery_invalid; one that fails a security check is raised with the kind get_discovery_document raises: issuer_mismatch, https_required for an advertised URL, and authority_mismatch or internal_endpoint under the discovery policy.",
           "raised": [
             "discovery_unavailable",
             "discovery_invalid",
-            "issuer_mismatch"
+            "issuer_mismatch",
+            "https_required",
+            "authority_mismatch",
+            "internal_endpoint"
           ],
           "spec": [
             {

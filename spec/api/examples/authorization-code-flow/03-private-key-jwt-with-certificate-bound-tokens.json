@@ -24,7 +24,8 @@
               "certificate_path": "/etc/rp/client.pem",
               "private_key_path": "/etc/rp/client.key"
             }
-          }
+          },
+          "scope": "openid"
         },
         "cache": "<validation cache>"
       },

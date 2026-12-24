@@ -10,7 +10,8 @@
         "jwt": "<JWT: header {alg PS256, typ logout+jwt, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "https://api.example"
+          "audience": "https://api.example",
+          "required_binding": "none"
         },
         "profile": "generic",
         "issuer": "https://op.example",

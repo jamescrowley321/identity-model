@@ -1,0 +1,61 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-url",
+  "name": "empty-state-or-nonce",
+  "summary": "A caller's state generator returned an empty string, and another's nonce did.",
+  "shows": [
+    "Leaving state out is still allowed in this layer; the third call sends none. The flow always generates one (authorization-code-flow.json)."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "state": ""
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "state is given and empty. Today the URL carries state= with no value, and the callback's empty state would compare equal to it."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "state": "kP9s-2Lm",
+        "nonce": ""
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "nonce is given and empty."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "https://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid"
+      },
+      "outcome": {
+        "returned": {
+          "url": "https://op.example/authorize?client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid&response_type=code"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dynamic-registration",
+  "name": "redirect-uri-with-a-fragment",
+  "summary": "The caller registers a redirect URI that ends in a fragment.",
+  "shows": [
+    "4.x sent it. The kind is the one build_authorization_url raises for the same mistake."
+  ],
+  "calls": [
+    {
+      "operation": "register_client",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/register",
+          "redirect_uris": [
+            "https://rp.example/callback#done"
+          ],
+          "grant_types": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types": [
+            "code"
+          ],
+          "client_name": "Example RP",
+          "token_endpoint_auth_method": "private_key_jwt",
+          "jwks_uri": "https://rp.example/jwks.json",
+          "extra_metadata": {
+            "subject_type": "pairwise"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "uri_has_fragment",
+          "at_step": 2,
+          "why": "RFC 6749 section 3.1.2: The endpoint URI MUST NOT include a fragment component. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

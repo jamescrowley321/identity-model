@@ -1,0 +1,73 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "local-test-server-on-plain-http",
+  "summary": "A resource server under test on http://localhost:8000 verifies a proof made for that address.",
+  "shows": [
+    "Without allow_http_on_loopback the http URL is refused before the proof is read. With it, the proof is verified as any other; its htu is the http address.",
+    "The input mirrors the HTTP client setting; a production deployment leaves it false."
+  ],
+  "calls": [
+    {
+      "operation": "verify_dpop_proof",
+      "inputs": {
+        "proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu http://localhost:8000/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>",
+        "request": {
+          "method": "GET",
+          "url": "http://localhost:8000/accounts",
+          "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+          "expected_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+        },
+        "options": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "max_future_seconds": 5
+        },
+        "now": 1798153204
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "The URL is plain http and allow_http_on_loopback is false."
+        }
+      }
+    },
+    {
+      "operation": "verify_dpop_proof",
+      "given": "The replay cache answers recorded.",
+      "inputs": {
+        "proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu http://localhost:8000/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>",
+        "request": {
+          "method": "GET",
+          "url": "http://localhost:8000/accounts",
+          "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+          "expected_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+        },
+        "options": {
+          "replay_cache": "<replay cache shared by the API's processes>",
+          "max_age_seconds": 60,
+          "max_future_seconds": 5
+        },
+        "allow_http_on_loopback": true,
+        "now": 1798153204
+      },
+      "outcome": {
+        "returned": {
+          "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+          "jti": "e1j3V_bKic8-LAEB",
+          "htm": "GET",
+          "htu": "http://localhost:8000/accounts",
+          "iat": 1798153200,
+          "public_jwk": {
+            "kty": "EC",
+            "crv": "P-256",
+            "x": "l8tFrhx-34tV3hRICRDY9zCkDlpBhF42UQUfWVAWBFs",
+            "y": "9VE4jf_Ok_o64zbTTlcuNJajHmt6v9TDVrU0CdvGRDA"
+          },
+          "nonce": null
+        }
+      }
+    }
+  ]
+}

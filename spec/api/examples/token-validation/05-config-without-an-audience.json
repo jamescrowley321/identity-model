@@ -13,7 +13,8 @@
       "inputs": {
         "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
         "token_validation_config": {
-          "perform_disco": true
+          "perform_disco": true,
+          "required_binding": "none"
         },
         "issuer": "https://op.example",
         "cache": "<validation cache>"

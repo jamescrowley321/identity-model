@@ -58,6 +58,8 @@
     "DEPARTS: extra_metadata may not name a field the request has (redirect_uris, response_types, grant_types, application_type, contacts, client_name, logo_uri, client_uri, policy_uri, tos_uri, token_endpoint_auth_method, scope, jwks_uri); one that does raises invalid_argument. Today extra_metadata is merged last and silently replaces the typed field (identity-model#1325). This is register_client's rule; update_client has no extra_metadata.",
     "DEPARTS: an empty redirect_uris raises invalid_argument unless grant_types is stated and names neither authorization_code nor implicit. Today an empty list is sent. RFC 7591 section 2: 'clients using flows with redirection MUST register their redirection URI values', and of grant_types, 'If omitted, the default behavior is that the client will use only the \"authorization_code\" Grant Type.' (identity-model#1325).",
     "DEPARTS: a 2xx answer whose client_id is not a non-empty JSON string is invalid_response. Today a number such as 123 is accepted and put on the result (identity-model#1325). RFC 7591 section 3.2.1: client_id is REQUIRED and is a string.",
+    "DEPARTS: each registered redirect URI must be an absolute URI (not_absolute_uri) with no fragment, not even an empty one (uri_has_fragment), in register_client's redirect_uris and in update_client's metadata.redirect_uris. Today any string is sent. RFC 6749 section 3.1.2: 'The redirection endpoint URI MUST be an absolute URI' and 'The endpoint URI MUST NOT include a fragment component.' The kinds are the ones the URL builders raise (authorization-url.json). A loopback http redirect URI for a native app is allowed, as there (RFC 8252).",
+    "DEPARTS: a 2xx answer that carries client_secret without client_secret_expires_at is invalid_response. Today client_secret_expires_at is read when present and nothing requires it. RFC 7591 section 3.2.1: client_secret_expires_at is 'REQUIRED if \"client_secret\" is issued.'",
     "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
     "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
     "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
@@ -485,6 +487,19 @@
           ]
         },
         {
+          "does": "Each redirect URI must be an absolute URI with no fragment, not even an empty one.",
+          "raised": [
+            "not_absolute_uri",
+            "uri_has_fragment"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+            }
+          ]
+        },
+        {
           "does": "POST a JSON body with every metadata field that is set and the members of extra_metadata, Accept application/json, and the initial access token as a bearer token when set.",
           "returned": [
             "network_error"
@@ -514,7 +529,7 @@
           ]
         },
         {
-          "does": "Any 2xx status is success. The body must be a JSON object whose client_id is a non-empty JSON string (a number is refused); it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
+          "does": "Any 2xx status is success. The body must be a JSON object whose client_id is a non-empty JSON string (a number is refused), and one that carries client_secret must carry client_secret_expires_at; it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
           "returned": [
             "invalid_response"
           ],
@@ -587,7 +602,7 @@
           ]
         },
         {
-          "does": "Any 2xx status is success. The body must be a JSON object whose client_id is a non-empty JSON string (a number is refused); it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
+          "does": "Any 2xx status is success. The body must be a JSON object whose client_id is a non-empty JSON string (a number is refused), and one that carries client_secret must carry client_secret_expires_at; it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
           "returned": [
             "invalid_response"
           ],
@@ -644,6 +659,19 @@
           ]
         },
         {
+          "does": "Each member of metadata.redirect_uris must be an absolute URI with no fragment, not even an empty one.",
+          "raised": [
+            "not_absolute_uri",
+            "uri_has_fragment"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 6749 \u00a73.1.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
+            }
+          ]
+        },
+        {
           "does": "PUT a JSON body: the metadata object with client_id set to request.client_id and without registration_access_token, registration_client_uri, client_secret_expires_at and client_id_issued_at, which an update MUST NOT include. The registration access token is the bearer token.",
           "returned": [
             "network_error"
@@ -669,7 +697,7 @@
           ]
         },
         {
-          "does": "Any 2xx status is success. The body must be a JSON object whose client_id is a non-empty JSON string (a number is refused); it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
+          "does": "Any 2xx status is success. The body must be a JSON object whose client_id is a non-empty JSON string (a number is refused), and one that carries client_secret must carry client_secret_expires_at; it becomes metadata, and client_id, client_secret, client_id_issued_at, client_secret_expires_at, registration_access_token and registration_client_uri are read from it.",
           "returned": [
             "invalid_response"
           ],

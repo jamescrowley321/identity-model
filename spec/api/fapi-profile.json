@@ -41,11 +41,11 @@
     "Two operations, because half of the profile can be checked before any request and half only after the metadata is read. validate_fapi_profile_client is what start_authorization's step 1 applies; validate_fapi_profile_server is what its step 2 applies.",
     "Closes gap 1 of the client authentication and token binding gap table, and identity-model#1083. All four pairings of Security Profile section 5.3.3.1 items 1 and 2 are valid: private_key_jwt with DPoP, private_key_jwt with a certificate-bound token, mTLS with a certificate-bound token, mTLS with DPoP; and a binding may be both. (a) private_key_jwt with a certificate could not be written; (b) mTLS with DPoP was refused with mtls_with_dpop; (c) a private_key_jwt client was refused when the server did not advertise DPoP, though it might bind by certificate; (d) an mTLS client was refused when the server did not advertise certificate-bound tokens, though it might bind by DPoP. Steps 2 and 3 of each operation read one field each and never the other.",
     "identity-model#1083 proposed an optional binding field defaulting to today's derivation. design.md 4.3 rules that out: there is no default and no derivation. A client with mTLS authentication and no binding is a violation (sender_constraint_missing), not a certificate-bound client by implication.",
-    "if_bearer is accepted only as reject. FAPI 2.0 requires sender-constrained access tokens, so the protection matters and RFC 9449 section 5 says the response MUST be discarded. The profile does not set it for the caller: accept is a violation (bearer_token_accepted), and leaving it out is invalid_argument as it is everywhere (design.md 4.10).",
+    "if_bearer is the field beside binding on the client configuration (common.json BearerTokenPolicy), not a member of it; the profile reads it from there. It is accepted only as reject. FAPI 2.0 requires sender-constrained access tokens, so the protection matters and RFC 9449 section 5 says the response MUST be discarded. The profile does not set it for the caller: accept is a violation (bearer_token_accepted), and leaving it out is invalid_argument as it is everywhere (design.md 4.10).",
     "client_secret_jwt, supported in 5.0 by the owner's decision of 2026-12-24, is rejected like a client secret: section 5.3.3.1 item 2 allows only mTLS and private_key_jwt.",
     "DEPARTS: today FAPI2ClientProfile is a client. It takes the discovery document and one client_auth field, derives the binding (core/fapi.py:1150, :619), and has six request-building and checking methods. In 5.0 it is two booleans; the pair is on ClientConfig; the methods are removed, including validate_callback_issuer, which returned early on an error response (callback gap 1).",
     "DEPARTS: today the profile requires DPoP of a private_key_jwt client and certificate-bound tokens of an mTLS client. In 5.0 the server-support checks follow binding alone.",
-    "DEPARTS: today the profile sets require_dpop_token_type itself. In 5.0 the caller states if_bearer reject and the profile checks that it did.",
+    "DEPARTS: today the profile sets require_dpop_token_type itself. In 5.0 the caller states if_bearer reject beside the binding and the profile checks that it did.",
     "DEPARTS, new violation codes (defined in fapi.json): bearer_token_accepted; and for message_signing, request_object_key_missing and response_mode_not_jarm. Today jarm and request_object_key are options on the profile that switch the behaviour on, so there was nothing to violate.",
     "The last three steps of validate_fapi_profile_server are not checks. They state what a met profile fixes for the flow that goes on: the request is always pushed, the algorithm set is the profile's, and mTLS endpoint aliases are used where present. authorization-code-flow.json says the same in its steps. They are held against the conformance tests the repository runs (a reading, not a run): invalid-alternate-alg and ensure-jarm-signature-is-not-none for (b), happy-path-no-mtls-endpoint-aliases for (c).",
     "DEPARTS: the mTLS endpoint aliases follow a client certificate in either field. Today they follow client_auth only (core/fapi.py:1182-1196). Rule: section 5.3.3.1 item 7, 'if using MTLS client authentication or MTLS sender-constrained access tokens'.",
@@ -58,6 +58,7 @@
     "UNSURE: the field list of the profile. design-python-api.md 5.5 gives native_app and message_signing and says the exact list belongs to the gap plan. Message Signing lets a client sign up for signed requests (section 5.3) and for signed responses (section 5.4) separately; one boolean requires both. Two booleans?",
     "UNSURE: the operation names. Today validation happens in the constructor of FAPI2ClientProfile and has no name; validate_fapi_profile_client and validate_fapi_profile_server are new. A language may make them methods of the profile.",
     "UNSURE: the order of the violations within a list. It follows the validators of fapi.json where they are reused; the profile's own checks (steps 4 and 5 of the client operation, 2 and 5 of the server operation) were ordered here and not copied from core/fapi.py:1160-1273.",
+    "FapiClientConfig carries no leeway field, so the profile has no leeway check of its own: a leeway_seconds above the cap is refused by the flow's own configuration check, like any other configuration error (authorization-code-flow.json ClientConfig).",
     "UNSURE: FapiClientConfig lists the fields of ClientConfig that the profile reads, with the stricter rules. It should become a reference to authorization-code-flow.json#/types/ClientConfig with the profile's rules laid over it; it is written out here so that the rules are in a schema.",
     "assertion_audience_not_issuer compares PrivateKeyJwt.audience (common.json) with client.issuer when the audience is stated. Absent, the flow sends the configured issuer as the audience, so there is nothing to compare."
   ],
@@ -80,7 +81,7 @@
       }
     },
     "FapiClientConfig": {
-      "description": "The fields of the flow's ClientConfig that the profile reads, with the profile's rules: client authentication that is private_key_jwt or mTLS, and a binding that is stated. Other ClientConfig fields are allowed and not read. client_auth and binding are two values; neither is read to fill the other.",
+      "description": "The fields of the flow's ClientConfig that the profile reads, with the profile's rules: client authentication that is private_key_jwt or mTLS, a binding that is stated, and if_bearer beside it with the same rule as ClientConfig (authorization-code-flow.json). Other ClientConfig fields are allowed and not read. client_auth and binding are two values; neither is read to fill the other.",
       "type": "object",
       "required": [
         "issuer",
@@ -115,19 +116,19 @@
           "description": "Required. A client secret, client_secret_jwt and a public client are not valid under the profile."
         },
         "binding": {
+          "$ref": "common.json#/types/ClientBinding",
+          "description": "Required: a DPoP key, a certificate, or both."
+        },
+        "if_bearer": {
           "allOf": [
             {
-              "$ref": "common.json#/types/ClientBinding"
+              "$ref": "common.json#/types/BearerTokenPolicy"
             },
             {
-              "properties": {
-                "if_bearer": {
-                  "const": "reject"
-                }
-              }
+              "const": "reject"
             }
           ],
-          "description": "Required: a DPoP key, a certificate, or both. With a DPoP key, if_bearer must be stated and must be reject."
+          "description": "Beside binding, not inside it. Required exactly when binding has a dpop_key and refused otherwise, as on ClientConfig; under the profile the only valid value is reject."
         },
         "request_object_key": {
           "x-opaque": "a signing key for the request object; required with message_signing",
@@ -153,7 +154,35 @@
         "algorithms": {
           "x-opaque": "algorithm policy (identity-brain#191); it can only narrow the FAPI 2.0 set"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "binding": {
+                "required": [
+                  "dpop_key"
+                ]
+              }
+            },
+            "required": [
+              "binding"
+            ]
+          },
+          "then": {
+            "required": [
+              "if_bearer"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "if_bearer"
+              ]
+            }
+          }
+        }
+      ]
     },
     "ProfileMet": {
       "description": "No value. The call returns only when there is no violation.",
@@ -193,7 +222,7 @@
       "returns": "#/types/ProfileMet",
       "steps": [
         {
-          "does": "Check that the configuration is a valid one at all, as for any client: a binding with a DPoP key states if_bearer, and if_bearer comes only with a DPoP key; when client_auth is mTLS and binding carries a certificate, they are the same certificate (invalid_argument). client.issuer is an absolute https URL; plain http is accepted only with allow_http_on_loopback and a host of 127.0.0.1, [::1] or localhost, any port (https_required).",
+          "does": "Check that the configuration is a valid one at all, as for any client: if_bearer is stated beside a binding that has a DPoP key, and only then; when client_auth is mTLS and binding carries a certificate, they are the same certificate (invalid_argument). client.issuer is an absolute https URL; plain http is accepted only with allow_http_on_loopback and a host of 127.0.0.1, [::1] or localhost, any port (https_required).",
           "raised": [
             "invalid_argument",
             "https_required"
@@ -213,7 +242,7 @@
           ]
         },
         {
-          "does": "Token binding, from binding alone: absent (sender_constraint_missing), whatever client_auth is; a DPoP key whose algorithm is not allowed (algorithm_not_allowed); if_bearer other than reject (bearer_token_accepted). A DPoP key, a certificate, or both are valid with either kind of client authentication.",
+          "does": "Token binding, from binding alone: absent (sender_constraint_missing), whatever client_auth is; a DPoP key whose algorithm is not allowed (algorithm_not_allowed). Then client.if_bearer, read from beside the binding: other than reject (bearer_token_accepted). A DPoP key, a certificate, or both are valid with either kind of client authentication.",
           "spec": [
             {
               "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",

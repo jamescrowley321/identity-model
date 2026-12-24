@@ -23,10 +23,10 @@
             "kid": "rp-key-1"
           },
           "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
-            "if_bearer": "reject"
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
           },
-          "use_par": true
+          "use_par": true,
+          "if_bearer": "reject"
         },
         "cache": "<validation cache>",
         "dpop_nonces": "<nonce store>"
@@ -67,10 +67,10 @@
             "kid": "rp-key-1"
           },
           "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
-            "if_bearer": "reject"
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
           },
-          "use_par": true
+          "use_par": true,
+          "if_bearer": "reject"
         },
         "flow_state": {
           "issuer": "https://op.example",

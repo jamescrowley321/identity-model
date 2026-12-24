@@ -6,7 +6,7 @@
   "shows": [
     "profile is stated; there is no default.",
     "cache is passed on every call; there is no process-wide cache.",
-    "The token is not sender-constrained and required_binding is none, so no presentation is needed."
+    "The token is not sender-constrained and the config states required_binding none, so no presentation is needed."
   ],
   "calls": [
     {
@@ -16,7 +16,8 @@
         "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "https://api.example"
+          "audience": "https://api.example",
+          "required_binding": "none"
         },
         "profile": "rfc9068",
         "issuer": "https://op.example",
@@ -42,7 +43,8 @@
         "jwt": "<access token: header {alg PS256, typ at+jwt, kid 2026-12}>",
         "token_validation_config": {
           "perform_disco": true,
-          "audience": "https://api.example"
+          "audience": "https://api.example",
+          "required_binding": "none"
         },
         "profile": "rfc9068",
         "issuer": "https://op.example",

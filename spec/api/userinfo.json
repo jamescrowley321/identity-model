@@ -67,8 +67,8 @@
     "DEPARTS: the call gains the inputs issuer, client_id, cache and algorithms for that verification. issuer and client_id are needed only when the response is signed; cache is required, with no default, whenever issuer is given, and null means fetch every time (design.md 4.1).",
     "The WWW-Authenticate scheme is matched case-insensitively wherever a challenge is read: dpop, DPoP and DPOP are one scheme (RFC 9110 section 11.1; the OpenID Foundation test rs-dpop-auth-scheme-case-insensitivity).",
     "A signed response is verified with the keys the cache holds. A caller that validated the ID Token through the same cache causes no further request here, which the OpenID Foundation test oidcc-client-test-userinfo-signed requires: it rejects a later key request. With cache null there is nothing to reuse, so this call makes a second key fetch and that test fails; pass the cache the ID Token was validated with.",
-    "RENAMED KIND: today's unverifiable_sub becomes signed_response_unverifiable, and it now means only that a signed response arrived and cannot be verified: the caller gave no issuer and client_id, or the response is encrypted. It raises, and the raised error carries the JWT. The old name said the sub could not be checked; in 5.0 the response is verified whenever the inputs allow.",
-    "Encrypted responses stay unsupported: a compact JWE (five parts) is not decrypted and raises signed_response_unverifiable, with or without issuer and client_id.",
+    "RENAMED KIND: today's unverifiable_sub becomes signed_response_unverifiable, and it now means only that a signed response arrived and cannot be verified: the caller gave no issuer and client_id, It raises, and the raised error carries the JWT. The old name said the sub could not be checked; in 5.0 the response is verified whenever the inputs allow.",
+    "Decision (owner, 2026-12-24): encrypted responses and encrypted request objects are not supported in 5.0. A UserInfo response that is a compact JWE (five parts) is not decrypted and raises encrypted_response_unsupported, with or without issuer and client_id. It is never reported as malformed or as a signature failure. NEW KIND: encrypted_response_unsupported; today such a body is refused as unverifiable_sub like every other application/jwt response.",
     "NEW KINDS, all raised: malformed, invalid_algorithm, invalid_signature, invalid_issuer and invalid_audience for the signed response, named as the token validation files name them; discovery_unavailable, discovery_invalid, jwks_unavailable and jwks_invalid when the keys cannot be had, because a validation that cannot fetch has no result to return the failure on.",
     "A raised error after the server answered carries the server's latest dpop_nonce, as a result does, so the caller's store stays current whichever way the call ends (owner, 2026-12-24).",
     "Only the checks OIDC Core section 5.3.2 names are made on a signed response. exp and iat are not required of it and are not checked.",
@@ -83,7 +83,7 @@
     "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
     "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
     "For 5.1, not 5.0: a backoff retry after 429 or 5xx must not resend the same DPoP proof. Today the headers are built once, outside the retried function, so such a retry resends the identical proof with the same jti (sync/userinfo.py:54; RFC 9449 section 7.3 RECOMMENDS a unique proof for every attempt; identity-model#1117, identity-model#1326). 5.0 keeps that. The retry after a use_dpop_nonce challenge already makes a new proof, and still does.",
-    "UNSURE: binding is the shared ClientBinding, whose schema requires if_bearer with a dpop_key. This endpoint returns no token_type, so if_bearer has nothing to act on here: an option that does nothing (design.md 4.10). Should requests that are not token requests take a binding type without it?",
+    "binding is the shared ClientBinding: a DPoP key, a certificate, or both. The request has no if_bearer field, because this endpoint returns no token_type for the choice to act on (common.json, changed 2026-12-24).",
     "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
     "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
   ],
@@ -192,6 +192,7 @@
         "missing_sub",
         "sub_mismatch",
         "signed_response_unverifiable",
+        "encrypted_response_unsupported",
         "malformed",
         "invalid_algorithm",
         "invalid_signature",
@@ -430,8 +431,9 @@
           ]
         },
         {
-          "does": "A response of type application/jwt that cannot be verified is refused, and the raised error carries the JWT: when issuer and client_id were not given, and when the body is a compact JWE (encrypted responses are not supported). Its sub is not read.",
+          "does": "A response of type application/jwt whose body is a compact JWE (five parts) is refused as encrypted_response_unsupported: encrypted responses are not supported. One that is signed and cannot be verified, because issuer and client_id were not given, is refused as signed_response_unverifiable, and the raised error carries the JWT. In neither case is its sub read.",
           "raised": [
+            "encrypted_response_unsupported",
             "signed_response_unverifiable"
           ],
           "spec": [

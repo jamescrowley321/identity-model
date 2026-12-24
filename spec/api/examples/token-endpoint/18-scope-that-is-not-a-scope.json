@@ -1,0 +1,34 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "scope-that-is-not-a-scope",
+  "summary": "A caller passes scopes separated by commas, with a quote in one.",
+  "shows": [
+    "The request is also invalid against the ClientCredentialsTokenRequest schema.",
+    "Today any string is sent as scope."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "request_client_credentials_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "svc-billing",
+          "scope": "invoices.read, \"invoices.write\"",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 6749 section 3.3: scope is tokens of the characters %x21, %x23-5B and %x5D-7E separated by spaces. A double quote (%x22) is not among them. Nothing is sent."
+        }
+      }
+    }
+  ]
+}

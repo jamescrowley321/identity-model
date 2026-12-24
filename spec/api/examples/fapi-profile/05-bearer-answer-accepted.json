@@ -4,7 +4,7 @@
   "name": "bearer-answer-accepted",
   "summary": "A DPoP client under the profile says a bearer token would be acceptable; another does not say.",
   "shows": [
-    "Both inputs fail the FapiClientConfig schema: the first on the const, the second on ClientBinding's own rule."
+    "Both inputs fail the FapiClientConfig schema: the first on the const, the second on the rule that a DPoP binding requires if_bearer."
   ],
   "inputs_valid": false,
   "calls": [
@@ -26,9 +26,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "accept"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "accept"
         }
       },
       "outcome": {
@@ -65,7 +65,7 @@
         "raised": {
           "kind": "invalid_argument",
           "at_step": 1,
-          "why": "The profile does not supply reject for the caller. A DPoP key with no if_bearer is a configuration error for every client (design.md 4.10)."
+          "why": "The profile does not supply reject for the caller. A DPoP key with no if_bearer beside it is a configuration error for every client (design.md 4.10)."
         }
       }
     }

@@ -1,0 +1,46 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "discovery",
+  "name": "document-advertises-a-plaintext-endpoint",
+  "summary": "The document is the right issuer's, and its jwks_uri is plain http.",
+  "shows": [
+    "A failed security check on the document is raised (OIDC Discovery 1.0 section 4.3); a malformed value with no security meaning is returned."
+  ],
+  "calls": [
+    {
+      "operation": "get_discovery_document",
+      "given": "GET https://op.example/.well-known/openid-configuration answers 200 with jwks_uri http://op.example/jwks.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example"
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 8,
+          "why": "jwks_uri is http://op.example/jwks. Keys fetched over plain http cannot be trusted, so the document must not be used: raised, and no document is returned. Today it is returned."
+        }
+      }
+    },
+    {
+      "operation": "get_discovery_document",
+      "given": "Another answer: every URL is https, but token_endpoint is the relative reference /token.",
+      "inputs": {
+        "disco_doc_req": {
+          "issuer": "https://op.example"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "token_endpoint is not an absolute URL: '/token'",
+          "error_kind": "invalid_document",
+          "status_code": null,
+          "missing_fields": [],
+          "cache_control": null
+        }
+      }
+    }
+  ]
+}

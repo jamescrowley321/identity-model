@@ -4,7 +4,7 @@
   "name": "private-key-jwt-with-dpop",
   "summary": "The pairing today's profile derives, now stated: private_key_jwt for authentication, a DPoP key for binding, a bearer answer rejected.",
   "shows": [
-    "The caller wrote binding and if_bearer. The profile checked them; it set neither."
+    "The caller wrote binding and, beside it, if_bearer. The profile checked them; it set neither."
   ],
   "calls": [
     {
@@ -25,9 +25,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         }
       },
       "outcome": {
@@ -53,9 +53,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         },
         "metadata": {
           "is_successful": true,

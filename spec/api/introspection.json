@@ -48,6 +48,7 @@
     "leeway_seconds is SignedIntrospectionOptions.leeway in Python today.",
     "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. Today an http address is accepted and the token and the client's credentials are posted to it. RFC 7662 does not put this on the client in so many words: section 4 says 'the server MUST support Transport Layer Security (TLS) 1.2' and 'When using TLS, the client or protected resource MUST perform a TLS/SSL server certificate check'. The text requires TLS of the server and a certificate check of the client; 5.0 refuses a plaintext address all the same, by the TLS rule (identity-model#1326).",
     "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
+    "Decision (owner, 2026-12-24): encrypted responses and encrypted request objects are not supported in 5.0. A signed introspection response that arrives as a compact JWE (five parts; RFC 9701 section 5 says a signed and encrypted response is a Nested JWT) is not decrypted and raises encrypted_response_unsupported. It is never reported as malformed. NEW KIND: encrypted_response_unsupported, in SignedIntrospectionErrorKind; today a five-part body is refused as malformed.",
     "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
     "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
     "DEPARTS: an answer whose active is false is a SUCCESSFUL result: is_successful true, error_kind null, claims.active false. RFC 7662 section 2.3: a properly formed and authorized query for an inactive or otherwise invalid token 'is not considered an error response by this specification'. This is today's behaviour for a boolean false and is written out here so no language turns it into a failure; what departs is that active must be a JSON boolean, so the string \"true\" is invalid_response where today it is a success that reads as active. is_successful says the server answered; it never says the token is usable. Acceptance is check_introspection_binding (resource-server-binding.json), which raises inactive.",
@@ -149,6 +150,7 @@
       "description": "Why a signed response was refused, or why its keys could not be had. Carried by the raised error, never by a result.",
       "enum": [
         "malformed",
+        "encrypted_response_unsupported",
         "invalid_type",
         "unsupported_algorithm",
         "signature",
@@ -320,9 +322,10 @@
           ]
         },
         {
-          "does": "With signed_response: the content type must be application/token-introspection+jwt and the body a JWT. A plain JSON answer is refused; it is never read as a fallback.",
+          "does": "With signed_response: the content type must be application/token-introspection+jwt and the body a JWT. A plain JSON answer is refused; it is never read as a fallback. A compact JWE (five parts) is refused as encrypted_response_unsupported, not as malformed.",
           "raised": [
-            "malformed"
+            "malformed",
+            "encrypted_response_unsupported"
           ],
           "spec": [
             {

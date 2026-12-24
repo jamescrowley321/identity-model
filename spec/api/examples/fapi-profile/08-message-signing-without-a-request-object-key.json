@@ -22,10 +22,10 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
+            "dpop_key": "<DPoP key, ES256>"
           },
-          "response_mode": null
+          "response_mode": null,
+          "if_bearer": "reject"
         }
       },
       "outcome": {

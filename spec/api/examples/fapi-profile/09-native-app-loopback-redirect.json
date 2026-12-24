@@ -25,9 +25,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         }
       },
       "outcome": {
@@ -52,9 +52,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         }
       },
       "outcome": {
@@ -83,9 +83,9 @@
             "kid": "rp-2026-11"
           },
           "binding": {
-            "dpop_key": "<DPoP key, ES256>",
-            "if_bearer": "reject"
-          }
+            "dpop_key": "<DPoP key, ES256>"
+          },
+          "if_bearer": "reject"
         }
       },
       "outcome": {

@@ -47,9 +47,9 @@
             "certificate_path": "/etc/rp/client.crt",
             "private_key_path": "/etc/rp/client.key"
           },
-          "dpop_key": "<DPoP key, ES256>",
-          "if_bearer": "reject"
-        }
+          "dpop_key": "<DPoP key, ES256>"
+        },
+        "if_bearer": "reject"
       },
       "outcome": {
         "returned": {

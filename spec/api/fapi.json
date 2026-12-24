@@ -55,9 +55,9 @@
     "DEPARTS: validate_fapi_client_config takes the pair, client_auth and binding, in place of private_key_jwt, mtls and dpop_key (core/fapi.py:649). validate_fapi_authorization_request reads the same pair from the request. Rule: client authentication and token binding are two independent fields on every request (design.md 4.3).",
     "DEPARTS: the binding is never derived from the client authentication. Today mTLS client authentication with no DPoP key passes the sender-constraint check, because the certificate is assumed to bind the token (core/fapi.py:621). In 5.0 an absent binding is sender_constraint_missing whatever client_auth is; a client that depends on its certificate says so with binding.certificate. Rule: design.md 4.3, never derived from one another.",
     "DEPARTS: the code mtls_with_dpop is removed. Security Profile section 5.3.3.1 item 1 says one or both; the text does not support it and only the profile raised it.",
-    "DEPARTS, new code bearer_token_accepted: a binding with a DPoP key and if_bearer accept is a violation. Under FAPI 2.0 sender-constrained tokens are required, so the protection matters and RFC 9449 section 5 requires the response to be discarded (design-python-api.md 3.1). Today the profile sets require_dpop_token_type itself and the validators do not look.",
+    "DEPARTS, new code bearer_token_accepted: a DPoP binding with if_bearer accept is a violation. if_bearer is not part of the binding: it is the field beside it (common.json BearerTokenPolicy), an input of validate_fapi_client_config and a field of the flow's client configuration. A pushed authorization request has no token_type in its response and so no if_bearer, and validate_fapi_authorization_request never reports this code. Under FAPI 2.0 sender-constrained tokens are required, so the protection matters and RFC 9449 section 5 requires the response to be discarded (design-python-api.md 3.1). Today the profile sets require_dpop_token_type itself and the validators do not look.",
     "DEPARTS: a client secret, basic or post, and client_secret_jwt (in 5.0 by the owner's decision of 2026-12-24) are reported as client_auth_method_not_allowed. Today a secret has no field on validate_fapi_client_config and an explicit client_auth_method is what is reported. Rule: section 5.3.3.1 item 2 allows only mTLS and private_key_jwt.",
-    "DEPARTS: validate_fapi_client_config and validate_fapi_authorization_request raise invalid_argument for a value that is not a valid configuration at all: an empty issuer, a DPoP key without if_bearer (or if_bearer without a DPoP key), or an mTLS client authentication certificate that differs from binding.certificate. Today they raise nothing. Rule: a caller mistake is raised; a security choice with no default is a configuration error when left out (design.md 4.10).",
+    "DEPARTS: validate_fapi_client_config and validate_fapi_authorization_request raise invalid_argument for a value that is not a valid configuration at all: an empty issuer, an mTLS client authentication certificate that differs from binding.certificate, or, for validate_fapi_client_config, a binding with a DPoP key and no if_bearer beside it (or an if_bearer with no DPoP key). Today they raise nothing. Rule: a caller mistake is raised; a security choice with no default is a configuration error when left out (design.md 4.10).",
     "DEPARTS: the allowed signing algorithms come from the algorithm policy; the constant FAPI2_ALLOWED_SIGNING_ALGORITHMS is no longer exported (design.md 4.5, identity-brain#191). No default changes.",
     "DEPARTS, new codes request_object_key_missing and response_mode_not_jarm, reported only by the profile with message_signing set, and pushed_request_disabled, reported only by the profile when the client's configuration turns pushing off (fapi-profile.json). No validator in this file reports them.",
     "DEPARTS: loopback, for a native application's http redirect URI, is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port. Today any address the platform calls loopback counts, which includes the rest of 127.0.0.0/8 (core/fapi.py:273-279). The conformance harness's redirect, http://localhost:8888/callback with the native-app flag, is accepted before and after. authorization-url.json uses the same definition.",
@@ -247,13 +247,18 @@
       }
     },
     "FapiAuthorizationRequest": {
-      "description": "The pushed authorization request of the pushed-authorization capability, as far as the validator reads it: either the plain parameters or a signed request object, with the client's two fields. Other fields are allowed and ignored.",
+      "description": "The pushed authorization request of the pushed-authorization capability, as far as the validator reads it: either the plain parameters or a signed request object, with the client's two fields. It has no if_bearer: the response to a pushed request carries no token_type, so the choice would do nothing here (common.json). Other fields are allowed and ignored.",
       "type": "object",
       "required": [
         "client_id",
         "client_auth",
         "binding"
       ],
+      "not": {
+        "required": [
+          "if_bearer"
+        ]
+      },
       "properties": {
         "client_id": {
           "type": "string"
@@ -431,7 +436,7 @@
       "returns": "#/types/FAPIValidationResult",
       "steps": [
         {
-          "does": "Check that the request's binding is a valid value: a DPoP key with if_bearer stated, and the same certificate when both client_auth and binding carry one.",
+          "does": "Check that the request's pair is a valid value: the same certificate when both client_auth and binding carry one. The request has no if_bearer to check.",
           "raised": [
             "invalid_argument"
           ]
@@ -493,15 +498,11 @@
           ]
         },
         {
-          "does": "Token binding, from binding alone: none (sender_constraint_missing); a DPoP key whose algorithm is not allowed (algorithm_not_allowed); if_bearer accept (bearer_token_accepted).",
+          "does": "Token binding, from binding alone: none (sender_constraint_missing); a DPoP key whose algorithm is not allowed (algorithm_not_allowed). bearer_token_accepted is not reported here: a pushed request has no if_bearer.",
           "spec": [
             {
               "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
               "url": "https://openid.net/specs/fapi-security-profile-2_0-final.html"
-            },
-            {
-              "ref": "RFC 9449 \u00a75",
-              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
             }
           ]
         },
@@ -572,6 +573,20 @@
           ]
         },
         {
+          "name": "if_bearer",
+          "type": "common.json#/types/BearerTokenPolicy",
+          "required": "conditional",
+          "condition": "binding has a dpop_key",
+          "missing": "Raised: invalid_argument. There is no default. Given without a DPoP key in binding: invalid_argument too.",
+          "summary": "The field beside binding, not inside it. accept is reported as a violation.",
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a75",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
+            }
+          ]
+        },
+        {
           "name": "algorithms",
           "type": "#/types/AlgorithmPolicy",
           "required": "optional",
@@ -588,7 +603,7 @@
       "returns": "#/types/FAPIValidationResult",
       "steps": [
         {
-          "does": "Check the inputs: a non-empty issuer; a binding that is a valid value (a DPoP key with if_bearer stated, if_bearer only with a DPoP key); the same certificate when client_auth is mTLS and binding carries one, since a connection presents one certificate.",
+          "does": "Check the inputs: a non-empty issuer; if_bearer stated exactly when binding has a DPoP key, and not otherwise; the same certificate when client_auth is mTLS and binding carries one, since a connection presents one certificate.",
           "raised": [
             "invalid_argument"
           ]
@@ -607,7 +622,7 @@
           ]
         },
         {
-          "does": "Token binding, from binding alone: null (sender_constraint_missing), whatever client_auth is; a DPoP key whose algorithm is not allowed (algorithm_not_allowed); if_bearer accept (bearer_token_accepted). A DPoP key, a certificate, or both pass; no pairing with client_auth is refused.",
+          "does": "Token binding, from binding alone: null (sender_constraint_missing), whatever client_auth is; a DPoP key whose algorithm is not allowed (algorithm_not_allowed). Then if_bearer, read from beside the binding: accept (bearer_token_accepted). A DPoP key, a certificate, or both pass; no pairing with client_auth is refused.",
           "spec": [
             {
               "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
