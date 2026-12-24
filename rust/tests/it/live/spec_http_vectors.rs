@@ -13,18 +13,24 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use rs_identity_model::{
     ClientAuthMethod, DiscoveryClient, DiscoveryError, IdentityError, Introspection,
     IntrospectionClient, JsonWebKey, JwksClient, ProviderMetadata, RevocationClient, TokenClient,
-    TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse,
+    TokenExchangeRequest, TokenResponse, UserInfoClient, UserInfoResponse, UserInfoSubjectError,
+    ValidationOptions, validate_token_with_jwks,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 const VECTORS_DIR: &str = "../spec/vectors";
-/// The node-oidc fixture that serves the canned HTTP vectors.
-const VECTOR_OP: &str = "http://localhost:9010";
+/// The node-oidc fixture that serves the canned HTTP vectors: host port
+/// `IM_NODE_OIDC_PORT` (exported by the Makefile), default 9010.
+fn vector_op() -> String {
+    let port = std::env::var("IM_NODE_OIDC_PORT").unwrap_or_else(|_| "9010".to_owned());
+    format!("http://localhost:{port}")
+}
 /// Bounds each request to the fixture itself (not the library's calls).
 const FIXTURE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Placeholder host in fixtures and expected results; the fixture serves it
@@ -47,6 +53,14 @@ const ADAPTERS: &[&str] = &[
 /// Capabilities rs-identity-model does not implement; their vectors are
 /// skipped rather than failing as "no adapter".
 const NOT_IMPLEMENTED: &[&str] = &["dpop"]; // #675
+/// Cases rs-identity-model does not implement yet, with the issue that tracks
+/// each. They are skipped by id, never silently.
+const NOT_IMPLEMENTED_CASES: &[(&str, &str)] = &[
+    // Signed introspection responses (RFC 9701).
+    ("INTR-007", "#1030"),
+    // The RFC 8414 metadata location.
+    ("DISC-013", "#1155"),
+];
 
 #[test]
 fn implemented_http_capabilities_cannot_be_skipped() {
@@ -102,6 +116,10 @@ struct Expect {
     error_description: Option<String>,
     #[serde(default)]
     error_uri: Option<String>,
+    /// The spec/test-fixtures file the JWT exposed on an `unverifiable_sub`
+    /// error must equal.
+    #[serde(default)]
+    unverified_jwt_fixture: Option<String>,
 }
 
 impl HttpVector {
@@ -246,6 +264,14 @@ fn token_expect(label: &str, expect: &Expect, result: Result<TokenResponse, Iden
                 assert_eq!(got.get(key.as_str()), Some(value), "{label}: {key}");
             }
         }
+        // A malformed success response is not an OAuth error. Rust reports it
+        // through a message-only variant (`Http`, or `Deserialization` for a
+        // member of the wrong JSON type), so `fields` is not checked here; the
+        // typed kind is #993.
+        "reject" if expect.error == "invalid_token_response" => match result {
+            Err(IdentityError::Http(_) | IdentityError::Deserialization(_)) => {}
+            other => panic!("{label}: expected an invalid token response, got {other:?}"),
+        },
         "reject" => match result {
             Err(IdentityError::TokenEndpoint {
                 error,
@@ -276,10 +302,10 @@ async fn userinfo_call(base: &str, v: &HttpVector) -> Result<UserInfoResponse, I
         .build()
         .expect("build userinfo client");
     let token = v.input_str("token").unwrap_or_default();
-    match v.input_str("expected_sub") {
-        Some(sub) => client.fetch_with_subject(token, sub).await,
-        None => client.fetch(token).await,
-    }
+    let expected_sub = v
+        .input_str("expected_sub")
+        .expect("every userinfo vector carries input.expected_sub");
+    client.fetch(token, expected_sub).await
 }
 
 fn userinfo_expect(label: &str, expect: &Expect, result: Result<UserInfoResponse, IdentityError>) {
@@ -300,17 +326,35 @@ fn userinfo_expect(label: &str, expect: &Expect, result: Result<UserInfoResponse
                 );
             }
         }
-        "reject" if expect.error == "subject_mismatch" => match result {
-            Err(IdentityError::Validation(msg)) => {
-                assert!(msg.contains("sub mismatch"), "{label}: {msg}");
+        "reject" if expect.error == "subject_mismatch" => assert!(
+            matches!(
+                result,
+                Err(IdentityError::UserInfoSubject(
+                    UserInfoSubjectError::Mismatch { .. }
+                ))
+            ),
+            "{label}: expected UserInfoSubject(Mismatch), got {result:?}"
+        ),
+        "reject" if expect.error == "missing_sub" => assert!(
+            matches!(
+                result,
+                Err(IdentityError::UserInfoSubject(
+                    UserInfoSubjectError::Missing
+                ))
+            ),
+            "{label}: expected UserInfoSubject(Missing), got {result:?}"
+        ),
+        "reject" if expect.error == "unverifiable_sub" => match result {
+            Err(IdentityError::UserInfoSubject(UserInfoSubjectError::Unverifiable {
+                unverified_jwt,
+            })) => {
+                if let Some(fixture) = &expect.unverified_jwt_fixture {
+                    let want = std::fs::read_to_string(format!("../spec/test-fixtures/{fixture}"))
+                        .unwrap_or_else(|e| panic!("{label}: read {fixture}: {e}"));
+                    assert_eq!(unverified_jwt, want, "{label}: unverified_jwt");
+                }
             }
-            other => panic!("{label}: expected sub mismatch, got {other:?}"),
-        },
-        "reject" if expect.error == "missing_sub" => match result {
-            Err(IdentityError::Validation(msg)) => {
-                assert!(msg.contains("missing the sub claim"), "{label}: {msg}");
-            }
-            other => panic!("{label}: expected missing sub, got {other:?}"),
+            other => panic!("{label}: expected UserInfoSubject(Unverifiable), got {other:?}"),
         },
         "reject" if !expect.error.is_empty() => {
             panic!("{label}: unknown expected error {:?}", expect.error)
@@ -336,7 +380,7 @@ fn userinfo_expect(label: &str, expect: &Expect, result: Result<UserInfoResponse
 // --- authorization-code -------------------------------------------------------
 //
 // The HTTP vectors (the code exchange). The pure-logic PKCE vectors
-// (input.operation) run in-process in conformance::spec_logic_vectors.
+// (input.operation) run in-process in internal::spec_logic_vectors.
 
 async fn authorization_code_call(
     base: &str,
@@ -429,6 +473,18 @@ async fn discovery_call(base: &str, v: &HttpVector) -> Result<ProviderMetadata, 
         builder = builder.cache_ttl(SPEC_SECOND * u32::try_from(ttl).expect("ttl fits u32"));
     }
     let client = builder.build();
+    // The configured issuer is the base URL plus `input.issuer_suffix`. Rust
+    // builds only the default OIDC location; DISC-013 (RFC 8414) is skipped.
+    let issuer = format!(
+        "{base}{}",
+        v.input
+            .get("issuer_suffix")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    );
+    if let Some(location) = v.input.get("location").and_then(Value::as_str) {
+        assert_eq!(location, "openid_configuration", "unsupported location");
+    }
     let offsets: Vec<u64> = match v.input.get("calls_at_seconds") {
         Some(at) => serde_json::from_value(at.clone()).expect("calls_at_seconds"),
         None => vec![0],
@@ -440,7 +496,7 @@ async fn discovery_call(base: &str, v: &HttpVector) -> Result<ProviderMetadata, 
     for at in offsets {
         let offset = SPEC_SECOND * u32::try_from(at).expect("offset fits u32");
         tokio::time::sleep_until(start + offset).await;
-        result = client.discover(base).await;
+        result = client.discover(&issuer).await;
         if result.is_err() {
             break;
         }
@@ -595,12 +651,44 @@ fn jwk_members(key: &JsonWebKey) -> BTreeMap<String, String> {
     .collect()
 }
 
-/// Runs `input.steps` against one `JwksClient`.
+/// The validation fixture key that signs `verify`-step tokens (PKCS#1 DER of
+/// `signing-key.jwk.json`).
+const SIGNING_KEY_DER: &str = "../spec/test-fixtures/validation/signing-key.pkcs1.der";
+const HOUR: i64 = 3600;
+
+/// Mints a `verify`-step token (see the jwks.json notes).
+fn jwks_vector_token(base: &str, kid: &str, token: &Value) -> String {
+    let alg = match token["alg"].as_str() {
+        Some("RS256") => Algorithm::RS256,
+        Some("PS256") => Algorithm::PS256,
+        other => panic!("unsupported verify alg {other:?}"),
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_secs()
+        .cast_signed();
+    let exp = if token["expired"].as_bool() == Some(true) {
+        now - HOUR
+    } else {
+        now + HOUR
+    };
+    let mut header = Header::new(alg);
+    header.kid = (!kid.is_empty()).then(|| kid.to_string());
+    let key = EncodingKey::from_rsa_der(&std::fs::read(SIGNING_KEY_DER).expect("signing key"));
+    let claims = json!({"iss": base, "sub": "jwks-vector", "iat": now, "exp": exp});
+    jsonwebtoken::encode(&header, &claims, &key).expect("sign verify token")
+}
+
+/// Runs `input.steps` against one `JwksClient`. A `verify` step is
+/// `validate_token_with_jwks` against the client.
 async fn jwks_call(base: &str, v: &HttpVector) -> Result<Vec<JsonWebKey>, IdentityError> {
     let client = JwksClient::builder().allow_http(true).build();
     let uri = format!("{base}/jwks");
     let kid = v.input_str("kid").unwrap_or_default();
-    // Each `resolve` takes the next of `input.kids` when given, else `input.kid`.
+    let alg = v.input_str("alg").unwrap_or_default();
+    // Each `resolve` takes the next of `input.kids` when given, else `input.kid`;
+    // with neither it resolves a token header with no kid and `input.alg`.
     let mut kids = v
         .input
         .get("kids")
@@ -608,22 +696,48 @@ async fn jwks_call(base: &str, v: &HttpVector) -> Result<Vec<JsonWebKey>, Identi
         .into_iter()
         .flatten()
         .filter_map(Value::as_str);
+    // Each `verify` takes the next of `input.tokens`.
+    let mut tokens = v
+        .input
+        .get("tokens")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    let verify_options = ValidationOptions::builder()
+        .allowed_algorithms(["RS256", "PS256"])
+        .build();
     let steps = v.input["steps"].as_array().expect("steps");
     let mut keys = Vec::new();
     for (idx, step) in steps.iter().enumerate() {
+        let mut expired = false;
         let result = match step.as_str() {
             Some("fetch") => client.fetch(&uri).await.map(|set| set.keys),
             Some("resolve") => {
                 let kid = kids.next().unwrap_or(kid);
-                client.resolve_key(&uri, kid).await.map(|key| vec![key])
+                client
+                    .resolve_signing_key(&uri, kid, alg)
+                    .await
+                    .map(|key| vec![key])
             }
             Some("force_refresh") => client.force_refresh(&uri).await.map(|set| set.keys),
+            Some("verify") => {
+                let token = tokens.next().expect("a token for each verify step");
+                expired = token["expired"].as_bool() == Some(true);
+                let raw = jwks_vector_token(base, kid, token);
+                match validate_token_with_jwks(&raw, &client, &uri, &verify_options).await {
+                    Ok(_) => client.fetch(&uri).await.map(|set| set.keys),
+                    Err(e) => Err(e),
+                }
+            }
             other => panic!("unknown step {other:?}"),
         };
+        let more = idx + 1 < steps.len();
         keys = match result {
             Ok(keys) => keys,
-            // A key-not-found miss before the last step does not end the run.
-            Err(IdentityError::KeyNotFound(_)) if idx + 1 < steps.len() => Vec::new(),
+            // A key-not-found miss, or an expired token's rejection, before the
+            // last step does not end the run.
+            Err(IdentityError::KeyNotFound(_)) if more => Vec::new(),
+            Err(IdentityError::Expired { .. }) if more && expired => Vec::new(),
             Err(e) => return Err(e),
         };
     }
@@ -639,7 +753,9 @@ fn jwks_expect(label: &str, expect: &Expect, result: Result<Vec<JsonWebKey>, Ide
         }
         "reject" => match (expect.error.as_str(), result) {
             ("malformed", Err(IdentityError::Deserialization(_)))
-            | ("key_not_found", Err(IdentityError::KeyNotFound(_))) => {}
+            | ("key_not_found", Err(IdentityError::KeyNotFound(_)))
+            | ("ambiguous_key", Err(IdentityError::AmbiguousKey { .. }))
+            | ("key_alg_mismatch", Err(IdentityError::KeyAlgorithmMismatch { .. })) => {}
             ("empty_key_set", Err(IdentityError::Validation(msg))) => {
                 assert!(msg.contains("contains no keys"), "{label}: {msg}");
             }
@@ -702,12 +818,13 @@ async fn run_vector(capability: &str, label: &str, base: &str, v: &HttpVector) {
 #[ignore = "needs the node-oidc fixture: make test-integration-rust"]
 async fn spec_http_vectors() {
     implemented_http_capabilities_cannot_be_skipped();
+    let vector_op = vector_op();
     fixture_client()
-        .get(format!("{VECTOR_OP}/.well-known/openid-configuration"))
+        .get(format!("{vector_op}/.well-known/openid-configuration"))
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .unwrap_or_else(|e| panic!("node-oidc fixture not reachable at {VECTOR_OP}: {e}"));
+        .unwrap_or_else(|e| panic!("node-oidc fixture not reachable at {vector_op}: {e}"));
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock")
@@ -737,6 +854,10 @@ async fn spec_http_vectors() {
             .unwrap_or_else(|| panic!("{}: no tests", file.display()));
         for case in cases {
             let id = case["id"].as_str().expect("case id");
+            if let Some((_, issue)) = NOT_IMPLEMENTED_CASES.iter().find(|(c, _)| *c == id) {
+                eprintln!("skipping {id}: not implemented in Rust ({issue})");
+                continue;
+            }
             let vectors = case["vectors"].as_array().cloned().unwrap_or_default();
             if ADAPTERS.contains(&capability) {
                 assert!(!vectors.is_empty(), "{id}: case has no vectors");
@@ -759,7 +880,7 @@ async fn spec_http_vectors() {
                     v.name.clone()
                 };
                 let label = format!("{id} ({key})");
-                let base = format!("{VECTOR_OP}/v/{run}/{capability}/{id}/{key}");
+                let base = format!("{vector_op}/v/{run}/{capability}/{id}/{key}");
                 run_vector(capability, &label, &base, &v).await;
                 executed += 1;
             }

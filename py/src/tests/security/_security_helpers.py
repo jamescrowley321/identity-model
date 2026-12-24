@@ -8,10 +8,19 @@ mint via ``encode``).
 import base64
 import json
 
-from ..token_validation_helpers import generate_rsa_keypair, sign_jwt
+from ..token_validation_helpers import (
+    generate_rsa_keypair,
+    sign_access_token,
+    sign_jwt,
+)
 
 
-__all__ = ["generate_rsa_keypair", "sign_jwt", "unsigned_none_alg_jwt"]
+__all__ = [
+    "generate_rsa_keypair",
+    "sign_access_token",
+    "sign_jwt",
+    "unsigned_none_alg_jwt",
+]
 
 
 def _b64url(raw: bytes) -> str:

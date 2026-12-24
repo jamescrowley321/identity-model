@@ -1,23 +1,28 @@
-import os
-
 import pytest
 
-
-# Disable retry backoff for the whole test session. The production retry
-# decorator sleeps base_delay * 2**attempt seconds between attempts; with
-# defaults (3 attempts, 1.0s base) every test that exercises an httpx
-# RequestError path serially waits ~7s (1+2+4) before raising. Tests that
-# specifically cover retry timing override these via monkeypatch.setenv.
-os.environ.setdefault("HTTP_RETRY_BASE_DELAY", "0")
-
+from py_identity_model import HTTPConfig
 from py_identity_model.aio.http_client import (
     _reset_async_http_client,
+    _reset_default_async_http_client,
     close_async_http_client,
 )
 from py_identity_model.aio.token_validation import (
     clear_discovery_cache,
     clear_jwks_cache,
 )
+from py_identity_model.sync.http_client import _reset_default_http_client
+
+from .ci_selection import UNSELECTED_TESTS, is_selected
+
+
+# Disable retry backoff for the library default clients for the whole test
+# session. The production retry decorator sleeps base_delay * 2**attempt
+# seconds between attempts; with defaults (3 attempts, 1.0s base) every test
+# that exercises an httpx RequestError path serially waits ~7s (1+2+4) before
+# raising. Tests that cover retry timing pass their own client and Config.
+TEST_DEFAULT_CONFIG = HTTPConfig(http_retry_base_delay=0)
+_reset_default_http_client(TEST_DEFAULT_CONFIG)
+_reset_default_async_http_client(TEST_DEFAULT_CONFIG)
 
 
 def pytest_addoption(parser):
@@ -54,7 +59,7 @@ def env_file(request) -> str | None:
     return getattr(request.config, "_env_file", None)
 
 
-def pytest_collection_modifyitems(config, items):  # noqa: ARG001  # pytest hook spec requires `config` parameter name
+def pytest_collection_modifyitems(config, items):
     """Automatically mark tests based on their location."""
     for item in items:
         # Get the path relative to the tests directory
@@ -64,6 +69,18 @@ def pytest_collection_modifyitems(config, items):  # noqa: ARG001  # pytest hook
             item.add_marker(pytest.mark.unit)
         elif "tests/integration" in test_path:
             item.add_marker(pytest.mark.integration)
+
+    # Runs before `-m` deselects anything, so it sees every collected test.
+    # The result is asserted by a unit test rather than raised here: under
+    # xdist an error raised in a worker's collection surfaces as a crashed
+    # worker, not as the list of files to fix.
+    config.stash[UNSELECTED_TESTS] = [
+        item.nodeid
+        for item in items
+        if not is_selected(
+            item.path.as_posix(), {mark.name for mark in item.iter_markers()}
+        )
+    ]
 
 
 @pytest.fixture(autouse=True)

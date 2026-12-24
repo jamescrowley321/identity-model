@@ -49,6 +49,26 @@ func PerformAuthCodeFlow(
 	authorizationEndpoint, clientID, redirectURI, scope, codeChallenge, state string,
 	authorizeParams ...func(url.Values),
 ) (*AuthCodeResult, error) {
+	params := url.Values{
+		"client_id":             {clientID},
+		"redirect_uri":          {redirectURI},
+		"response_type":         {"code"},
+		"scope":                 {scope},
+		"state":                 {state},
+		"code_challenge":        {codeChallenge},
+		"code_challenge_method": {"S256"},
+	}
+	for _, mutate := range authorizeParams {
+		mutate(params)
+	}
+	return PerformAuthCodeFlowURL(ctx, authorizationEndpoint+"?"+params.Encode(), authorizationEndpoint, redirectURI)
+}
+
+// PerformAuthCodeFlowURL is PerformAuthCodeFlow for an authorize URL the
+// caller has already built (e.g. with token.AuthorizationURL), so a test
+// exercises the library's own request shape. authorizationEndpoint is only
+// used to tell a rejection at the endpoint from a missing headless login.
+func PerformAuthCodeFlowURL(ctx context.Context, authURL, authorizationEndpoint, redirectURI string) (*AuthCodeResult, error) {
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		return nil, fmt.Errorf("cookiejar: %w", err)
@@ -62,20 +82,6 @@ func PerformAuthCodeFlow(
 			return http.ErrUseLastResponse
 		},
 	}
-
-	params := url.Values{
-		"client_id":             {clientID},
-		"redirect_uri":          {redirectURI},
-		"response_type":         {"code"},
-		"scope":                 {scope},
-		"state":                 {state},
-		"code_challenge":        {codeChallenge},
-		"code_challenge_method": {"S256"},
-	}
-	for _, mutate := range authorizeParams {
-		mutate(params)
-	}
-	authURL := authorizationEndpoint + "?" + params.Encode()
 
 	resp, callback, err := followRedirects(ctx, client, "GET", authURL, nil, redirectURI)
 	if err != nil {

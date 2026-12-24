@@ -3,7 +3,7 @@
 //! `#[ignore]`-gated so a bare `cargo test` (no provider up) stays green. The
 //! `integration-tests-rust` CI job boots the local `infra/` node-oidc-provider
 //! (`:9010`, `dPoP: { enabled: true }`, `dPoPSigningAlgValues: ["RS256",
-//! "ES256"]`), runs the unit suite, then runs these with
+//! "ES256", "PS256", "EdDSA"]`), runs the unit suite, then runs these with
 //! `cargo test -- --ignored` via `make test-integration-rust` (a missing prerequisite fails).
 //!
 //! Run locally:
@@ -14,7 +14,7 @@
 //! make infra-down
 //! ```
 //!
-//! ## Why these exist when `conformance::dpop` already covers DPOP-001..008
+//! ## Why these exist when `internal::dpop` already covers DPOP-001..008
 //!
 //! The offline suite proves this crate is self-consistent: a proof it generates
 //! is one it verifies, against claims it chose. Every assertion there is
@@ -55,7 +55,9 @@ use rs_identity_model::{
     ProviderMetadata, TokenClient, ValidationOptions, verify_bound_proof, verify_proof,
 };
 
-use crate::common::env::{env_nonempty, fail_live_prerequisite, issuer_from_env};
+use crate::common::env::{
+    access_token_audience, env_nonempty, fail_live_prerequisite, issuer_from_env,
+};
 use crate::common::live::discover_or_fail;
 
 /// The discovery member whose presence means the provider has DPoP enabled.
@@ -187,6 +189,7 @@ async fn validated_claims(live: &Live, token: &str) -> rs_identity_model::Claims
         .build();
     let options = ValidationOptions::builder()
         .issuer(live.meta.issuer.as_str())
+        .audience(access_token_audience())
         .build();
     rs_identity_model::validate_token_with_jwks(token, &jwks, &live.meta.jwks_uri, &options)
         .await
@@ -322,7 +325,7 @@ fn assert_dpop_rejection(err: &IdentityError, what: &str) {
 // token round-trips through this crate's resource-server verifier, and the
 // thumbprint that verifier reports is the one the provider put in `cnf.jkt`.
 //
-// This is the join the offline suite cannot make. `conformance::dpop` verifies
+// This is the join the offline suite cannot make. `internal::dpop` verifies
 // proofs over tokens it invented; here the token is one the provider minted and
 // bound, so a resource server following RFC 9449 §7 — compare the verified
 // proof's thumbprint against the token's `cnf.jkt`, then its `ath` against the

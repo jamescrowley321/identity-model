@@ -6,7 +6,10 @@
 // (RFC 6749 §2.3). [AuthorizationCode] performs the authorization code grant
 // (RFC 6749 §4.1.3) for public clients, with optional PKCE via
 // [WithCodeVerifier]. [GenerateCodeVerifier] and [S256Challenge] implement the
-// PKCE transform (RFC 7636 §4.1–4.2). [TokenExchange] performs the token
+// PKCE transform (RFC 7636 §4.1–4.2). [AuthorizationURL] builds the
+// authorization request URL (RFC 6749 §4.1.1, OIDC Core 1.0 §3.1.2.1,
+// RFC 7636 §4.3) and [ValidateState] checks the callback state in constant
+// time (RFC 6749 §10.12). [TokenExchange] performs the token
 // exchange grant (RFC 8693) for impersonation and delegation flows, with the
 // exchange parameters supplied via [WithActorToken], [WithResource],
 // [WithAudience], and [WithRequestedTokenType] and the TokenType* type URIs.
@@ -17,7 +20,7 @@
 // with the functional With* options.
 //
 // Behavioural contract: spec/vectors/client-credentials.json (CC-001..006),
-// spec/vectors/authorization-code.json (ACG-001..005), and
+// spec/vectors/authorization-code.json (ACG-001..005, ACG-007..009), and
 // spec/vectors/token-exchange.json (EXCH-001..006); see also
 // spec/capabilities.md.
 package token

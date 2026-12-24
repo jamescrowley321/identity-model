@@ -13,7 +13,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"net/url"
 	"os"
 	"time"
 
@@ -55,8 +54,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "generate state: %v\n", err)
 		os.Exit(1)
 	}
-	authURL := buildAuthorizeURL(*authzEndpoint, *clientID, *redirectURI, *scopes, challenge, state)
+	authURL, err := token.AuthorizationURL(*authzEndpoint, *clientID, *redirectURI,
+		token.WithAuthorizationScope(*scopes),
+		token.WithState(state),
+		token.WithCodeChallenge(challenge, token.ChallengeMethodS256))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "build authorization URL: %v\n", err)
+		os.Exit(1)
+	}
 	fmt.Printf("state=%s\nauthorize_url=%s\n", state, authURL)
+
+	// On the redirect, compare the returned state with the stored one using
+	// token.ValidateState(returnedState, state) before redeeming the code.
 
 	// Step 3 (optional): exchange the returned code with the verifier.
 	if *tokenEndpoint == "" || *code == "" {
@@ -74,23 +83,4 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("\naccess_token=%s\ntoken_type=%s\nid_token=%s\n", resp.AccessToken, resp.TokenType, resp.IDToken)
-}
-
-// buildAuthorizeURL assembles an RFC 6749 §4.1.1 authorization request carrying
-// the PKCE S256 challenge (RFC 7636 §4.3) and an opaque state value for CSRF
-// protection (RFC 6749 §10.12).
-func buildAuthorizeURL(endpoint, clientID, redirectURI, scopes, challenge, state string) string {
-	q := url.Values{}
-	q.Set("response_type", "code")
-	q.Set("client_id", clientID)
-	q.Set("redirect_uri", redirectURI)
-	q.Set("scope", scopes)
-	q.Set("state", state)
-	q.Set("code_challenge", challenge)
-	q.Set("code_challenge_method", token.ChallengeMethodS256)
-	sep := "?"
-	if u, err := url.Parse(endpoint); err == nil && u.RawQuery != "" {
-		sep = "&"
-	}
-	return endpoint + sep + q.Encode()
 }

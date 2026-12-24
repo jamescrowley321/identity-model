@@ -31,7 +31,11 @@ from py_identity_model.core.token_validation_logic import (
 from py_identity_model.exceptions import (
     ConfigurationException,
     InvalidIssuerException,
+    TokenValidationException,
 )
+
+
+pytestmark = pytest.mark.unit
 
 
 _LEGIT = "https://api.descope.com/v1/apps/LEGIT"
@@ -65,11 +69,13 @@ class TestChokepointRejectsUnapprovedIssuer:
             perform_disco=True, key={"kty": "RSA"}, algorithms=["RS256"]
         )
         # The flow reaches decode (past the skipped pin) and fails there building
-        # PyJWK from the dummy key — a jwt InvalidKeyError, NOT the
+        # PyJWK from the dummy key — the typed key/alg mismatch error, NOT the
         # InvalidIssuerException pinning would raise. If pinning were not opt-in,
         # InvalidIssuerException would be raised first and this would fail.
-        with pytest.raises(pyjwt.InvalidKeyError):
-            decode_with_config("a.b.c", cfg, issuer=_ATTACKER)
+        with pytest.raises(TokenValidationException) as exc_info:
+            decode_with_config("eyJhbGciOiJSUzI1NiJ9.e30.c2ln", cfg, issuer=_ATTACKER)
+        assert not isinstance(exc_info.value, InvalidIssuerException)
+        assert isinstance(exc_info.value.__cause__, pyjwt.InvalidKeyError)
 
 
 class TestBuildResolvedConfigCopiesAllFields:
@@ -174,13 +180,13 @@ class TestDecodeWithConfigChokepoint:
         with pytest.raises(ConfigurationException) as exc_info:
             decode_with_config("a.b.c", cfg)
         assert exc_info.value.message == (
-            "Token validation configuration must have key and algorithms set"
+            "Token validation configuration must have a key"
         )
 
-    def test_missing_algorithms_raises_typed_configuration_exception(self):
+    def test_empty_algorithms_raises_typed_configuration_exception(self):
         cfg = TokenValidationConfig(
-            perform_disco=True, key={"kty": "oct", "k": "AA"}
-        )  # algorithms unset
+            perform_disco=True, key={"kty": "oct", "k": "AA"}, algorithms=[]
+        )
         with pytest.raises(ConfigurationException):
             decode_with_config("a.b.c", cfg)
 
@@ -234,7 +240,25 @@ class TestDecodeWithConfigChokepoint:
             "options": {"verify_aud": False},
             "leeway": 17.0,
             "subject": "sub-sentinel",
+            "required_claims": (),  # generic decode: exp/iat stay optional
         }
+
+    def test_access_token_decode_requires_exp_and_iat(self, monkeypatch):
+        # RFC 9068 section 2.2: the access-token path asks decode for exp and iat.
+        cfg = TokenValidationConfig(
+            perform_disco=False,
+            key={"kty": "oct", "k": "AA"},
+            algorithms=["HS256"],
+            issuer=_LEGIT,
+        )
+        captured: dict = {}
+        monkeypatch.setattr(
+            token_validation_logic,
+            "decode_and_validate_jwt",
+            lambda **kwargs: captured.update(kwargs) or {"ok": True},
+        )
+        decode_with_config("a.b.c", cfg, access_token=True)
+        assert captured["required_claims"] == ("exp", "iat")
 
     def test_multi_issuer_list_with_discovery_override_warns(self, monkeypatch):
         cfg = TokenValidationConfig(

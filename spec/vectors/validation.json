@@ -2,7 +2,7 @@
   "capability": "validation",
   "spec": "RFC 7519 (JWT), RFC 7515 (JWS), OIDC Core 1.0 §3.1.3.7",
   "spec_url": "https://www.rfc-editor.org/rfc/rfc7519",
-  "notes": "Vectors are language-neutral: `error` values are canonical codes (malformed, alg_none, unsupported_alg, signature, key_conversion, claim_validation) that each language executor maps to its own error type. Time claims (exp/nbf/iat) are duration strings relative to options.now so minted tokens stay fresh. Expected outcomes follow the behaviour of the OIDF-certified py-identity-model reference.",
+  "notes": "Vectors are language-neutral: `error` values are canonical codes (malformed, alg_none, unsupported_alg, signature, key_conversion, weak_key, claim_validation, token_type) that each language executor maps to its own error type. Time claims (exp/nbf/iat) are duration strings relative to options.now so minted tokens stay fresh. `literal_claims` are emitted verbatim (no duration resolution) and override `claims`, so a vector can carry a non-numeric exp/nbf/iat (JWT-020). `header_typ` sets the JWS typ header (default JWT). Expected outcomes follow the behaviour of the OIDF-certified py-identity-model reference. JWT-004 is retired and not reused: a nonce is an ID Token rule, not a base-validation option, so its cases live in id-token.json (IDT-005 and the other ID Token nonce cases). A vector with no `allowed_algorithms` runs under each library's default allowlist: RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Rust omits ES512).",
   "tests": [
     {
       "id": "JWT-001",
@@ -18,7 +18,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client"}}
         }
       ]
@@ -58,36 +58,6 @@
       ]
     },
     {
-      "id": "JWT-004",
-      "title": "Validate nonce when expected",
-      "given": "A signed JWT carrying a nonce claim",
-      "when": "The token is validated with the expected nonce set",
-      "then": "A nonce mismatch is rejected and a matching nonce passes",
-      "references": ["OIDC Core 1.0 §3.1.3.7"],
-      "vectors": [
-        {
-          "name": "matching nonce passes",
-          "token": {
-            "signing_key": "fixture",
-            "alg": "RS256",
-            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nonce": "n-abc123", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
-          },
-          "options": {"now": "2023-11-14T22:13:20Z", "expected_nonce": "n-abc123"},
-          "expect": {"outcome": "accept", "claims": {"nonce": "n-abc123"}}
-        },
-        {
-          "name": "nonce mismatch is rejected",
-          "token": {
-            "signing_key": "fixture",
-            "alg": "RS256",
-            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nonce": "n-abc123", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
-          },
-          "options": {"now": "2023-11-14T22:13:20Z", "expected_nonce": "n-different"},
-          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nonce"}
-        }
-      ]
-    },
-    {
       "id": "JWT-005",
       "title": "Reject expired token",
       "given": "A signed JWT whose exp is in the past beyond the clock skew",
@@ -101,7 +71,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "-1h", "nbf": "-2h", "iat": "-2h"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
         }
       ]
@@ -120,7 +90,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "2h", "nbf": "1h", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nbf"}
         }
       ]
@@ -139,7 +109,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://attacker.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "iss"}
         }
       ]
@@ -178,7 +148,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "signature"}
         }
       ]
@@ -197,7 +167,7 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "-30s", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z", "clock_skew": "60s"},
+          "options": {"now": "2023-11-14T22:13:20Z", "clock_skew": "60s", "expected_audience": "test-client"},
           "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123"}}
         }
       ]
@@ -216,18 +186,18 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z", "required_claims": ["email"]},
+          "options": {"now": "2023-11-14T22:13:20Z", "required_claims": ["email"], "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "email"}
         }
       ]
     },
     {
       "id": "JWT-013",
-      "title": "Reject token missing iat",
-      "given": "A signed JWT without an iat claim",
-      "when": "The token is validated",
-      "then": "Validation fails because iat is required",
-      "references": ["RFC 7519 §4.1.6"],
+      "title": "Reject an access token missing iat",
+      "given": "A signed JWT access token without an iat claim",
+      "when": "The token is validated as an access token",
+      "then": "Validation fails because iat is REQUIRED in a JWT access token",
+      "references": ["RFC 9068 §2.2", "RFC 7519 §4.1.6"],
       "vectors": [
         {
           "token": {
@@ -235,8 +205,389 @@
             "alg": "RS256",
             "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m"}
           },
-          "options": {"now": "2023-11-14T22:13:20Z"},
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "iat"}
+        }
+      ]
+    },
+    {
+      "id": "JWT-014",
+      "title": "Reject a verification key below the minimum strength",
+      "given": "A JWT whose kid resolves to an RSA key under 2048 bits or an EC key under 224 bits",
+      "when": "The token is validated",
+      "then": "Validation fails with a weak-key error before the signature is checked. RSA strength is the bit length of the modulus n; EC strength is 8 times the byte length of the x coordinate",
+      "references": ["RFC 7518 §3.3", "RFC 7518 §6.2.1.2", "FAPI 2.0 Security Profile §5.4.1"],
+      "vectors": [
+        {
+          "name": "rsa-1024-key-rejected",
+          "token": {"static": "validation/weak-rsa-1024-token.txt"},
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "weak_key"}
+        },
+        {
+          "name": "ec-p192-key-rejected",
+          "token": {"static": "validation/weak-ec-p192-token.txt"},
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "weak_key"}
+        }
+      ]
+    },
+    {
+      "id": "JWT-015",
+      "title": "Accept EdDSA under the default algorithm allowlist",
+      "given": "A JWT signed with an Ed25519 key, validated without an explicit algorithm allowlist",
+      "when": "The token is validated",
+      "then": "The default allowlist includes EdDSA, so the signature is verified and the claims are returned",
+      "references": ["RFC 8037 §3.1", "FAPI 2.0 Security Profile §5.4.1"],
+      "vectors": [
+        {
+          "name": "ed25519-default-allowlist",
+          "token": {
+            "signing_key": "ed25519",
+            "alg": "EdDSA",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
+          "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client"}}
+        }
+      ]
+    },
+    {
+      "id": "JWT-016",
+      "title": "Reject a JWT whose typ names another kind as an access token",
+      "given": "A signed JWT from the expected issuer for the expected audience whose typ header names another JWT kind (token-introspection+jwt, logout+jwt, secevent+jwt, dpop+jwt, oauth-authz-req+jwt, client-authentication+jwt)",
+      "when": "The token is validated as an access token",
+      "then": "Validation is rejected with a token-type error, comparing typ case-insensitively and with or without the application/ prefix; typ at+jwt, JWT or none is accepted",
+      "references": ["RFC 9701 §8.1", "RFC 7515 §4.1.9", "RFC 9068 §2.1", "OpenID Connect Back-Channel Logout 1.0 §2.4"],
+      "vectors": [
+        {
+          "name": "introspection-response-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "token-introspection+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "logout-token-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "logout+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "media-type-form-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "Application/Logout+JWT",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "security-event-token-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "secevent+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "dpop-proof-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "dpop+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "request-object-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "oauth-authz-req+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "client-assertion-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "client-authentication+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "media-type-lowercase-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "application/token-introspection+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "token_type"}
+        },
+        {
+          "name": "media-type-at-jwt-accepted",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "application/at+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client"}}
+        },
+        {
+          "name": "at-jwt-accepted",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "at+jwt",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client"}}
+        },
+        {
+          "name": "jwt-accepted",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "header_typ": "JWT",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_issuer": "https://issuer.example.com", "expected_audience": "test-client"},
+          "expect": {"outcome": "accept", "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client"}}
+        }
+      ]
+    },
+    {
+      "id": "JWT-017",
+      "title": "Reject a token that is not a well-formed compact JWS",
+      "given": "A token without three segments, with a segment that is not base64url, or with a header or payload that is not JSON",
+      "when": "The token is validated",
+      "then": "Validation is rejected with the library's malformed-token error, never an error type from an underlying JOSE or JSON decoder",
+      "references": ["RFC 7515 §7.1", "RFC 7519 §7.2"],
+      "vectors": [
+        {
+          "name": "not-three-segments",
+          "token": {"static": "validation/malformed-one-segment-token.txt"},
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "malformed"}
+        },
+        {
+          "name": "header-not-base64url",
+          "token": {"static": "validation/malformed-header-base64-token.txt"},
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "malformed"}
+        },
+        {
+          "name": "header-not-json",
+          "token": {"static": "validation/malformed-header-json-token.txt"},
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "malformed"}
+        },
+        {
+          "name": "payload-not-json-validly-signed",
+          "token": {"static": "validation/malformed-payload-json-token.txt"},
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "malformed"}
+        },
+        {
+          "name": "signature-not-base64url",
+          "token": {"static": "validation/malformed-signature-base64-token.txt"},
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "malformed"}
+        }
+      ]
+    },
+    {
+      "id": "JWT-018",
+      "title": "Reject an access token missing exp",
+      "given": "A signed JWT access token without an exp claim",
+      "when": "The token is validated as an access token",
+      "then": "Validation fails because exp is REQUIRED in a JWT access token; no option relaxes this",
+      "references": ["RFC 9068 §2.2", "RFC 7519 §4.1.4"],
+      "vectors": [
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
+        }
+      ]
+    },
+    {
+      "id": "JWT-019",
+      "title": "Reject a token that names an audience when none is expected",
+      "given": "A signed JWT and no expected audience configured",
+      "when": "The token is validated",
+      "then": "A token whose aud names an audience (a non-empty string or array, [\"\"] included) fails with an audience error, because the recipient identifies with no aud value; an absent, null, empty-string or empty-array aud names none and passes the aud check",
+      "references": ["RFC 7519 §4.1.3", "RFC 8725 §3.9"],
+      "vectors": [
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "aud"}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": ["test-client", "other-client"], "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "aud"}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": [""], "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "aud"}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "accept", "claims": {"sub": "user-123"}}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": null, "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "accept", "claims": {"sub": "user-123"}}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "", "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "accept", "claims": {"sub": "user-123"}}
+        },
+        {
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": [], "exp": "1h", "nbf": "-1m", "iat": "-1m"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z"},
+          "expect": {"outcome": "accept", "claims": {"sub": "user-123"}}
+        }
+      ]
+    },
+    {
+      "id": "JWT-020",
+      "title": "Reject a NumericDate claim that is not a JSON number",
+      "given": "A signed JWT whose exp, iat or nbf is a JSON string, boolean or null",
+      "when": "The token is validated",
+      "then": "Validation fails with a claim error naming the claim; a numeric string is never coerced to a number",
+      "references": ["RFC 7519 §2", "RFC 7519 §4.1.4", "RFC 7519 §4.1.5", "RFC 7519 §4.1.6", "OIDC Core 1.0 §2"],
+      "vectors": [
+        {
+          "name": "string-exp",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nbf": "-1m", "iat": "-1m"},
+            "literal_claims": {"exp": "4102444800"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
+        },
+        {
+          "name": "boolean-exp",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "nbf": "-1m", "iat": "-1m"},
+            "literal_claims": {"exp": true}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "exp"}
+        },
+        {
+          "name": "string-iat",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m"},
+            "literal_claims": {"iat": "1699999940"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "iat"}
+        },
+        {
+          "name": "boolean-iat",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "nbf": "-1m"},
+            "literal_claims": {"iat": true}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "iat"}
+        },
+        {
+          "name": "string-nbf",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "iat": "-1m"},
+            "literal_claims": {"nbf": "1699999940"}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nbf"}
+        },
+        {
+          "name": "null-nbf",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {"iss": "https://issuer.example.com", "sub": "user-123", "aud": "test-client", "exp": "1h", "iat": "-1m"},
+            "literal_claims": {"nbf": null}
+          },
+          "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
+          "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nbf"}
         }
       ]
     }

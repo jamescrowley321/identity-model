@@ -41,7 +41,8 @@ var reservedParams = map[string]bool{
 // cases (§2.1). Revoke therefore returns nil for any 2xx response without
 // parsing a body. A non-2xx OAuth error response — an HTTP 401 invalid_client or
 // HTTP 400 unsupported_token_type — is returned as a typed [RevocationError]
-// (§2.2.1).
+// (§2.2.1). An empty token returns [ErrTokenRequired] and an empty clientID
+// [ErrClientIDRequired], both before any request.
 func Revoke(ctx context.Context, revocationEndpoint, clientID, clientSecret, token string, opts ...Option) error {
 	cfg := newConfig(opts...)
 
@@ -59,9 +60,13 @@ func Revoke(ctx context.Context, revocationEndpoint, clientID, clientSecret, tok
 	// token is REQUIRED (RFC 7009 §2.1). An empty token would be sent as-is and
 	// the server's anti-scanning HTTP 200 (§2.1) would make Revoke return nil,
 	// misleading the caller into believing something was revoked. Reject it
-	// locally like the half-credential guard below.
+	// locally with a typed configuration error.
 	if token == "" {
-		return &RequestError{Op: "token", Err: fmt.Errorf("token is required (RFC 7009 §2.1)")}
+		return ErrTokenRequired
+	}
+	// An empty client_id identifies no client (RFC 6749 §2.3.1).
+	if clientID == "" {
+		return ErrClientIDRequired
 	}
 
 	form := url.Values{}
@@ -74,10 +79,10 @@ func Revoke(ctx context.Context, revocationEndpoint, clientID, clientSecret, tok
 	// on the request after it is built; post credentials go in the body.
 	useBasic := false
 	switch {
-	case clientID == "" || clientSecret == "":
-		// Both client_secret_basic and client_secret_post require a full
-		// credential pair; a half-credential would emit a malformed auth request
-		// that only fails server-side, so reject it before hitting the network.
+	case clientSecret == "":
+		// Both client_secret_basic and client_secret_post require a secret
+		// (clientID was checked above); without one the auth request would
+		// only fail server-side, so reject it before hitting the network.
 		return &RequestError{Op: "client authentication", Err: fmt.Errorf("revocation endpoint requires client authentication with both client_id and client_secret (RFC 7009 §2.1)")}
 	case cfg.authMethod == ClientSecretPost:
 		form.Set("client_id", clientID)

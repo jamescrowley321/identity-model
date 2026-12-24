@@ -13,7 +13,7 @@ import httpx
 import pytest
 import respx
 
-from py_identity_model.aio import token_validation as aio_tv
+from py_identity_model import CacheConfig
 from py_identity_model.aio.managed_client import AsyncHTTPClient
 from py_identity_model.aio.token_validation import (
     _get_cached_jwks,
@@ -21,24 +21,26 @@ from py_identity_model.aio.token_validation import (
     clear_jwks_cache,
     validate_token,
 )
-from py_identity_model.core.jwks_cache import _reset_env_for_testing
+from py_identity_model.aio.validation_cache import AsyncValidationCache
 from py_identity_model.core.models import TokenValidationConfig
 from py_identity_model.exceptions import (
     ConfigurationException,
+    DiscoveryMissingFieldsError,
     InvalidIssuerException,
     SignatureVerificationException,
     TokenExpiredException,
     TokenValidationException,
 )
 
-from ..constants import DISCO_URL
+from ..constants import DISCO_URL, ISSUER
 from ..token_validation_helpers import (
     DISCO_RESPONSE_NO_JWKS,
     DISCO_RESPONSE_WITH_JWKS,
     JWKS_FETCH_AFTER_EXPIRY,
     JWKS_FETCH_WITH_RETRY,
     generate_rsa_keypair,
-    sign_jwt,
+    jwks_cache_key,
+    sign_access_token,
 )
 
 
@@ -74,7 +76,7 @@ class TestAsyncTokenValidation:
 
         with pytest.raises(
             ConfigurationException,
-            match=r"TokenValidationConfig\.key and TokenValidationConfig\.algorithms are required",
+            match=r"TokenValidationConfig\.key is required if perform_disco is False",
         ):
             await validate_token(
                 jwt="fake.jwt.token",
@@ -95,13 +97,13 @@ class TestAsyncTokenValidation:
         )
 
         with pytest.raises(
-            TokenValidationException,
-            match=r"does not contain a jwks_uri.*require_key_set",
+            DiscoveryMissingFieldsError,
+            match=r"Missing required parameters: jwks_uri",
         ):
             await validate_token(
                 jwt="fake.jwt.token",
                 token_validation_config=validation_config,
-                disco_doc_address=DISCO_URL,
+                issuer=ISSUER,
             )
 
     @pytest.mark.asyncio
@@ -119,13 +121,13 @@ class TestAsyncTokenValidation:
 
         async with AsyncHTTPClient() as client:
             with pytest.raises(
-                TokenValidationException,
-                match=r"does not contain a jwks_uri.*require_key_set",
+                DiscoveryMissingFieldsError,
+                match=r"Missing required parameters: jwks_uri",
             ):
                 await validate_token(
                     jwt="fake.jwt.token",
                     token_validation_config=validation_config,
-                    disco_doc_address=DISCO_URL,
+                    issuer=ISSUER,
                     http_client=client,
                 )
 
@@ -144,13 +146,13 @@ class TestAsyncTokenValidation:
         )
 
         with pytest.raises(
-            TokenValidationException,
-            match=r"does not contain a jwks_uri.*require_key_set",
+            DiscoveryMissingFieldsError,
+            match=r"Missing required parameters: jwks_uri",
         ):
             await validate_token(
                 jwt="fake.jwt.token",
                 token_validation_config=validation_config,
-                disco_doc_address=DISCO_URL,
+                issuer=ISSUER,
             )
 
 
@@ -162,7 +164,7 @@ class TestAsyncJwksCacheTTL:
     async def test_jwks_cache_returns_cached_within_ttl(self, rsa_keypair):
         """JWKS is fetched once and reused within TTL."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "test-key-1"},
@@ -185,7 +187,7 @@ class TestAsyncJwksCacheTTL:
         await validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address=DISCO_URL,
+            issuer=ISSUER,
         )
         assert jwks_route.call_count == 1
 
@@ -193,7 +195,7 @@ class TestAsyncJwksCacheTTL:
         await validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address=DISCO_URL,
+            issuer=ISSUER,
         )
         assert jwks_route.call_count == 1
 
@@ -202,7 +204,7 @@ class TestAsyncJwksCacheTTL:
     async def test_jwks_cache_refetches_after_ttl_expiry(self, rsa_keypair):
         """JWKS is re-fetched when TTL expires."""
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "test-key-1"},
@@ -225,7 +227,7 @@ class TestAsyncJwksCacheTTL:
         await validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address=DISCO_URL,
+            issuer=ISSUER,
         )
         assert jwks_route.call_count == 1
 
@@ -236,7 +238,7 @@ class TestAsyncJwksCacheTTL:
             await validate_token(
                 jwt=token,
                 token_validation_config=config,
-                disco_doc_address=DISCO_URL,
+                issuer=ISSUER,
             )
 
         assert jwks_route.call_count == JWKS_FETCH_AFTER_EXPIRY
@@ -255,7 +257,7 @@ class TestAsyncSignatureRetry:
         new_key_dict, new_pem = generate_rsa_keypair()
         new_key_dict["kid"] = "rotated-key"
 
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "rotated-key"},
@@ -280,7 +282,7 @@ class TestAsyncSignatureRetry:
         decoded = await validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address=DISCO_URL,
+            issuer=ISSUER,
         )
 
         assert decoded["sub"] == "user1"
@@ -302,7 +304,7 @@ class TestAsyncSignatureRetry:
         new_key_dict, new_pem = generate_rsa_keypair()
         new_key_dict["kid"] = "new-kid"
 
-        token = sign_jwt(
+        token = sign_access_token(
             new_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "new-kid"},
@@ -331,7 +333,7 @@ class TestAsyncSignatureRetry:
         decoded = await validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address=DISCO_URL,
+            issuer=ISSUER,
         )
 
         assert decoded["sub"] == "user1"
@@ -359,7 +361,7 @@ class TestAsyncSignatureRetry:
             return_value=httpx.Response(200, json={"keys": [key_dict]})
         )
 
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "present-kid"},
@@ -372,7 +374,7 @@ class TestAsyncSignatureRetry:
         await validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address=DISCO_URL,
+            issuer=ISSUER,
         )
         assert jwks_route.call_count == 1
 
@@ -380,7 +382,7 @@ class TestAsyncSignatureRetry:
             await validate_token(
                 jwt=token,
                 token_validation_config=config,
-                disco_doc_address=DISCO_URL,
+                issuer=ISSUER,
             )
 
         assert jwks_route.call_count == 1, (
@@ -398,7 +400,7 @@ class TestAsyncSignatureRetry:
         wrong_key2["kid"] = "wrong-key"
 
         _, signing_pem = generate_rsa_keypair()
-        token = sign_jwt(
+        token = sign_access_token(
             signing_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "wrong-key"},
@@ -424,7 +426,7 @@ class TestAsyncSignatureRetry:
             await validate_token(
                 jwt=token,
                 token_validation_config=config,
-                disco_doc_address=DISCO_URL,
+                issuer=ISSUER,
             )
 
     @pytest.mark.asyncio
@@ -435,7 +437,7 @@ class TestAsyncSignatureRetry:
         wrong_key["kid"] = "wrong-key"
 
         _, signing_pem = generate_rsa_keypair()
-        token = sign_jwt(
+        token = sign_access_token(
             signing_pem,
             {"sub": "user1", "iss": "https://example.com"},
             headers={"kid": "wrong-key"},
@@ -459,7 +461,7 @@ class TestAsyncSignatureRetry:
                 await validate_token(
                     jwt=token,
                     token_validation_config=config,
-                    disco_doc_address=DISCO_URL,
+                    issuer=ISSUER,
                     http_client=client,
                 )
 
@@ -479,7 +481,7 @@ class TestAsyncLeeway:
     @pytest.mark.asyncio
     async def test_expired_token_rejected_without_leeway(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {
                 "sub": "user1",
@@ -500,7 +502,7 @@ class TestAsyncLeeway:
     @pytest.mark.asyncio
     async def test_expired_token_accepted_with_leeway(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {
                 "sub": "user1",
@@ -522,7 +524,7 @@ class TestAsyncLeeway:
     @pytest.mark.asyncio
     async def test_leeway_zero_does_not_allow_expired(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(
+        token = sign_access_token(
             pem,
             {"sub": "user1", "exp": int(time.time()) - 5},
         )
@@ -545,7 +547,7 @@ class TestAsyncMultiIssuer:
     @pytest.mark.asyncio
     async def test_single_issuer_still_works(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user1", "iss": "https://idp1.com"})
+        token = sign_access_token(pem, {"sub": "user1", "iss": "https://idp1.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -560,7 +562,7 @@ class TestAsyncMultiIssuer:
     @pytest.mark.asyncio
     async def test_list_issuer_accepts_matching(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user1", "iss": "https://idp2.com"})
+        token = sign_access_token(pem, {"sub": "user1", "iss": "https://idp2.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -575,7 +577,7 @@ class TestAsyncMultiIssuer:
     @pytest.mark.asyncio
     async def test_list_issuer_rejects_non_matching(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user1", "iss": "https://evil.com"})
+        token = sign_access_token(pem, {"sub": "user1", "iss": "https://evil.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -595,7 +597,7 @@ class TestAsyncSubjectValidation:
     @pytest.mark.asyncio
     async def test_subject_matches(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user123", "iss": "https://test.com"})
+        token = sign_access_token(pem, {"sub": "user123", "iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -610,7 +612,7 @@ class TestAsyncSubjectValidation:
     @pytest.mark.asyncio
     async def test_subject_mismatch_raises(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "user123", "iss": "https://test.com"})
+        token = sign_access_token(pem, {"sub": "user123", "iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -627,7 +629,7 @@ class TestAsyncSubjectValidation:
         """S1: Error message must NOT contain the actual sub claim value."""
         key_dict, pem = rsa_keypair
         secret_sub = "sensitive-user-id-12345"
-        token = sign_jwt(pem, {"sub": secret_sub, "iss": "https://test.com"})
+        token = sign_access_token(pem, {"sub": secret_sub, "iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -643,7 +645,7 @@ class TestAsyncSubjectValidation:
     @pytest.mark.asyncio
     async def test_missing_sub_claim_raises(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"iss": "https://test.com"})
+        token = sign_access_token(pem, {"iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -658,7 +660,7 @@ class TestAsyncSubjectValidation:
     @pytest.mark.asyncio
     async def test_subject_none_skips_validation(self, rsa_keypair):
         key_dict, pem = rsa_keypair
-        token = sign_jwt(pem, {"sub": "anyone", "iss": "https://test.com"})
+        token = sign_access_token(pem, {"sub": "anyone", "iss": "https://test.com"})
 
         config = TokenValidationConfig(
             perform_disco=False,
@@ -678,45 +680,45 @@ class TestAsyncLruReadHitEviction:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_read_hit_protects_hot_entry_from_eviction(self, monkeypatch):
-        monkeypatch.setenv("JWKS_CACHE_MAX_ENTRIES", "4")
-        _reset_env_for_testing()
-        try:
-            urls = [f"https://op-{i}.example/jwks" for i in range(5)]
-            key_dict = generate_rsa_keypair()[0]
-            for url in urls:
-                respx.get(url).mock(
-                    return_value=httpx.Response(
-                        200,
-                        json={"keys": [key_dict]},
-                        headers={"Cache-Control": "max-age=3600"},
-                    )
+    async def test_read_hit_protects_hot_entry_from_eviction(self):
+        hot_url = "https://op-hot.example/jwks"
+        oldest_unread_url = "https://op-1.example/jwks"
+        warm_urls = ["https://op-2.example/jwks", "https://op-3.example/jwks"]
+        overflow_url = "https://op-overflow.example/jwks"
+        capacity_urls = [hot_url, oldest_unread_url, *warm_urls]
+        key_dict = generate_rsa_keypair()[0]
+        for url in [*capacity_urls, overflow_url]:
+            respx.get(url).mock(
+                return_value=httpx.Response(
+                    200,
+                    json={"keys": [key_dict]},
+                    headers={"Cache-Control": "max-age=3600"},
                 )
+            )
 
-            # Fill to capacity: op-0 (oldest) .. op-3 (newest).
-            for url in urls[:4]:
-                await _get_cached_jwks(url)
-            assert list(aio_tv._jwks_cache.keys()) == urls[:4]
+        validation_cache = AsyncValidationCache(
+            config=CacheConfig(cache_max_entries=len(capacity_urls))
+        )
+        async with AsyncHTTPClient() as client:
+            cache = validation_cache._jwks
 
-            # Re-read op-0 — a cache hit (no network) that refreshes recency.
-            await _get_cached_jwks(urls[0])
-            assert list(aio_tv._jwks_cache.keys()) == [
-                urls[1],
-                urls[2],
-                urls[3],
-                urls[0],
+            # Fill to capacity: hot (oldest) .. op-3 (newest).
+            for url in capacity_urls:
+                await _get_cached_jwks(url, http_client=client, cache=validation_cache)
+            assert list(cache) == [jwks_cache_key(url) for url in capacity_urls]
+
+            # Re-read the hot entry — a cache hit (no network) that refreshes
+            # recency.
+            await _get_cached_jwks(hot_url, http_client=client, cache=validation_cache)
+            assert list(cache) == [
+                jwks_cache_key(url) for url in [oldest_unread_url, *warm_urls, hot_url]
             ]
 
-            # A fifth distinct URI overflows; eviction targets op-1 (oldest
-            # unread), NOT the recently-read op-0.
-            await _get_cached_jwks(urls[4])
-            assert urls[0] in aio_tv._jwks_cache
-            assert urls[1] not in aio_tv._jwks_cache
-            assert set(aio_tv._jwks_cache.keys()) == {
-                urls[0],
-                urls[2],
-                urls[3],
-                urls[4],
-            }
-        finally:
-            _reset_env_for_testing()
+            # A further distinct URI overflows; eviction targets op-1 (oldest
+            # unread), NOT the recently-read hot entry.
+            await _get_cached_jwks(
+                overflow_url, http_client=client, cache=validation_cache
+            )
+            assert list(cache) == [
+                jwks_cache_key(url) for url in [*warm_urls, hot_url, overflow_url]
+            ]

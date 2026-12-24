@@ -3,8 +3,8 @@ Regression coverage: the default async HTTP client must not share one
 connection pool across event loops.
 
 httpx pooled connections belong to the event loop that opened them. Before
-the fix, ``get_async_http_client()`` held one ``httpx.AsyncClient`` per
-process, so a process that runs async validation on two loops — a web server
+the fix, the library default client (``_DefaultAsyncHTTPClient``) held one
+``httpx.AsyncClient`` per process, so a process that runs async validation on two loops — a web server
 loop plus a second loop on a worker thread — could hand loop B a keep-alive
 connection opened on loop A. The discovery or JWKS refresh on loop B then
 failed and ``validate_token`` raised ``TokenValidationException``.
@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from py_identity_model.aio import http_client as aio_http
-from py_identity_model.aio import token_validation as aio_tv
 from py_identity_model.aio.http_client import (
     _reset_async_http_client,
     close_async_http_client,
@@ -121,11 +120,7 @@ def _config() -> TokenValidationConfig:
 
 
 async def _validate(issuer: str, pem: bytes) -> dict:
-    return await validate_token(
-        _token(issuer, pem),
-        _config(),
-        disco_doc_address=f"{issuer}/.well-known/openid-configuration",
-    )
+    return await validate_token(_token(issuer, pem), _config(), issuer=issuer)
 
 
 class _LoopThread:
@@ -198,14 +193,14 @@ def isolated_default_client() -> Iterator[None]:
     pytest-asyncio loop the autouse conftest fixtures manage.
     """
     _reset_async_http_client()
-    aio_tv._disco_cache.clear()
-    aio_tv._jwks_cache.clear()
-    aio_tv._kid_miss_last_attempt.clear()
+    asyncio.run(_clear_caches())
     yield
     _reset_async_http_client()
-    aio_tv._disco_cache.clear()
-    aio_tv._jwks_cache.clear()
-    aio_tv._kid_miss_last_attempt.clear()
+    asyncio.run(_clear_caches())
+
+
+def _clients_by_loop() -> Any:
+    return aio_http._get_default()._by_loop
 
 
 @pytest.mark.usefixtures("isolated_default_client")
@@ -241,7 +236,7 @@ class TestDefaultClientPerLoop:
         loop_a = _LoopThread()
         assert loop_a.run(_validate(issuer, pem))["sub"] == "u1"
         loop_a.stop()
-        assert loop_a.loop in aio_http._clients_by_loop
+        assert loop_a.loop in _clients_by_loop()
 
         async def refresh_and_validate() -> dict:
             await _clear_caches()
@@ -251,7 +246,7 @@ class TestDefaultClientPerLoop:
                 await close_async_http_client()
 
         assert _run_on_new_thread(refresh_and_validate)["sub"] == "u1"
-        assert loop_a.loop not in aio_http._clients_by_loop
+        assert loop_a.loop not in _clients_by_loop()
 
     def test_each_running_loop_gets_its_own_client(self):
         loop_a, loop_b = _LoopThread(), _LoopThread()
@@ -312,8 +307,8 @@ class TestDefaultClientPerLoop:
             with pytest.raises(RuntimeError, match="aclose failed"):
                 loop.run_until_complete(close_async_http_client())
             assert no_loop_client.is_closed
-            assert loop not in aio_http._clients_by_loop
-            assert aio_http._state["client"] is None
+            assert loop not in _clients_by_loop()
+            assert aio_http._get_default()._http is None
         finally:
             loop.close()
 
@@ -326,11 +321,11 @@ class TestDefaultClientPerLoop:
             return get_async_http_client()
 
         loop.run_until_complete(get())
-        assert len(aio_http._clients_by_loop) == 1
+        assert len(_clients_by_loop()) == 1
         loop.close()
         del loop
         gc.collect()
-        assert len(aio_http._clients_by_loop) == 0
+        assert len(_clients_by_loop()) == 0
 
     def test_no_running_loop_keeps_process_client(self):
         """Outside a running loop the call keeps today's behaviour: one
@@ -338,4 +333,4 @@ class TestDefaultClientPerLoop:
         c1 = get_async_http_client()
         c2 = get_async_http_client()
         assert c1 is c2
-        assert len(aio_http._clients_by_loop) == 0
+        assert len(_clients_by_loop()) == 0

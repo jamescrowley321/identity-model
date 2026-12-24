@@ -6,6 +6,7 @@ import respx
 
 from py_identity_model import (
     FailedResponseAccessError,
+    TokenErrorKind,
     TokenExchangeRequest,
     TokenExchangeResponse,
 )
@@ -14,6 +15,7 @@ from py_identity_model.core.token_exchange_logic import (
     prepare_token_exchange_request_data,
 )
 from py_identity_model.core.token_type import ACCESS_TOKEN, ID_TOKEN, JWT
+from py_identity_model.exceptions import InvalidArgumentError, InvalidArgumentKind
 from py_identity_model.sync.token_exchange import exchange_token
 
 
@@ -454,19 +456,19 @@ class TestExchangeToken:
         assert response.error is not None
         assert "actor_token_type has no meaning without actor_token" in response.error
 
-    def test_empty_client_id_returns_error(self):
-        """S4: Empty client_id returns error response."""
-        response = exchange_token(
-            TokenExchangeRequest(
-                address=TOKEN_URL,
-                client_id="",
-                subject_token="tok",
-                subject_token_type=ACCESS_TOKEN,
+    def test_empty_client_id_raises_configuration_error(self):
+        """S4: Empty client_id is a typed configuration error (RFC 6749 §2.3.1)."""
+        with pytest.raises(InvalidArgumentError) as exc_info:
+            exchange_token(
+                TokenExchangeRequest(
+                    address=TOKEN_URL,
+                    client_id="",
+                    subject_token="tok",
+                    subject_token_type=ACCESS_TOKEN,
+                )
             )
-        )
-        assert response.is_successful is False
-        assert response.error is not None
-        assert "client_id must not be empty" in response.error
+        assert exc_info.value.argument == "client_id"
+        assert exc_info.value.kind is InvalidArgumentKind.MISSING
 
     @respx.mock
     def test_empty_optional_fields_not_sent(self):
@@ -493,14 +495,32 @@ class TestExchangeToken:
         assert "scope=" not in body
         assert "requested_token_type=" not in body
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param(
+                {
+                    k: v
+                    for k, v in TOKEN_EXCHANGE_RESPONSE.items()
+                    if k != "issued_token_type"
+                },
+                id="missing",
+            ),
+            pytest.param(
+                {**TOKEN_EXCHANGE_RESPONSE, "issued_token_type": ""}, id="empty"
+            ),
+            pytest.param(
+                {**TOKEN_EXCHANGE_RESPONSE, "issued_token_type": None}, id="null"
+            ),
+            pytest.param(
+                {**TOKEN_EXCHANGE_RESPONSE, "issued_token_type": 123}, id="non-string"
+            ),
+        ],
+    )
     @respx.mock
-    def test_non_string_issued_token_type_ignored(self):
-        """S8: Non-string issued_token_type is set to None."""
-        resp_data = {
-            **TOKEN_EXCHANGE_RESPONSE,
-            "issued_token_type": 123,
-        }
-        respx.post(TOKEN_URL).mock(return_value=httpx.Response(200, json=resp_data))
+    def test_invalid_issued_token_type_is_rejected(self, body: dict):
+        """RFC 8693 §2.2.1: issued_token_type is REQUIRED in a success response."""
+        respx.post(TOKEN_URL).mock(return_value=httpx.Response(200, json=body))
         response = exchange_token(
             TokenExchangeRequest(
                 address=TOKEN_URL,
@@ -510,8 +530,72 @@ class TestExchangeToken:
                 client_secret="secret",
             )
         )
-        assert response.is_successful is True
-        assert response.issued_token_type is None
+        assert response.is_successful is False
+        assert response.error_kind is TokenErrorKind.INVALID_TOKEN_RESPONSE
+        assert response.error == (
+            "Token exchange response missing required fields per "
+            "RFC 6749 Section 5.1 and RFC 8693 Section 2.2.1: issued_token_type"
+        )
+
+    @pytest.mark.parametrize(
+        "success",
+        [
+            pytest.param(httpx.Response(200, content=b"<html/>"), id="non-json"),
+            pytest.param(httpx.Response(200, json=["a"]), id="non-object"),
+            pytest.param(httpx.Response(200, json={}), id="empty-object"),
+        ],
+    )
+    @respx.mock
+    def test_invalid_success_body_has_the_invalid_token_response_kind(
+        self, success: httpx.Response
+    ):
+        respx.post(TOKEN_URL).mock(return_value=success)
+        response = exchange_token(
+            TokenExchangeRequest(
+                address=TOKEN_URL,
+                client_id="service-a",
+                subject_token="tok",
+                subject_token_type=ACCESS_TOKEN,
+                client_secret="secret",
+            )
+        )
+        assert response.is_successful is False
+        assert response.error_kind is TokenErrorKind.INVALID_TOKEN_RESPONSE
+
+    @respx.mock
+    def test_oauth_error_response_has_no_error_kind(self):
+        respx.post(TOKEN_URL).mock(
+            return_value=httpx.Response(400, json={"error": "invalid_grant"})
+        )
+        response = exchange_token(
+            TokenExchangeRequest(
+                address=TOKEN_URL,
+                client_id="service-a",
+                subject_token="tok",
+                subject_token_type=ACCESS_TOKEN,
+                client_secret="secret",
+            )
+        )
+        assert response.is_successful is False
+        assert response.error_kind is None
+
+    @respx.mock
+    def test_empty_success_response_lists_every_missing_member(self):
+        respx.post(TOKEN_URL).mock(return_value=httpx.Response(200, json={}))
+        response = exchange_token(
+            TokenExchangeRequest(
+                address=TOKEN_URL,
+                client_id="service-a",
+                subject_token="tok",
+                subject_token_type=ACCESS_TOKEN,
+                client_secret="secret",
+            )
+        )
+        assert response.error == (
+            "Token exchange response missing required fields per "
+            "RFC 6749 Section 5.1 and RFC 8693 Section 2.2.1: "
+            "access_token, token_type, issued_token_type"
+        )
 
 
 @pytest.mark.unit

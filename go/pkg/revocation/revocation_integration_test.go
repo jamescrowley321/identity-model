@@ -4,6 +4,9 @@ package revocation_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -142,5 +145,50 @@ func TestIntegration_Revoke_BadClientAuth(t *testing.T) {
 		"any-token", revocation.WithInsecureAllowHTTP())
 	if err == nil {
 		t.Fatal("expected client-authentication failure, got nil")
+	}
+}
+
+// countingTransport counts the requests that reach the network, so a live test
+// can assert that a refused call sent nothing to the provider.
+type countingTransport struct{ n *atomic.Int64 }
+
+func (c countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.n.Add(1)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func countingClient() (*http.Client, *atomic.Int64) {
+	n := &atomic.Int64{}
+	return &http.Client{Transport: countingTransport{n: n}}, n
+}
+
+// RFC 7009 §2.1 / RFC 6749 §2.3.1 (live): an empty token or clientID is refused
+// with its typed configuration error before any request, even against the
+// provider's real revocation endpoint with real client credentials.
+func TestIntegration_Revoke_RefusesEmptyInputsBeforeRequest(t *testing.T) {
+	tc := integrationtest.Load()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, revokeEP, _ := endpoints(t, ctx, tc)
+
+	cases := map[string]struct {
+		clientID, token string
+		want            error
+	}{
+		"empty token":    {tc.OpaqueClientID, "", revocation.ErrTokenRequired},
+		"empty clientID": {"", "any-token", revocation.ErrClientIDRequired},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, sent := countingClient()
+			err := revocation.Revoke(ctx, revokeEP, c.clientID, tc.OpaqueClientSecret, c.token,
+				revocation.WithInsecureAllowHTTP(), revocation.WithHTTPClient(client))
+			if !errors.Is(err, c.want) {
+				t.Fatalf("error = %v, want %v", err, c.want)
+			}
+			if n := sent.Load(); n != 0 {
+				t.Errorf("sent %d request(s), want none", n)
+			}
+		})
 	}
 }

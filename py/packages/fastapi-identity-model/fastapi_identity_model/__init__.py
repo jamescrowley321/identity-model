@@ -22,10 +22,11 @@ from .dependencies import (
     require_claim,
     require_scope,
 )
+from .login import build_oidc_router, oidc_public_paths
 from .middleware import TokenValidationMiddleware
-from .rp import build_oidc_router, oidc_public_paths
-from .token_manager import TokenManager
-from .ws import build_ws_authenticator
+from .options import AuthOptions
+from .token_manager import TokenManager, TokenManagerError, TokenManagerErrorKind
+from .websocket import build_ws_authenticator
 
 
 try:
@@ -34,10 +35,13 @@ except PackageNotFoundError:  # pragma: no cover - only during local, uninstalle
     __version__ = "0.0.0"
 
 __all__ = [
+    "AuthOptions",
     "Claims",
     "CurrentUser",
     "OIDCSettings",
     "TokenManager",
+    "TokenManagerError",
+    "TokenManagerErrorKind",
     "TokenValidationMiddleware",
     "build_oidc_router",
     "build_ws_authenticator",

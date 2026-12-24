@@ -234,3 +234,51 @@ async fn introspect_invalid_client() {
         other => panic!("expected TokenEndpoint or Http, got {other:?}"),
     }
 }
+
+// CFG-011 (live): an empty token is refused with a typed configuration error
+// before any request (RFC 7662 §2.1, RFC 6749 §3.2), even with real client
+// credentials and the provider's real introspection endpoint.
+#[tokio::test]
+#[ignore = "requires a running OIDC provider (make infra-up); run via cargo test -- --ignored"]
+async fn introspect_empty_token_refused_before_request() {
+    let Some(issuer) = issuer_from_env() else {
+        fail_live_prerequisite(
+            "TEST_DISCO_ADDRESS unset; run `make infra-up` and source .env.node-oidc",
+        );
+        return;
+    };
+    let (Some(client_id), Some(client_secret)) = (
+        env_nonempty("TEST_OPAQUE_CLIENT_ID"),
+        env_nonempty("TEST_OPAQUE_CLIENT_SECRET"),
+    ) else {
+        fail_live_prerequisite(
+            "TEST_OPAQUE_CLIENT_ID/TEST_OPAQUE_CLIENT_SECRET unset for this profile",
+        );
+        return;
+    };
+
+    let allow_http = issuer.starts_with("http://");
+    let Some(meta) = discover_or_fail(&issuer, allow_http).await else {
+        return;
+    };
+    let Some(introspection_endpoint) = meta.introspection_endpoint.clone() else {
+        fail_live_prerequisite("discovery document does not advertise introspection_endpoint");
+        return;
+    };
+
+    let err = IntrospectionClient::builder()
+        .client_id(client_id)
+        .client_secret(client_secret)
+        .introspection_endpoint(introspection_endpoint)
+        .allow_http(allow_http)
+        .timeout(Duration::from_secs(5))
+        .build()
+        .expect("build introspection client")
+        .introspect("", None)
+        .await
+        .expect_err("an empty token must be refused");
+    assert!(
+        matches!(err, IdentityError::Configuration(_)),
+        "err = {err:?}, want Configuration"
+    );
+}

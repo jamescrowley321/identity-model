@@ -49,13 +49,57 @@ func (e *EmptyKeySetError) Error() string {
 }
 
 // KeyNotFoundError reports that no key matching Kid was present, even after a
-// forced refresh (JWKS-004, RFC 7517 §4.5).
+// forced refresh (JWKS-004, RFC 7517 §4.5). From
+// [JSONWebKeySet.ResolveSigningKey] it means no signing key matched (a use
+// "enc" key never does, RFC 7517 §4.2); an empty Kid means the token had no
+// kid and the set holds no signing key (JWKS-011).
 type KeyNotFoundError struct {
 	Kid string
 }
 
 func (e *KeyNotFoundError) Error() string {
+	if e.Kid == "" {
+		return "jwks: token has no kid and the key set holds no signing key"
+	}
 	return fmt.Sprintf("jwks: no key found for kid %q", e.Kid)
+}
+
+// AmbiguousKeyError reports that a token with no kid could be verified by more
+// than one key in the set (JWKS-009). With no kid, only signing keys (use
+// absent or "sig", RFC 7517 §4.2) are candidates; they are narrowed to keys
+// whose alg is absent or equals the header alg (§4.4) and whose kty matches it,
+// each of those two steps applied only when it leaves a key; Count keys were
+// left. Kids lists the ids of those that have one. It is distinct from
+// [KeyNotFoundError], which reports that no signing key matched.
+type AmbiguousKeyError struct {
+	Alg   string
+	Kids  []string
+	Count int
+}
+
+func (e *AmbiguousKeyError) Error() string {
+	return fmt.Sprintf("jwks: token has no kid and %d keys could verify alg %q %v", e.Count, e.Alg, e.Kids)
+}
+
+// KeyAlgorithmMismatchError reports that the key resolved for a token is for
+// an alg (KeyAlg) other than the token header alg (Alg), so it is not used.
+// Either the key declares KeyAlg (RFC 7517 §4.4, JWKS-010), whether it was
+// found by kid or selected without one, or, with Bound set, the key declares
+// no alg and an earlier token bound it to KeyAlg (RFC 8725 §3.1, see
+// [JSONWebKeySet.BindAlgorithm]). It is distinct from [KeyNotFoundError] and
+// [AmbiguousKeyError].
+type KeyAlgorithmMismatchError struct {
+	Kid    string
+	KeyAlg string
+	Alg    string
+	Bound  bool
+}
+
+func (e *KeyAlgorithmMismatchError) Error() string {
+	if e.Bound {
+		return fmt.Sprintf("jwks: key %q is bound to alg %q by an earlier token, token alg is %q", e.Kid, e.KeyAlg, e.Alg)
+	}
+	return fmt.Sprintf("jwks: key %q declares alg %q, token alg is %q", e.Kid, e.KeyAlg, e.Alg)
 }
 
 // InvalidKeyError reports that a key failed parameter validation (JWKS-002,
@@ -88,6 +132,10 @@ var (
 	ErrKeyNotFound = errors.New("jwks: key not found")
 	// ErrInvalidKey matches any [InvalidKeyError].
 	ErrInvalidKey = errors.New("jwks: invalid key")
+	// ErrAmbiguousKey matches any [AmbiguousKeyError].
+	ErrAmbiguousKey = errors.New("jwks: ambiguous key")
+	// ErrKeyAlgorithmMismatch matches any [KeyAlgorithmMismatchError].
+	ErrKeyAlgorithmMismatch = errors.New("jwks: key algorithm mismatch")
 )
 
 func (e *ParseError) Is(target error) bool         { return target == ErrParse }
@@ -96,3 +144,7 @@ func (e *HTTPSRequiredError) Is(target error) bool { return target == ErrHTTPSRe
 func (e *EmptyKeySetError) Is(target error) bool   { return target == ErrEmptyKeySet }
 func (e *KeyNotFoundError) Is(target error) bool   { return target == ErrKeyNotFound }
 func (e *InvalidKeyError) Is(target error) bool    { return target == ErrInvalidKey }
+func (e *AmbiguousKeyError) Is(target error) bool  { return target == ErrAmbiguousKey }
+func (e *KeyAlgorithmMismatchError) Is(target error) bool {
+	return target == ErrKeyAlgorithmMismatch
+}

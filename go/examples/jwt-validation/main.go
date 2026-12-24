@@ -1,5 +1,6 @@
 // Command jwt-validation validates a JWT against a JWK Set with configurable
-// options (expected issuer, audience, nonce, clock skew).
+// options (expected issuer, audience, clock skew). An ID Token's nonce is an
+// ID Token rule: validate it with package idtoken.
 //
 // Validate a real token against a provider's JWKS:
 //
@@ -35,7 +36,6 @@ func main() {
 	jwksURI := flag.String("jwks-uri", "", "JWKS URI to resolve the signing key")
 	issuer := flag.String("issuer", "", "expected issuer (iss)")
 	audience := flag.String("audience", "", "expected audience (aud)")
-	nonce := flag.String("nonce", "", "expected nonce")
 	skew := flag.Duration("clock-skew", 0, "permitted clock skew for exp/nbf")
 	insecureHTTP := flag.Bool("insecure-http", false, "allow http:// jwks_uri (development only)")
 	timeout := flag.Duration("timeout", 10*time.Second, "request timeout")
@@ -71,9 +71,6 @@ func main() {
 	}
 	if *audience != "" {
 		opts = append(opts, jwt.WithExpectedAudience(*audience))
-	}
-	if *nonce != "" {
-		opts = append(opts, jwt.WithExpectedNonce(*nonce))
 	}
 	if *skew > 0 {
 		opts = append(opts, jwt.WithClockSkew(*skew))
@@ -116,7 +113,6 @@ func runDemo() error {
 		"iss":   "https://demo.example.com",
 		"sub":   "demo-user",
 		"aud":   "demo-client",
-		"nonce": "demo-nonce",
 		"exp":   now.Add(time.Hour).Unix(),
 		"iat":   now.Unix(),
 		"email": "demo@example.com",
@@ -141,7 +137,6 @@ func runDemo() error {
 	claims, err := jwt.Validate(ctx, token, set,
 		jwt.WithExpectedIssuer("https://demo.example.com"),
 		jwt.WithExpectedAudience("demo-client"),
-		jwt.WithExpectedNonce("demo-nonce"),
 	)
 	if err != nil {
 		return err

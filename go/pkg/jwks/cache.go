@@ -17,6 +17,11 @@ type cacheEntry struct {
 	keys      []JSONWebKey
 	expiresAt time.Time
 
+	// bindings holds the algorithm each key with no alg is bound to
+	// (RFC 8725 §3.1). Every handle served from this entry shares it, and it
+	// goes with the entry, so a refetched set starts unbound.
+	bindings *algBindings
+
 	// lastAccess is a monotonic recency tick: the higher the value, the more
 	// recently the entry was used. It is bumped on every read hit and on store.
 	// Because it is interior-mutable (an atomic), a read hit can refresh recency
@@ -138,12 +143,12 @@ func (c *cache) refreshThrottled(key string, cooldown time.Duration) bool {
 	return c.now().Sub(last) < cooldown
 }
 
-// lookup returns the cached keys for key if present and unexpired, bumping the
+// lookup returns the cached entry for key if present and unexpired, bumping the
 // entry's recency on a hit. Recency is an atomic tick on the entry, so this holds
 // only the shared read lock — keeping concurrent lookups on the hot path from
 // serializing. An expired entry is neither promoted nor removed here: it is
 // overwritten by the next store or evicted under pressure.
-func (c *cache) lookup(key string) ([]JSONWebKey, bool) {
+func (c *cache) lookup(key string) (*cacheEntry, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	entry, ok := c.entries[key]
@@ -154,19 +159,21 @@ func (c *cache) lookup(key string) ([]JSONWebKey, bool) {
 		return nil, false
 	}
 	entry.lastAccess.Store(c.nextTick())
-	return entry.keys, true
+	return entry, true
 }
 
-// store records keys for key with the supplied TTL, marks the entry
-// most-recently-used, and enforces the max-entries bound. A maxEntries <= 0
-// disables the bound (unbounded) — the backward-compatible escape hatch.
-func (c *cache) store(key string, keys []JSONWebKey, ttl time.Duration, maxEntries int) {
+// store records keys for key with the supplied TTL and fresh algorithm
+// bindings, marks the entry most-recently-used, and enforces the max-entries
+// bound. A maxEntries <= 0 disables the bound (unbounded) — the
+// backward-compatible escape hatch. It returns the stored entry.
+func (c *cache) store(key string, keys []JSONWebKey, ttl time.Duration, maxEntries int) *cacheEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	entry := &cacheEntry{keys: keys, expiresAt: c.now().Add(ttl)}
+	entry := &cacheEntry{keys: keys, expiresAt: c.now().Add(ttl), bindings: newAlgBindings()}
 	entry.lastAccess.Store(c.nextTick())
 	c.entries[key] = entry
 	c.evictLocked(maxEntries)
+	return entry
 }
 
 // evictLocked drops least-recently-used entries until at most maxEntries remain.
@@ -214,8 +221,9 @@ func (c *cache) clear() {
 	c.lastRefresh = make(map[string]time.Time)
 }
 
-// fetch returns the cached keys for jwksURI or fetches them, caching the
-// result. Concurrent misses for the same URI collapse to one fetch.
+// fetch returns the cached keys for jwksURI, with the entry's algorithm
+// bindings, or fetches them, caching the result. Concurrent misses for the same
+// URI collapse to one fetch.
 //
 // Concurrency semantics mirror the discovery client: when several callers miss
 // the cache simultaneously, only the first triggers the HTTP request and the
@@ -225,11 +233,11 @@ func (c *cache) clear() {
 // still observes its own context cancellation through the select below. The
 // timeout, cache TTL and max-entries bound applied to the shared fetch are those
 // of the caller that wins the flight (first-wins).
-func (c *cache) fetch(ctx context.Context, jwksURI string, cfg *config) ([]JSONWebKey, error) {
+func (c *cache) fetch(ctx context.Context, jwksURI string, cfg *config) ([]JSONWebKey, *algBindings, error) {
 	// JWKS-005: serve a fresh cache entry without any HTTP request. Return a
 	// deep copy so the caller's handle cannot mutate the cached master copy.
-	if keys, ok := c.lookup(jwksURI); ok {
-		return cloneKeys(keys), nil
+	if entry, ok := c.lookup(jwksURI); ok {
+		return cloneKeys(entry.keys), entry.bindings, nil
 	}
 
 	// Singleflight collapses concurrent misses into one in-flight request.
@@ -237,8 +245,8 @@ func (c *cache) fetch(ctx context.Context, jwksURI string, cfg *config) ([]JSONW
 	ch := c.group.DoChan(jwksURI, func() (interface{}, error) {
 		// Re-check under the flight in case another goroutine just populated
 		// the cache.
-		if keys, ok := c.lookup(jwksURI); ok {
-			return keys, nil
+		if entry, ok := c.lookup(jwksURI); ok {
+			return entry, nil
 		}
 		// Detach from the winning caller's context so its cancellation does
 		// not abort the fetch the other waiters share. fetchAndParse still
@@ -248,20 +256,20 @@ func (c *cache) fetch(ctx context.Context, jwksURI string, cfg *config) ([]JSONW
 			return nil, err
 		}
 		// Only successful fetches are cached.
-		c.store(jwksURI, keys, cfg.cacheTTL, cfg.maxEntries)
-		return keys, nil
+		return c.store(jwksURI, keys, cfg.cacheTTL, cfg.maxEntries), nil
 	})
 
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	case res := <-ch:
 		if res.Err != nil {
-			return nil, res.Err
+			return nil, nil, res.Err
 		}
-		// Each waiter receives the same shared result value; hand back a deep
-		// copy so concurrent callers never alias one another's (or the cache's)
-		// key set.
-		return cloneKeys(res.Val.([]JSONWebKey)), nil
+		// Each waiter receives the same shared entry; hand back a deep copy of
+		// its keys so concurrent callers never alias one another's (or the
+		// cache's) key set. The bindings are shared on purpose.
+		entry := res.Val.(*cacheEntry)
+		return cloneKeys(entry.keys), entry.bindings, nil
 	}
 }

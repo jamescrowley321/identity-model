@@ -55,6 +55,14 @@ var (
 	ErrRevocationResponse = errors.New("revocation: endpoint error response")
 	// ErrRequest matches any [RequestError] (transport or configuration failure).
 	ErrRequest = errors.New("revocation: request failed")
+	// ErrTokenRequired is returned, before any request, when [Revoke] is called
+	// with an empty token: token is REQUIRED (RFC 7009 §2.1), and a server
+	// answering HTTP 200 for an unknown token (§2.2) would make an empty
+	// request read as a successful revocation.
+	ErrTokenRequired = errors.New("revocation: configuration error: the token is required")
+	// ErrClientIDRequired is returned, before any request, when [Revoke] is
+	// called with an empty clientID: it identifies no client (RFC 6749 §2.3.1).
+	ErrClientIDRequired = errors.New("revocation: configuration error: the client_id is required")
 )
 
 func (e *RevocationError) Is(target error) bool { return target == ErrRevocationResponse }

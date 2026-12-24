@@ -36,7 +36,75 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{Mutex, RwLock};
 
-use super::key::JsonWebKeySet;
+use super::key::{JsonWebKey, JsonWebKeySet};
+use crate::{IdentityError, Result};
+
+/// The one algorithm each key with no `alg` of one cached key set is used
+/// with (RFC 8725 §3.1: "each key MUST be used with exactly one algorithm").
+///
+/// A key that declares `alg` is held to it when it is resolved and is not
+/// bound here. A key that does not is bound to the algorithm of the first
+/// token it validates. The bindings live in the cache entry, so a refetched
+/// set starts unbound. A key is identified by its material (`kty`, `crv`,
+/// `n`, `e`, `x`, `y`, `k`), not its `kid` or certificate metadata.
+#[derive(Default)]
+struct AlgBindings {
+    algs: StdMutex<HashMap<String, String>>,
+}
+
+impl AlgBindings {
+    /// Binds `key` to `alg`, or checks it against its earlier binding.
+    fn bind(&self, key: &JsonWebKey, alg: &str) -> Result<()> {
+        if !key.alg.is_empty() {
+            return Ok(());
+        }
+        let bound = {
+            // A poisoned lock still holds a consistent map: every write is a
+            // single insert.
+            let mut algs = self
+                .algs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            algs.entry(key_material(key))
+                .or_insert_with(|| alg.to_string())
+                .clone()
+        };
+        if bound == alg {
+            return Ok(());
+        }
+        Err(IdentityError::KeyAlgorithmMismatch {
+            kid: key.kid.clone(),
+            key_alg: bound,
+            alg: alg.to_string(),
+            bound: true,
+        })
+    }
+}
+
+/// Renders the members of `key` that carry public key material (RFC 7518
+/// §6, RFC 8037 §2). Names, uses and certificate metadata (`kid`, `x5c`,
+/// `x5t`, ...) are left out, so two JWKs with the same material are one key.
+fn key_material(key: &JsonWebKey) -> String {
+    let mut material: std::collections::BTreeMap<&str, serde_json::Value> = key
+        .extra
+        .get("k")
+        .map(|k| ("k", k.clone()))
+        .into_iter()
+        .collect();
+    for (name, value) in [
+        ("kty", &key.kty),
+        ("n", &key.n),
+        ("e", &key.e),
+        ("crv", &key.crv),
+        ("x", &key.x),
+        ("y", &key.y),
+    ] {
+        if !value.is_empty() {
+            material.insert(name, serde_json::Value::String(value.clone()));
+        }
+    }
+    serde_json::Value::from_iter(material.into_iter().map(|(k, v)| (k.to_string(), v))).to_string()
+}
 
 /// A cached key set paired with the instant it expires. `expires_at` is `None`
 /// when the TTL is so large that `Instant::now() + ttl` would overflow (e.g.
@@ -50,6 +118,9 @@ struct CacheEntry {
     /// shared read lock, preserving the concurrent-reader property (JWKS-005)
     /// rather than upgrading every cache hit to a write lock.
     last_access: AtomicU64,
+    /// The algorithm each key with no `alg` is bound to; dropped with the
+    /// entry.
+    bindings: AlgBindings,
 }
 
 /// A bounded TTL cache mapping a `jwks_uri` to its parsed [`JsonWebKeySet`].
@@ -136,6 +207,7 @@ impl Cache {
                 key_set,
                 expires_at,
                 last_access: AtomicU64::new(tick),
+                bindings: AlgBindings::default(),
             },
         );
         let evicted = self.evict_lru(&mut entries);
@@ -189,6 +261,27 @@ impl Cache {
     /// intact: `force_refresh` invalidates then immediately re-marks the URI.
     pub(crate) async fn invalidate(&self, key: &str) {
         self.entries.write().await.remove(key);
+    }
+
+    /// Binds `jwk` to `alg` in the key set cached for `key` (see
+    /// [`AlgBindings`]). Call it only once a token signed with `alg` has
+    /// validated with `jwk`. A set that is no longer cached holds no binding,
+    /// as a refetched one would not.
+    ///
+    /// # Errors
+    ///
+    /// [`IdentityError::KeyAlgorithmMismatch`] with `bound` set when `jwk`
+    /// declares no `alg` and is bound to another algorithm.
+    pub(crate) async fn bind_algorithm(
+        &self,
+        key: &str,
+        jwk: &JsonWebKey,
+        alg: &str,
+    ) -> Result<()> {
+        match self.entries.read().await.get(key) {
+            Some(entry) => entry.bindings.bind(jwk, alg),
+            None => Ok(()),
+        }
     }
 
     /// Records that `key` was just refreshed, starting its cooldown window, then
@@ -331,6 +424,121 @@ mod tests {
     }
 
     const TTL: Duration = Duration::from_secs(60);
+
+    fn rsa_key(kid: &str, n: &str) -> JsonWebKey {
+        serde_json::from_value(serde_json::json!({"kty": "RSA", "kid": kid, "n": n, "e": "AQAB"}))
+            .expect("jwk")
+    }
+
+    fn bound_mismatch(kid: &str, key_alg: &str, alg: &str) -> String {
+        IdentityError::KeyAlgorithmMismatch {
+            kid: kid.into(),
+            key_alg: key_alg.into(),
+            alg: alg.into(),
+            bound: true,
+        }
+        .to_string()
+    }
+
+    // RFC 8725 §3.1: distinct keys bind independently; a key identified by its
+    // material keeps its binding under another kid.
+    #[test]
+    fn alg_bindings_bind_each_key_once() {
+        let bindings = AlgBindings::default();
+        let (a, b) = (rsa_key("a", "modulus-a"), rsa_key("b", "modulus-b"));
+        bindings.bind(&a, "RS256").expect("bind a");
+        bindings.bind(&b, "PS256").expect("bind b");
+
+        let err = bindings.bind(&b, "RS256").expect_err("b bound to PS256");
+        assert_eq!(err.to_string(), bound_mismatch("b", "PS256", "RS256"));
+        let err = bindings
+            .bind(&rsa_key("renamed", "modulus-a"), "PS256")
+            .expect_err("same material as a");
+        assert_eq!(err.to_string(), bound_mismatch("renamed", "RS256", "PS256"));
+    }
+
+    // Certificate metadata does not split one key into two.
+    #[test]
+    fn alg_bindings_ignore_certificate_metadata() {
+        let bindings = AlgBindings::default();
+        let mut first = rsa_key("a", "modulus-a");
+        first
+            .extra
+            .insert("x5t".into(), serde_json::json!("thumbprint-1"));
+        let mut alias = rsa_key("alias", "modulus-a");
+        alias
+            .extra
+            .insert("x5t".into(), serde_json::json!("thumbprint-2"));
+        bindings.bind(&first, "RS256").expect("bind");
+
+        let err = bindings.bind(&alias, "PS256").expect_err("same material");
+        assert_eq!(err.to_string(), bound_mismatch("alias", "RS256", "PS256"));
+    }
+
+    // A key that declares alg is held to it at resolution, not bound here.
+    #[test]
+    fn alg_bindings_skip_key_declaring_alg() {
+        let bindings = AlgBindings::default();
+        let mut declared = rsa_key("a", "modulus-a");
+        declared.alg = "RS256".into();
+        bindings.bind(&declared, "RS256").expect("declared");
+        bindings
+            .bind(&rsa_key("a", "modulus-a"), "PS256")
+            .expect("alg-less key still unbound");
+    }
+
+    // Concurrent first uses bind exactly one algorithm.
+    #[test]
+    fn alg_bindings_concurrent_first_use_binds_one_algorithm() {
+        let bindings = Arc::new(AlgBindings::default());
+        let key = rsa_key("a", "modulus-a");
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let handles: Vec<_> = ["RS256", "PS256"]
+            .iter()
+            .cycle()
+            .take(8)
+            .map(|alg| {
+                let (bindings, key, barrier) = (bindings.clone(), key.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    bindings.bind(&key, alg).ok().map(|()| *alg)
+                })
+            })
+            .collect();
+        let accepted: std::collections::BTreeSet<_> = handles
+            .into_iter()
+            .filter_map(|h| h.join().expect("thread"))
+            .collect();
+
+        assert!(
+            accepted == ["RS256"].into() || accepted == ["PS256"].into(),
+            "accepted {accepted:?}, want exactly one algorithm"
+        );
+    }
+
+    // The bindings go with the entry: an invalidated, re-put set is unbound.
+    #[tokio::test]
+    async fn bind_algorithm_resets_with_the_entry() {
+        let cache = Cache::new(4);
+        let key = rsa_key("a", "modulus-a");
+        cache.put("u".to_string(), key_set(), TTL).await;
+        cache
+            .bind_algorithm("u", &key, "RS256")
+            .await
+            .expect("bind");
+        let err = cache
+            .bind_algorithm("u", &key, "PS256")
+            .await
+            .expect_err("bound");
+        assert_eq!(err.to_string(), bound_mismatch("a", "RS256", "PS256"));
+
+        cache.invalidate("u").await;
+        cache.put("u".to_string(), key_set(), TTL).await;
+        cache
+            .bind_algorithm("u", &key, "PS256")
+            .await
+            .expect("fresh entry");
+    }
 
     // The cache never exceeds its configured cap no matter how many distinct
     // URIs are inserted (unbounded-growth DoS bound).

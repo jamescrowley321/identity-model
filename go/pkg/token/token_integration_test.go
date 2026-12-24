@@ -5,6 +5,8 @@ package token_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,16 +132,28 @@ func TestIntegration_AuthorizationCode_PKCE_EndToEnd(t *testing.T) {
 		t.Fatalf("generate state: %v", err)
 	}
 
-	res, err := integrationtest.PerformAuthCodeFlow(ctx, cfg.AuthorizationEndpoint,
-		tc.PublicClientID, tc.RedirectURI, "openid", token.S256Challenge(verifier), state)
+	// The authorize request is the library's own (ACG-007), and the callback
+	// state is checked with the library's constant-time check (ACG-009).
+	authURL, err := token.AuthorizationURL(cfg.AuthorizationEndpoint, tc.PublicClientID, tc.RedirectURI,
+		token.WithState(state),
+		token.WithNonce("n-"+state),
+		token.WithCodeChallenge(token.S256Challenge(verifier), token.ChallengeMethodS256),
+		token.WithAuthorizationParam("prompt", "consent"))
+	if err != nil {
+		t.Fatalf("AuthorizationURL: %v", err)
+	}
+	res, err := integrationtest.PerformAuthCodeFlowURL(ctx, authURL, cfg.AuthorizationEndpoint, tc.RedirectURI)
 	if errors.Is(err, integrationtest.ErrNoDevInteractions) {
 		t.Skipf("headless flow unavailable on this profile: %v", err)
 	}
 	if err != nil {
-		t.Fatalf("PerformAuthCodeFlow: %v", err)
+		t.Fatalf("PerformAuthCodeFlowURL: %v", err)
 	}
-	if res.State != state {
-		t.Fatalf("callback state = %q, want %q", res.State, state)
+	if err := token.ValidateState(res.State, state); err != nil {
+		t.Fatalf("ValidateState(callback %q, sent %q): %v", res.State, state, err)
+	}
+	if err := token.ValidateState(res.State, state+"x"); !errors.Is(err, token.ErrStateMismatch) {
+		t.Errorf("ValidateState against another request's state = %v, want ErrStateMismatch", err)
 	}
 
 	opts := []token.Option{token.WithCodeVerifier(verifier)}
@@ -188,5 +202,77 @@ func TestIntegration_AuthorizationCode_PKCE_Rejected(t *testing.T) {
 	var te *token.TokenError
 	if !errors.As(err, &te) {
 		t.Fatalf("error = %v, want *token.TokenError (invalid_grant)", err)
+	}
+}
+
+// countingTransport counts the requests that reach the network, so a live test
+// can assert that a refused call sent nothing to the provider.
+type countingTransport struct{ n *atomic.Int64 }
+
+func (c countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.n.Add(1)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func countingClient() (*http.Client, *atomic.Int64) {
+	n := &atomic.Int64{}
+	return &http.Client{Transport: countingTransport{n: n}}, n
+}
+
+// RFC 6749 §3.2 (live): an empty code or clientID is refused with its typed
+// configuration error before any request, even against the provider's real
+// token endpoint with real client credentials.
+func TestIntegration_TokenRequests_RefuseEmptyInputsBeforeRequest(t *testing.T) {
+	tc := integrationtest.Load()
+	if tc.ClientID == "" {
+		t.Skip("TEST_CLIENT_ID not set for this provider profile")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	endpoint := tokenEndpoint(t, ctx, tc)
+
+	cases := map[string]struct {
+		want error
+		call func(opts ...token.Option) error
+	}{
+		"empty code": {token.ErrCodeRequired, func(opts ...token.Option) error {
+			_, err := token.AuthorizationCode(ctx, endpoint, tc.ClientID, "", "https://rp.example.com/cb",
+				append(opts, token.WithClientSecret(tc.ClientSecret))...)
+			return err
+		}},
+		"empty clientID, client_credentials": {token.ErrClientIDRequired, func(opts ...token.Option) error {
+			_, err := token.ClientCredentials(ctx, endpoint, "", tc.ClientSecret, opts...)
+			return err
+		}},
+		"empty clientSecret, client_credentials": {token.ErrClientSecretRequired, func(opts ...token.Option) error {
+			_, err := token.ClientCredentials(ctx, endpoint, tc.ClientID, "", opts...)
+			return err
+		}},
+		"empty clientSecret, client_credentials post": {token.ErrClientSecretRequired, func(opts ...token.Option) error {
+			_, err := token.ClientCredentials(ctx, endpoint, tc.ClientID, "",
+				append(opts, token.WithClientAuth(token.ClientSecretPost))...)
+			return err
+		}},
+		"empty clientID, authorization_code": {token.ErrClientIDRequired, func(opts ...token.Option) error {
+			_, err := token.AuthorizationCode(ctx, endpoint, "", "code", "https://rp.example.com/cb",
+				append(opts, token.WithClientSecret(tc.ClientSecret))...)
+			return err
+		}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, sent := countingClient()
+			opts := []token.Option{token.WithHTTPClient(client)}
+			if tc.AllowHTTP {
+				opts = append(opts, token.WithInsecureAllowHTTP())
+			}
+			err := c.call(opts...)
+			if !errors.Is(err, c.want) {
+				t.Fatalf("error = %v, want %v", err, c.want)
+			}
+			if n := sent.Load(); n != 0 {
+				t.Errorf("sent %d request(s), want none", n)
+			}
+		})
 	}
 }
