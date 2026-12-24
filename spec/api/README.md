@@ -23,9 +23,9 @@ Four markers extend JSON Schema:
 - `x-guarded`: reading the field on a failed result is an error.
 - `x-secret`: never printed or logged.
 
-A required choice is expressed in the schema, not in prose. `ClientBinding` is valid with a
-DPoP key only when `if_bearer` is stated, and `if_bearer` is valid only with a DPoP key
-(`design.md` 4.10).
+A required choice is expressed in the schema, not in prose. A request whose response carries
+a `token_type` is valid with a DPoP key in its `binding` only when `if_bearer` is stated beside
+it, and `if_bearer` is valid only with a DPoP key (`design.md` 4.10).
 
 ## Files
 

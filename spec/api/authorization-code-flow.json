@@ -674,7 +674,6 @@
         {
           "does": "With fetch_userinfo: call UserInfo with the binding and the resource server's DPoP nonce, and compare sub with the ID Token's. The UserInfo kinds are raised unchanged. With cache null, a signed UserInfo response needs a second key fetch.",
           "raised": [
-            "userinfo_sub_mismatch",
             "signed_response_unverifiable",
             "malformed",
             "discovery_unavailable",

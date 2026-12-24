@@ -2,8 +2,8 @@
 
 **Status: DRAFT.** The owner approved the overall design on 2026-12-24 and answered its
 decisions (section 7). The per-language surface is still to be reviewed, from the contract
-manifests. The document becomes the rule when its pull request is merged (identity-brain#186,
-step 1).
+files in [`api/`](api/README.md). The document becomes the rule when its pull request is
+merged (identity-brain#186, step 1).
 No fix that changes public API starts before the gap plan is approved (step 3).
 
 | | |
@@ -11,11 +11,15 @@ No fix that changes public API starts before the gap plan is approved (step 3).
 | Drafted | 2026-12-24 |
 | Python read at | `release/v5` commit `17c55029` |
 | Duende IdentityModel read at | `DuendeSoftware/foss` commit `f6cf6ce1` (2026-12-16), Apache-2.0 |
+| Contract read at | `spec/api/` on 2026-12-24: 26 files and 247 examples ([`api/README.md`](api/README.md)) |
 | Tracks | identity-brain#186 (this design), identity-brain#191 (algorithm policy) |
 
-[`contract/`](contract/README.md) says *what each capability's inputs, defaults and error kinds
-are*. This document says *where a capability lives and why*, so that the manifests, and the
+[`api/`](api/README.md) says *what each capability's inputs, defaults, error kinds and step
+order are*, one language-neutral file per capability, and is the source of truth for all
+four. This document says *where a capability lives and why*, so that those files, and the
 Go, Rust and TypeScript libraries that copy them, are drawn along the same lines.
+[`contract/`](contract/README.md) is the older record, as Python signatures; a file there is
+removed when its `api/` file replaces it and the drift tests read the new one.
 
 ## 1. The problem
 
@@ -40,10 +44,30 @@ Measured on `release/v5` at `17c55029`, 2026-12-24. Paths are under
 | Flows | None in the library. Every function is a single call; values from an earlier step (`state`, `nonce`, PKCE verifier, DPoP key) are passed in by the caller. The only real flow is in `py/packages/` (fastapi `login.py`), which generates and stores them itself |
 | Callback, known case 1 | `core/state_validation.py:65` and `:156` return `ERROR_RESPONSE` when the callback has an `error` parameter, before `state` or `iss` is compared. No function runs both checks. A caller makes nine calls in the right order to finish a login (fastapi `login.py:377-470`); `login.py:405` rejects an error callback before checking either |
 | Binding, known case 2 | `core/fapi.py:1150`: `client_auth: PrivateKeyJwt \| MtlsClientAuth`. Binding is derived: no mTLS means DPoP is required (`:619`). `private_key_jwt` with mTLS-bound tokens cannot be expressed. `validate_fapi_client_config` (`:649`) accepts that combination; the profile does not (identity-model#1083). Outside the profile, request models already carry `private_key_jwt`, `mtls` and `dpop_key` as independent fields |
-| Errors | Four patterns. Endpoint calls return a response with `is_successful` and an `error_kind`, except PAR, revocation, registration and device, which have no kind. Token, ID Token, logout-token and DPoP validation raise typed exceptions. The callback checks and the FAPI validators return result objects. `build_authorization_url` raises a plain `ValueError`. Post-logout `state` raises while authorize `state` returns |
+| Errors | Four patterns. (1) Endpoint calls return a response with `is_successful`, and what kind it carries differs by endpoint. Discovery and JWKS have a kind for every failure. The token grants and token exchange have a kind only for two checks the library makes on a 200 (`TokenErrorKind`: `dpop_token_type_mismatch`, `invalid_token_response`); a 400, a 401, a timeout and a 200 that is not JSON come back with no kind. Introspection and UserInfo have kinds only for checks on an answer (five and three members); a network or HTTP failure has none. PAR, revocation, registration and the two device responses have no kind field at all. (2) Token, ID Token, logout-token and DPoP validation raise typed exceptions. (3) The callback checks and the FAPI validators return result objects. (4) Caller mistakes raise a plain `ValueError`: fourteen `raise ValueError` statements in the three modules that build the authorization request (`core/authorize_url.py` 7, `core/jar.py` 5, `core/logout_logic.py` 2), and 24 in six modules over the whole surface ([`design-python-api.md`](design-python-api.md) 4.11), not the one in `build_authorization_url` that the first draft named. Post-logout `state` raises while authorize `state` returns. Measured by the token endpoint, resource endpoints and authorization request gap tables below |
 | Algorithms | Fixed lists and defaults in at least twelve places: `DEFAULT_ALLOWED_ALGORITHMS` (`core/jwt_signing.py:46`), `FAPI2_ALLOWED_SIGNING_ALGORITHMS` (`core/fapi.py:57`), the `DPoPAlgorithm` enum and its `ES256` default (`core/dpop.py:45`, `:142`), `PS256` defaults for client assertions and request objects (`core/models.py:746`, `:793`), key floors in `core/key_strength.py` |
 | Hidden state | `DPoPKey` remembers server nonces per origin (`core/dpop.py:163-191`): mutable state inside an object named as a key |
 | Middleware | The fastapi package makes at least a dozen decisions a spec rule governs: it generates `state` and `nonce`, fixes PKCE to `S256`, sets the required claims, picks the audience, and orders the callback checks |
+
+**The gap tables.** Each capability was then held against its specifications rule by rule
+(section 7, "Where gap collection stops"). Each table is one file in `spec/gaps/`, in its own
+pull request, open on 2026-12-24. The first two existed when this document was drafted; the
+other five were written the same day.
+
+| Capability | File | Pull request | Rules read | Gaps |
+|---|---|---|---|---|
+| Authorization callback | `spec/gaps/authorization-callback.md` | identity-model#1315 | not recounted here | 11 |
+| Client authentication and token binding | `spec/gaps/client-auth-token-binding.md` | identity-model#1317 | not recounted here | 16 |
+| Token endpoint grants (authorization code, refresh, client credentials, token exchange, device, PKCE) | `spec/gaps/token-endpoint-grants.md` | identity-model#1322 | 77 | 16 |
+| Token validation (access token, ID Token, Logout Token) | `spec/gaps/token-validation.md` | identity-model#1323 | 90 | 16 |
+| Discovery and JWKS | `spec/gaps/discovery-jwks.md` | identity-model#1324 | 70 | 13 |
+| Authorization request (URL, PAR, JAR, RP-initiated logout URL, dynamic registration) | `spec/gaps/authorization-request.md` | identity-model#1325 | 89 | 21 |
+| Resource endpoints and FAPI 2.0 (introspection, revocation, UserInfo, the resource server's binding checks, the profile) | `spec/gaps/resource-endpoints-fapi.md` | identity-model#1326 | 107 | 20 |
+
+The gap counts are the numbered entries under each file's "Gaps" heading, counted on
+2026-12-24 at the head of each pull request's branch. The rule counts of the five new tables
+are the figures their authors reported; they were not recounted for this document. The
+contract files in `spec/api/` were revised to close these gaps and cite the gap they close.
 
 ## 3. What Duende IdentityModel does
 
@@ -87,58 +111,103 @@ The test for where a rule belongs:
 
 Stricter than Duende on one point: **the protocol layer holds no state at all.** A cache is a
 value the caller creates and passes in (`ValidationCache` already works this way). A cache is
-never a module global that a protocol call reaches for.
+never a module global that a protocol call reaches for: the process-wide default validation
+cache is removed, and every call that fetches in order to validate is passed a cache, with no
+default (an explicit null means fetch every time and keep nothing). The default HTTP client
+stays. It is a connection pool and remembers no answer.
 
-`sync` and `aio` stay as they are: two transports for the same logic, present in both layers.
-They are not layers.
+Sync and async are two transports for the same logic, present in both layers. They are not
+layers. In Python they are spelled `protocol.aio` and `flows.aio`, with the same names as the
+sync modules. Today's `aio` is not such a mirror: 72 top-level names are missing from it
+(`design-python-api.md` section 1).
 
 **In Python the layers are the public API.** Callers import from
 `py_identity_model.protocol` and `py_identity_model.flows`. 5.0 is a major release and is
 taking the time it is taking to get this right, so it is a clean break: the 207 names
 exported from the top-level package today are **not** kept as re-exports, and there are no
-compatibility shims. `core/` becomes private. The upgrade guide maps every old import to its
-new home. How the async variants are spelled under the two modules is settled in the gap
-plan, with the names.
+compatibility shims. The implementation packages become private and are renamed `_core`,
+`_sync` and `_aio`. The upgrade guide maps every old import to its new home.
 
 ### 4.2 A flow is a value plus two calls
 
 A flow does not own storage. It hands the caller a value to keep and takes it back.
 
 - **Start** takes the client configuration and returns the URL to send the user to and a
-  **flow state**: `state`, `nonce`, PKCE verifier, redirect URI, expected issuer, the response
-  mode that was requested, and the DPoP key thumbprint if there is one (the key itself is
-  passed again; a thumbprint is all that can be stored). The library generates the random values. The flow state is
-  serializable; the caller stores it (a session, a cookie, a database row).
+  **flow state**: the issuer the request went to, `client_id`, redirect URI, `state`, `nonce`,
+  PKCE verifier, whether the server's metadata says it sends `iss`, the response mode that was
+  requested, `max_age`, and the DPoP key thumbprint if there is one (the key itself is passed
+  again; a thumbprint is all that can be stored). The library generates the random values.
+  The flow state is serializable, and its stored form is the same in every language; the
+  caller stores it (a session, a cookie, a database row).
 - **Complete** takes the callback (a redirect URL or a form-post body) and the stored flow
   state, and returns tokens and validated claims. A failed check raises; a refusal by the
   server is returned (4.4).
 
-Complete runs every check, in a fixed order, and the order is part of the contract:
+Start reads the server's metadata itself, from the configured issuer; the caller passes no
+discovery document and no endpoints, and a document whose issuer is not the configured one
+raises. Start has both channels too: a metadata fetch or a pushed request that fails is
+returned. In order, start checks its inputs, reads the metadata, generates the values, builds
+the request (a URL, a signed request object, or a pushed request and its `request_uri` URL)
+and returns the URL and the flow state.
 
-1. Parse the callback, by the response mode stored in the flow state, never by what the
+A profile such as FAPI 2.0 is checked by start in **two operations**, because half of it needs
+no network and half needs the metadata: the client half (the pair of client authentication
+and binding, and the client's own values) before any request, and the server half (what the
+metadata offers) after the metadata is read and before anything is sent to the authorization
+endpoint. Both raise every violation at once. Under a profile start always pushes the request
+(FAPI 2.0 Security Profile section 5.3.3.2 item 2), limits algorithms to the profile's set, and
+uses the metadata's mTLS endpoint aliases when the client presents a certificate.
+
+Complete runs every check, in a fixed order, and the order is part of the contract
+([`api/authorization-code-flow.json`](api/authorization-code-flow.json)):
+
+1. Check its own inputs: one callback input; the client's issuer, `client_id` and redirect
+   URI equal the flow state's; a DPoP key whose thumbprint is the stored one.
+2. Parse the callback, by the response mode stored in the flow state, never by what the
    callback looks like. When the flow asked for JARM, a plain response is rejected (owner,
    2026-12-24). For a JARM response this step validates the response JWT, including its own
-   `iss`, before anything inside it is used: JARM section 2.4 fixes that order.
-2. Compare `state`.
-3. Check `iss` (RFC 9207). Compare it **whenever it is present**. Reject a response without
+   `iss`, before anything inside it is used: JARM section 2.4 fixes that order. A parameter
+   that appears twice is rejected.
+3. Compare `state`.
+4. Check `iss` (RFC 9207). Compare it **whenever it is present**. Reject a response without
    it when the server's metadata says it sends one. (The first draft compared it only when
    the metadata said so; RFC 9207 section 2.4 requires the comparison whenever the parameter
    is there. Corrected 2026-12-24 from the callback gap table.)
-4. **Only then** look at whether the callback is an error. An error response gets steps 2
-   and 3 like any other.
-5. Exchange the code with the PKCE verifier.
-6. Validate the ID Token with the stored `nonce`.
+5. **Only then** look at whether the callback is an error. An error response gets steps 3
+   and 4 like any other, and is then returned. A response with neither a code nor an error
+   is rejected.
+6. Exchange the code with the PKCE verifier, the client authentication, the binding and the
+   authorization server's DPoP nonce. A `Bearer` answer to a DPoP request is rejected or
+   accepted as the caller stated (4.3).
+7. Validate the ID Token with the stored `nonce` and `max_age`. `at_hash` is checked when the
+   token carries it and is not required, because an ID Token from the token endpoint need
+   not carry one (OIDC Core section 3.1.3.6).
+8. When the caller asked for it, call UserInfo and compare its `sub` with the ID Token's. A
+   signed UserInfo response is verified (OIDC Core section 5.3.2).
 
 The two callback functions that exist today become one, and it cannot be called in a way
-that skips a check. The same pattern covers refresh, logout (`state` on the way back) and
-device authorization (the device code).
+that skips a check.
+
+The same pattern covers logout, refresh and device authorization. **RP-initiated logout is a
+flow in 5.0**: start generates `state`, reads the end-session endpoint from the metadata and
+returns the URL and a logout state (issuer, post-logout redirect URI, `state`); complete
+takes the URL the user came back on and that logout state, refuses a parameter that appears
+twice, and returns only when `state` matches
+([`api/logout-flow.json`](api/logout-flow.json)). It is in 5.0 because three of the OpenID
+Foundation tests the repository runs exercise it (4.9). Refresh and device authorization
+follow in 5.1. For the device flow the value is not written once: RFC 8628 section 3.5 says a
+`slow_down` answer increases the polling interval by 5 seconds "for this and all subsequent
+requests", so **the device flow's state changes on every poll**. Each poll returns the state
+to store for the next one.
 
 DPoP's server nonce moves out of `DPoPKey`. A key is a key. It does **not** go into the
 per-login flow state (the first draft said it did): RFC 9449 section 8.2 says the client
 "MUST use the new nonce value supplied for the next token request and for all subsequent
 token requests until the authorization server supplies a new nonce", and section 9 says a
 nonce is used "only at the issuing server". So a nonce belongs to a server and outlives a
-login. Protocol calls take a nonce in and return the server's new one, remembering nothing.
+login. Protocol calls take a nonce in and return the server's new one, remembering nothing;
+an error raised after the server answered carries the new nonce as well, so the caller's
+store stays current whichever way the call ends.
 The flows layer keeps one nonce per server (the authorization server, and each resource
 server separately) in a store the caller owns. Corrected 2026-12-24 from the client
 authentication and token binding gap table.
@@ -147,14 +216,30 @@ authentication and token binding gap table.
 
 - **Client authentication**: how the client proves who it is to the authorization server.
   One of: none, client secret (basic or post), `client_secret_jwt`, `private_key_jwt`, mTLS.
+  `client_secret_jwt` is new in 5.0 (owner, 2026-12-24; it was not implemented): a client
+  assertion with an HMAC keyed by the client secret. The caller states the algorithm, a
+  secret shorter than the algorithm's hash output is a configuration error (RFC 7518 section
+  3.2), and it is not valid under the FAPI 2.0 profile.
 - **Token binding**: how a token is tied to a key the client holds. None, DPoP, mTLS, or
   both. (The first draft said "one of". No rule forbids both; RFC 8705 section 3 binds
   whenever mTLS is used at the token endpoint, and FAPI 2.0 section 5.3.3.1 item 1 says
   clients support "one or both". Corrected 2026-12-24.)
 
-Every request model and every profile takes them as two independent fields. A profile such
-as FAPI 2.0 **validates the pair**; it never derives one from the other. `private_key_jwt`
-with mTLS-bound tokens becomes expressible, which is what identity-model#1083 asks for.
+They are two independent fields wherever a request has both, and no request or profile works
+one out from the other. Every token-endpoint grant takes both, in 5.0: authorization code,
+refresh, client credentials, the device poll and token exchange all take the same binding
+field, as does a pushed authorization request. A request to an endpoint that issues nothing
+takes client authentication only (introspection, revocation, the device authorization
+request), and UserInfo, where the access token is the credential, takes the binding only. A
+profile such as FAPI 2.0 **validates the pair**; it never derives one from the other.
+`private_key_jwt` with mTLS-bound tokens becomes expressible, which is what
+identity-model#1083 asks for.
+
+**The audience of a client assertion** (`private_key_jwt` and `client_secret_jwt`) is the
+authorization server's issuer identifier, never an endpoint URL. A protocol call has no
+metadata to read it from, so the caller states it on the assertion value, and leaving it out
+is a configuration error before any request. A flow fills it from its configured issuer, and
+a stated value that differs from the issuer is a configuration error.
 
 One physical constraint is stated, not hidden: a TLS connection presents one client
 certificate. If mTLS is used for both, it is the same certificate.
@@ -164,9 +249,16 @@ DPoP-bound (`token_type`). RFC 9449 section 5 leaves what to do with a `Bearer` 
 application: "The client MUST discard the response in this case if this protection is deemed
 important for the security of the application; otherwise, the client may continue as in a
 regular OAuth interaction". So the caller states it, with no default (4.10): reject, which
-raises, or accept, which returns the token marked as not bound. A token response does not
-say whether a token is certificate-bound, so mTLS binding has no such option and the
-response does not claim the token is bound.
+raises, or accept, which returns the token marked as not bound. The choice is a field beside
+the binding, not part of it, and exists only on a request whose response carries a
+`token_type` and on a flow's client configuration; it is required with a DPoP key and
+refused without one. The raised error carries the
+response the server sent, so a token it already issued, such as a rotated refresh token, is
+not lost. A token response does not say whether a token is certificate-bound, so on the
+client side mTLS binding has no such option and the response does not claim the token is
+bound. That is true of clients only. A resource server can check, and must: RFC 8705 section
+3 says the protected resource "MUST verify that the certificate matches the certificate
+associated with the access token" (4.10).
 
 ### 4.4 One error rule
 
@@ -175,25 +267,33 @@ Today there are four patterns. The rule:
 | What happened | How it is reported |
 |---|---|
 | The caller passed something wrong or left out a required input | Raised, as a configuration error, before any network call |
-| The server or the network said no | **Returned**: a typed response with `is_successful` false and an error kind. Every endpoint has a kind, including PAR, revocation, registration and device, which have none today |
+| The server or the network said no | **Returned**: a typed response with `is_successful` false and an error kind. Every endpoint has a kind for a network failure, an unexpected status and an OAuth error. Today only discovery and JWKS do (section 2) |
+| The server answered 200 with something that is not a valid response (not JSON, or without a member the specification requires) | **Returned**, with the kind `invalid_response`. It is the server's answer that is wrong. A token response returned this way carries the object the server sent, so a token in it is not lost |
+| Introspection answered `active: false` | A **successful** result whose `active` is false. RFC 7662 section 2.3: such an answer "is not considered an error response by this specification" |
 | A security check failed (signature, claim, `state`, `iss`, `nonce`, binding) | Raised in Python, as a typed validation error carrying a kind |
+| A security check failed inside an endpoint call (the DPoP `token_type`, a signed introspection response, the UserInfo `sub`) | Raised, the same way. Today each is returned as an error kind |
+| The UserInfo `sub` is missing or is not the expected one | Raised. It is a protocol check, not a flow check, because the expected value is an argument of the one call (OIDC Core section 5.3.2) |
+| The metadata document's issuer is not the issuer that was asked for | Raised (`issuer_mismatch`), with both values. Today it is returned |
+| A validation call cannot fetch the metadata or the keys | Raised. A call that returns claims has no response to return the failure on. The kind says whether a retry may help (unavailable) or not (the document is wrong) |
+| A check failed after the server had answered | The raised error carries what the caller must not lose: the server's new DPoP nonce, and, when a token response is refused for its `token_type`, the rejected response, which on a refresh may hold a rotated refresh token |
 | Cancellation | Propagates untouched |
 
 What must be the same in every language is the **kind**: one vocabulary, in the manifests.
 How it travels is the language's idiom: an exception in Python, an error value in Go, a
 `Result` in Rust.
 
-Consequences in Python: the two callback checks stop returning `StateValidationResult`, the
-plain `ValueError` in `build_authorization_url` becomes a configuration error, and the
+Consequences in Python: the two callback checks stop returning `StateValidationResult`,
+every plain `ValueError` becomes a configuration error (section 2 counts them), and the
 FAPI validators keep returning a list of violations because reporting all of them at once is
-their purpose.
+their purpose. A profile that is not met is a configuration error, raised once with every
+violation.
 
-This row is the one most open to challenge. See decision 2 in section 7.
+The row on security checks was the one most open to challenge. The owner decided it on
+2026-12-24 (section 7, "Security-check failures in Python"): raise, because a result that is
+not inspected fails open.
 
-Two consequences found when the signatures were written (`design-python-api.md` section 11):
-a flow's complete call has both channels, raised checks and returned refusals; and a
-validation call that fetches keys has no response to return a network failure on, so it
-raises.
+One consequence found when the signatures were written: a flow's start and complete calls
+have both channels, raised checks and returned refusals.
 
 ### 4.5 Algorithms are a policy
 
@@ -204,14 +304,19 @@ Detail belongs to identity-brain#191. The shape the layers must leave room for:
   proof), and the key-strength floors.
 - Every function that today reads a fixed list reads the policy instead. The policy is
   passed in, like a cache; there is one documented default.
+- `client_secret_jwt` does not get a default from the policy: its HMAC algorithm is stated
+  on the value (4.3). An HMAC algorithm is still never accepted for verifying a token unless
+  the policy names it.
 - **Narrowing is always allowed.** A profile (FAPI 2.0) is a policy, and the effective set is
   the intersection of the profile and the caller's policy.
 - **Widening beyond a profile is explicit** and named, never a side effect.
 - Algorithm names are strings checked against the policy, not a closed enum, and no type
   assumes a key or signature size. That is all identity-brain#190 needs from 5.0.
 
-Done means: one setting removes P-256 and Ed25519, and the suite passes. No default changes
-in 5.0.
+Done means: one setting removes P-256 and Ed25519, and the suite passes. The policy's default
+set does not change in 5.0. What does change is that a caller who signs states the algorithm:
+`private_key_jwt`, `client_secret_jwt` and request-object keys have no default algorithm in the
+contract (`PS256` is assumed today).
 
 ### 4.6 The core is spec-only
 
@@ -237,11 +342,18 @@ makes these, and each moves:
 | Sets the required claims and `verify_exp` | Flow complete and the validation defaults |
 | Picks the ID Token audience | Flow complete |
 | Skips UserInfo for non-Bearer tokens | Flow |
-| Classifies a token as an ID Token by its claims | Protocol validation |
+| Classifies a token as an ID Token by its claims | Protocol validation: the access token profile the caller states (4.10), and one validation call and one configuration type per kind of token |
+| Parses the `Authorization` scheme and builds `WWW-Authenticate` challenges itself (identity-model#1089) | Protocol: two pure calls, one that reads the `Authorization` and `DPoP` headers into a presentation and one that builds the challenge for a refusal ([`api/resource-request.json`](api/resource-request.json)). In 5.0, although the issue sorted it later |
 
 The fastapi package is rebuilt on the flows layer **as part of 5.0**, not after it. It is
 versioned on its own, so the rebuild is a breaking release of that package, shipped with the
-core's 5.0.0.
+core's 5.0.0. Its public names may change in any way the design needs, and it keeps
+`form_post`, so the flow completes from a form-post body in 5.0.
+
+**One named exception, until 5.1.** The refresh flow is not in 5.0, so the fastapi token
+manager still calls the protocol refresh and still replaces a rotated refresh token itself,
+which is a decision a specification rule governs (RFC 6749 section 6). It is the only
+security decision left in the middleware in 5.0, and it moves to the refresh flow in 5.1.
 
 Deployment wiring stays in the middleware and stays explicit: which paths are public, which
 header carries the client certificate, what the public origin is. Single use of the flow
@@ -255,6 +367,7 @@ layer's documentation says so and the shared vectors test it.
 | The two layers and the import direction | Module and package names |
 | Each capability's entry points and required inputs | Functional options, builders, keyword arguments |
 | The order of checks in a flow | Sync, async, or both |
+| The stored form of a flow state (the contract marks it `x-wire`) | The type that holds it in memory |
 | Error kinds | Exceptions, error values, `Result` |
 | The algorithm policy's meaning and its default | How a policy value is built |
 | The shared vectors, including one per fixed gap | Test runner |
@@ -265,44 +378,126 @@ layer's documentation says so and the shared vectors test it.
   when either imports a framework package.
 - **Behaviour**: every gap fixed under identity-brain#186 adds a shared vector in
   `vectors/`, so no language can reintroduce it.
-- **Shape**: the existing contract drift tests, extended to error kinds.
+- **Shape**: the existing contract drift tests, extended to error kinds, and reading the
+  files in `spec/api/` as each capability is built. A validator script for `spec/api/` goes
+  under `tools/` with a CI job: it checks each file against the schema, resolves every
+  reference between files, checks each example's inputs and results against the types, and
+  checks each raised kind against the step it names. On 2026-12-24 that script had been run
+  by hand over all 26 files and 247 examples and was not yet in the repository.
+- **Conformance**: every rule in the contract is held against the OpenID Foundation tests
+  the repository runs, and the contract may not make a test the repository runs fail. On
+  2026-12-24 the 67 test modules the repository runs were read against the contract. They
+  were read, not run: nothing implements the contract yet.
 
 ### 4.10 Security choices are explicit
 
 Owner's rule, 2026-12-24: explicit is always better with security.
 
+The test for which choices must be stated (owner, 2026-12-24) has three outcomes:
+
 - Where the specification fixes the behaviour, there is **no option**. Asking for JARM means
   a plain response is rejected; `iss` is compared whenever it is present; PKCE is always
-  `S256`.
-- Where the specification leaves a choice to the application, the caller **states it, and
-  there is no default**. Leaving it out is a configuration error before any request. The
-  first case is what to do with a `Bearer` answer to a DPoP request (4.3).
+  `S256`, and `plain` is refused in both layers, because RFC 7636 section 4.2 says a client
+  capable of `S256` "MUST use" it.
+- Where the specification **names or implies the safe behaviour**, that behaviour is the
+  default and the option is an ordinary one. Two cases:
+  - Clock leeway defaults to 0 and is capped at 300 seconds; a larger value is a
+    configuration error.
+  - `azp` is ignored unless the caller asks for the check: OIDC Core section 3.1.3.7 items 4
+    and 5 are a SHOULD and a MAY.
+- Where the specification says **the application decides and both answers are legitimate**,
+  the caller **states it, and there is no default**. Leaving it out is a configuration error
+  before any request. The stated choices in 5.0:
+  - What to do with a `Bearer` answer to a DPoP request: reject or accept (4.3; RFC 9449
+    section 5).
+  - The access token profile a resource server validates against: `rfc9068` (`typ` must be
+    `at+jwt`, and the profile's required claims; RFC 9068 section 4) or `generic` (other
+    known JWT types refused).
+  - The DPoP proof time window at a resource server, as two numbers: the maximum age of a
+    proof and how far in the future its `iat` may be. RFC 9449 section 11.1 requires a limit
+    and fixes no number.
+  - The binding a resource server requires of a presented token: none, DPoP or mTLS.
+  - The response mode at the callback parser: which part of the URL is read, the query or
+    the fragment. In a flow the stored flow state says it.
+  - Whether the access token, and whether the code, was issued in the same response as the
+    ID Token, which decides whether `at_hash` and `c_hash` are required. Two flags, each
+    stated together with the value it describes; the flow sets them.
 - A result says what happened. A token response reports whether the token is DPoP-bound, so
   a caller who accepted either outcome can see which one it got.
-- No option is offered that does nothing. mTLS binding has no "required" setting, because
-  the client cannot check it.
+- No option is offered that does nothing. On the client side mTLS binding has no "required"
+  setting, because a client cannot check it (4.3). That sentence applies to clients only: a
+  resource server MUST verify a certificate-bound token against the presented certificate
+  (RFC 8705 section 3), so a token that carries a certificate thumbprint is always checked,
+  with no setting to turn that off.
+
+### 4.11 TLS
+
+Every endpoint address is https, in both layers, with no per-request or per-policy switch
+(owner, 2026-12-24). An address that is not https is a configuration error before any
+request. A plain-http endpoint in a server's metadata is a failed security check and is
+raised too; a metadata value that is not a URL at all is the server's mistake and is returned.
+
+There is one opt-in, `allow_http_on_loopback`, on the HTTP client's configuration, off by
+default. With it on, an address may be plain http when its host is loopback, on any port.
+Loopback means exactly three hosts: `127.0.0.1`, `[::1]` and `localhost`. It is for local
+test servers, and it covers a request that carries a DPoP proof too. The library's default
+HTTP client has it off, so using it takes a client the caller built.
+
+Nine operations make no request, so they have no HTTP client to read the setting from, and
+still judge a URL: the three authorization URL builders, the end-session URL builder,
+creating a DPoP proof, verifying a DPoP proof and checking an introspected token's binding at
+a resource server, and the two FAPI profile checks. In the contract each has an input of the
+same name, default off, that mirrors the client's setting; a flow passes its HTTP client's
+setting to the ones it calls, and a caller sets it only for a request that goes through a
+client with the setting on. Section 7 says no request carries its own switch; these inputs
+are the contract's answer for calls that have no client, and the owner has not ruled on them
+(`design-python-api.md` section 9.2). Counted on 2026-12-24 by listing every operation in
+`spec/api/` with an input of that name.
 
 ## 5. What this changes in 5.0
 
-A first sorting, to show the size. It is not the gap collection (identity-brain#186, step 2),
-which goes rule by rule and may add to it.
+A sorting to show the size, brought up to date with the decisions of section 7 on
+2026-12-24. The gap collection (identity-brain#186, step 2) went rule by rule and added to
+it; its seven tables are listed in section 2, and the contract files in `spec/api/` carry
+each departure from today's behaviour in their notes.
 
 **Breaking, so 5.0:**
 - The callback: two functions become one flow call that cannot skip a check.
 - `FAPI2ClientProfile` takes client authentication and binding as two fields
   (identity-model#1083).
-- The error rule: callback checks raise; four endpoints gain error kinds; `ValueError` goes.
+- The error rule: callback checks raise; every endpoint gains an error kind for network and
+  OAuth errors (identity-model#1090 covers introspection and UserInfo); the security checks
+  that endpoint calls return today raise (UserInfo `sub`, signed introspection, DPoP
+  `token_type`); a metadata issuer mismatch raises; `ValueError` goes.
 - The algorithm policy replaces the fixed lists; `DPoPAlgorithm` stops being a closed enum.
 - DPoP nonce state leaves `DPoPKey` for a per-server store; protocol calls carry the nonce
   in and out.
 - Request models take client authentication and token binding as two fields; a `Bearer`
   answer to a DPoP request is rejected or accepted by an explicit choice.
+- `client_secret_jwt` is supported. A client assertion's audience is the issuer, stated on
+  the assertion.
+- DPoP on every token-endpoint grant: client credentials, the device poll and token exchange
+  take the binding field too.
+- A signed UserInfo response is verified; today the call fails on one.
+- Access token validation takes a stated profile, `rfc9068` or `generic`, and each kind of
+  token (access token, ID Token, Logout Token) has its own validation configuration type.
+- A resource server states the DPoP proof window as two numbers and states the binding it
+  requires.
+- PKCE `plain` is refused in both layers.
+- Every endpoint address is https; the one opt-in is `allow_http_on_loopback` on the HTTP
+  client configuration (4.11).
+- The process-wide default validation cache is removed; `cache` is passed, with no default.
+- Clock leeway defaults to 0 and is capped at 300 seconds.
 - A flow that asked for JARM rejects a plain response (this overrides the sorting in
   identity-model#1084).
 - Public names move under `protocol` and `flows`, with no re-exports of the old names.
-- The fastapi package is rebuilt on the flows layer and makes no security decisions.
+- The fastapi package is rebuilt on the flows layer and makes no security decisions, with
+  the one named exception of 4.7. It stops parsing the `Authorization` scheme and building
+  challenges itself (identity-model#1089).
 
-**Additive, so 5.1:** refresh, logout and device flows as flow objects; provider extensions.
+**New in 5.0, breaking nothing:** the RP-initiated logout flow (4.2).
+
+**Additive, so 5.1:** refresh and device flows as flow objects; provider extensions.
 
 **Held until this is approved**, because each changes behaviour this design may redraw:
 identity-model#1223, identity-model#1255, identity-model#1123, identity-model#1134,
@@ -324,7 +519,7 @@ Answered by the owner on 2026-12-24.
 | How the layers show in Python | Public modules `py_identity_model.protocol` and `py_identity_model.flows`. **No re-exports of today's names**: 5.0 is a clean break. (The draft proposed keeping them for 5.x; the owner rejected that) |
 | Security-check failures in Python | Raise. A result that is not inspected fails open; an exception that is not caught fails closed |
 | Order of the callback checks | `state`, then `iss`. The gap collection confirms this against RFC 9207 section 2.4 and the security BCP before it is fixed |
-| How much flow ships in 5.0 | Start and complete for the authorization code flow. Refresh, logout and device flows follow in 5.1 |
+| How much flow ships in 5.0 | Start and complete for the authorization code flow, and start and complete for RP-initiated logout (added 2026-12-24: three conformance modules need the post-logout `state` check). Refresh and device flows follow in 5.1 |
 | The fastapi rebuild | **In 5.0.** (The draft proposed 5.1; the owner decided otherwise) |
 | Single use of flow state | Guaranteed where it is stored. The flow layer stays stateless |
 | JARM at the callback | Required in 5.0 when the flow asked for it |
@@ -349,6 +544,12 @@ Answered by the owner on 2026-12-24.
 | Which choices must be stated | Where the specification names or implies the safe behaviour, that is the default and the option is ordinary (clock leeway defaults to 0 and is capped; `azp` is ignored unless the caller asks, OIDC Core section 3.1.3.7 items 4 and 5). Where the specification says the application decides and both answers are legitimate, the caller states it |
 | Conformance | Every rule in the contract is held against the OpenID Foundation tests the repository runs; the contract may not make a certified test fail |
 | Error kinds on introspection and UserInfo (identity-model#1090) and the fastapi package parsing the `Authorization` scheme and building challenges itself (identity-model#1089) | Both in 5.0; the issues sorted them later, and the error rule and the middleware rule supersede that |
-| Plain http | Every endpoint address is https. One opt-in, `allow_http_on_loopback` on the HTTP client configuration, default off, allows http to `127.0.0.1`, `[::1]` and `localhost` for local test servers, DPoP included. No request or policy carries its own switch |
-| Defaults for security choices | None. Explicit is always better with security (4.10) |
-| The overall design | Approved by the owner on 2026-12-24. The per-language surface is reviewed separately, from the contract manifests in `spec/contract/` |
+| Plain http | Every endpoint address is https. One opt-in, `allow_http_on_loopback` on the HTTP client configuration, default off, allows http to `127.0.0.1`, `[::1]` and `localhost` for local test servers, DPoP included. No request or policy carries its own switch. An operation that makes no request and so has no HTTP client (the URL builders, the DPoP proof builder and verifier, the FAPI profile checks) takes an input of the same name and meaning, which a flow fills from its HTTP client |
+| Discovery document checks | Every failed security check raises: issuer mismatch, an advertised URL that is not https, an endpoint off the issuer's authority when that rule is on, an mTLS alias at an internal address (OIDC Discovery section 4.3: what fails validation "MUST NOT be used"). Network failures, a non-2xx answer, a body that is not JSON and missing required members stay returned |
+| Required binding at a resource server | No default on access token validation or on the introspection binding check: the caller states none, DPoP or mTLS |
+| Expected issuer of an ID Token and a Logout Token | Exactly one issuer string (OIDC Core section 3.1.3.7 item 2; Back-Channel Logout section 2.6) |
+| Encryption | Encrypted tokens, encrypted UserInfo and introspection responses, and encrypted request objects are not supported in 5.0; each is refused with a kind that says so |
+| Token response details | When the server sends no `scope` the result's `scope` is null and the caller reads the requested scope. A duplicated member in a JSON response and the response media type are not checked in 5.0: no rule binds the client, and providers vary. `scope` is not sent on the code exchange (RFC 6749 section 4.1.3 defines no such parameter) |
+| The fastapi token manager | Keeps replacing a rotated refresh token in 5.0, a named exception to "the middleware makes no security decisions", until the refresh flow lands in 5.1 |
+| Defaults for security choices | None where the specification leaves the choice to the application: the caller states it. Explicit is always better with security (4.10). The row "Which choices must be stated" says which options are ordinary and keep a default |
+| The overall design | Approved by the owner on 2026-12-24. The surface is reviewed separately, from the language-neutral contract files in `spec/api/` (the older `spec/contract/` manifests are replaced as each capability is built) |
