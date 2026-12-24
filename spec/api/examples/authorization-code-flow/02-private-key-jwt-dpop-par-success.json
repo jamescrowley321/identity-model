@@ -1,0 +1,120 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-code-flow",
+  "name": "private-key-jwt-dpop-par-success",
+  "summary": "A confidential client authenticates with private_key_jwt, pushes the request, and gets a DPoP-bound token.",
+  "shows": [
+    "client_auth and binding are two separate fields.",
+    "The DPoP nonce is kept per server in the caller's store, not in the flow state and not on the key (RFC 9449 sections 8.2 and 9).",
+    "The flow state holds the key's thumbprint, never the key."
+  ],
+  "calls": [
+    {
+      "operation": "start_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid",
+          "client_auth": {
+            "private_key": "<client signing key>",
+            "algorithm": "PS256",
+            "kid": "rp-key-1"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          },
+          "use_par": true
+        },
+        "cache": "<validation cache>",
+        "dpop_nonces": "<nonce store>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "url": "https://op.example/authorize?client_id=rp-1&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A6esc_11ACC5bwc014ltc14eY22c",
+          "flow_state": {
+            "issuer": "https://op.example",
+            "client_id": "rp-1",
+            "redirect_uri": "https://rp.example/callback",
+            "state": "Zx3kq0b1uYt8mJ2v",
+            "nonce": "n-7Rk2pLw9",
+            "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+            "iss_parameter_supported": true,
+            "response_mode": null,
+            "max_age": null,
+            "dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+          }
+        }
+      },
+      "given": "The pushed request is answered 201 with a request_uri and a DPoP-Nonce header; start stores that nonce for the authorization server."
+    },
+    {
+      "operation": "complete_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid",
+          "client_auth": {
+            "private_key": "<client signing key>",
+            "algorithm": "PS256",
+            "kid": "rp-key-1"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          },
+          "use_par": true
+        },
+        "flow_state": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "iss_parameter_supported": true,
+          "response_mode": null,
+          "max_age": null,
+          "dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+        },
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example",
+        "dpop_nonces": "<nonce store>",
+        "cache": "<validation cache>"
+      },
+      "given": "The token request carries a DPoP proof with the stored nonce. The server answers token_type DPoP and a new DPoP-Nonce, which complete stores.",
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "SlAV32hkKG",
+            "token_type": "DPoP",
+            "expires_in": 3600,
+            "id_token": "<signed ID Token>",
+            "scope": "openid"
+          },
+          "dpop_bound": true,
+          "claims": {
+            "iss": "https://op.example",
+            "sub": "user-42",
+            "aud": "rp-1",
+            "exp": 1798156800,
+            "iat": 1798153200,
+            "nonce": "n-7Rk2pLw9",
+            "at_hash": "77QmUPtjPfzWtF2AnpK9RQ"
+          },
+          "userinfo": null
+        }
+      }
+    }
+  ]
+}

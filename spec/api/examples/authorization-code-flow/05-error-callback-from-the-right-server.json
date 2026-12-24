@@ -1,0 +1,49 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-code-flow",
+  "name": "error-callback-from-the-right-server",
+  "summary": "The user declines consent. The callback carries the right state and iss, and an error.",
+  "shows": [
+    "A refusal by the server is returned, not raised, and only after state and iss have passed.",
+    "Reading token, claims or userinfo on this result is an error."
+  ],
+  "calls": [
+    {
+      "operation": "complete_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile"
+        },
+        "flow_state": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "iss_parameter_supported": true,
+          "response_mode": null,
+          "max_age": null,
+          "dpop_jkt": null
+        },
+        "callback_url": "https://rp.example/callback?error=access_denied&error_description=The+user+denied+the+request&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "access_denied",
+          "error_description": "The user denied the request",
+          "error_kind": "authorization_error",
+          "token": null,
+          "dpop_bound": null,
+          "claims": null,
+          "userinfo": null
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-code-flow",
+  "name": "public-client-success",
+  "summary": "A public client with no secret and no key signs a user in.",
+  "shows": [
+    "The caller passes no endpoints, no state and no nonce: start generates them and complete reads them from the flow state.",
+    "PKCE is not an option; the challenge is always S256."
+  ],
+  "calls": [
+    {
+      "operation": "start_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile"
+        },
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_kind": null,
+          "url": "https://op.example/authorize?response_type=code&client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid+profile&state=Zx3kq0b1uYt8mJ2v&nonce=n-7Rk2pLw9&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
+          "flow_state": {
+            "issuer": "https://op.example",
+            "client_id": "rp-1",
+            "redirect_uri": "https://rp.example/callback",
+            "state": "Zx3kq0b1uYt8mJ2v",
+            "nonce": "n-7Rk2pLw9",
+            "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+            "iss_parameter_supported": true,
+            "response_mode": null,
+            "max_age": null,
+            "dpop_jkt": null
+          }
+        }
+      },
+      "given": "The server's metadata advertises authorization_response_iss_parameter_supported."
+    },
+    {
+      "operation": "complete_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile"
+        },
+        "flow_state": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "iss_parameter_supported": true,
+          "response_mode": null,
+          "max_age": null,
+          "dpop_jkt": null
+        },
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example",
+        "cache": "<validation cache>"
+      },
+      "given": "The token endpoint returns a Bearer token and an ID Token whose nonce is the stored one.",
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "SlAV32hkKG",
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "id_token": "<signed ID Token>",
+            "scope": "openid profile"
+          },
+          "dpop_bound": false,
+          "claims": {
+            "iss": "https://op.example",
+            "sub": "user-42",
+            "aud": "rp-1",
+            "exp": 1798156800,
+            "iat": 1798153200,
+            "nonce": "n-7Rk2pLw9",
+            "at_hash": "77QmUPtjPfzWtF2AnpK9RQ"
+          },
+          "userinfo": null
+        }
+      }
+    }
+  ]
+}

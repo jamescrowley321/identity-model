@@ -635,6 +635,15 @@
           "summary": "The raw form-post body as received."
         },
         {
+          "name": "cache",
+          "type": {
+            "x-opaque": "the validation cache for metadata and keys"
+          },
+          "required": "always",
+          "summary": "Must be passed. An explicit empty value means fetch every time; there is no hidden process-wide cache.",
+          "missing": "The call cannot be made."
+        },
+        {
           "name": "dpop_nonces",
           "type": "#/types/DPoPNonceStore",
           "required": "conditional",

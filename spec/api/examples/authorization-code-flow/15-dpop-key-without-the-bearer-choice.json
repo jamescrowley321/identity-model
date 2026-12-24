@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-code-flow",
+  "name": "dpop-key-without-the-bearer-choice",
+  "summary": "A caller passes a DPoP key and does not say what to do with a bearer answer.",
+  "shows": [
+    "Explicit security choices (design.md 4.10). The configuration is also invalid against the ClientBinding schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "start_authorization",
+      "inputs": {
+        "client": {
+          "issuer": "https://op.example",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "binding": {
+            "dpop_key": "<DPoP key>"
+          }
+        },
+        "cache": "<validation cache>",
+        "dpop_nonces": "<nonce store>"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "There is no default. The choice is the application's (RFC 9449 section 5), so the caller states it; nothing is sent."
+        }
+      }
+    }
+  ]
+}
