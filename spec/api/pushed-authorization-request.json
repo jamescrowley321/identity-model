@@ -34,8 +34,8 @@
       "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
     },
     {
-      "ref": "RFC 7636 \u00a74.3",
-      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"
+      "ref": "RFC 7636 \u00a74.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
     },
     {
       "ref": "RFC 9449 \u00a78.1",
@@ -56,13 +56,14 @@
     "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
     "DEPARTS: PushedAuthorizationResponse gains error_kind, a new enum ParErrorKind, and dpop_nonce (design.md 4.4, 4.2; design-python-api.md 4.9). Today no failure carries a kind, so invalid_client and use_dpop_nonce cannot be told apart in the result (client authentication and token binding gap 11; core/par_logic.py:145-149).",
     "DEPARTS: a missing or relative redirect_uri, a redirect_uri with a fragment, and a code_challenge without its method raise invalid_argument, a configuration error. Today the first and last raise a plain ValueError (core/par_logic.py:81, :84; identity-model#1123).",
+    "DEPARTS: code_challenge_method is the single value S256; a request carrying plain, or any other value, raises invalid_argument. Today any string is sent (core/par_logic.py:99-100). RFC 7636 section 4.2: a client capable of S256 MUST use S256, and the library is capable, so there is no option (owner, 2026-12-24; design.md 4.10). In a signed request the method is a claim of the request object, where create_request_object applies the same rule.",
+    "Nothing in push_authorization_request raises after the server has answered: every failure from then on is returned, and the result carries dpop_nonce. The rule for a call that does raise after an answer (userinfo.json) is that the raised error carries the server's new dpop_nonce.",
     "DEPARTS: the six request fields client_secret, private_key_jwt, mtls, client_auth_method, dpop_key and the precedence rule become two, client_auth and binding, neither derived from the other (design.md 4.3). private_key_jwt with a certificate binding is expressible (identity-model#1083).",
     "DEPARTS: dpop_nonce goes in on the request and the server's latest DPoP-Nonce comes out on the result, on success and on failure. Nothing is stored on the key; today DPoPKey remembers it (core/par_logic.py:68, sync/par.py:66-84). The one retry on a use_dpop_nonce challenge stays inside the call.",
     "DEPARTS: when client_auth is mTLS and binding names a certificate, the two must be the same certificate, or the call raises invalid_argument: a TLS connection presents one (design.md 4.3; design-python-api.md 3.1). Today there is one mtls field, so the case cannot arise.",
     "Kept from today: any 2xx status is success (RFC 9126 section 2.2 specifies 201); the proof and the client assertion are made anew for every attempt, each with its own jti.",
     "The dpop_jkt authorization parameter (RFC 9449 section 10.1) is not supported; the DPoP header on the pushed request names the key (client authentication and token binding gap 14, additive in 5.1).",
     "UNSURE: binding is the shared ClientBinding, whose schema requires if_bearer with a dpop_key. This endpoint returns no token_type, so if_bearer has nothing to act on here: an option that does nothing (design.md 4.10). Should requests that are not token requests take a binding type without it?",
-    "UNSURE: code_challenge_method is a free string, as today. design.md 4.10 says PKCE is always S256 with no option; that is stated for the flow. Should the protocol request refuse plain as well?",
     "UNSURE: request_uri is marked x-secret because today's response redacts it from its printed form (core/models.py:1365). The value also goes into a front-channel URL.",
     "UNSURE: the endpoint address is not required to be https outside the FAPI profile today; the gap table lists this as not read. Not added.",
     "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
@@ -126,11 +127,12 @@
           "default": null
         },
         "code_challenge_method": {
-          "type": [
-            "string",
-            "null"
+          "enum": [
+            "S256",
+            null
           ],
-          "default": null
+          "default": null,
+          "description": "S256 is the only value (RFC 7636 section 4.2)."
         },
         "response_mode": {
           "type": [
@@ -305,7 +307,7 @@
       "returns": "#/types/PushedAuthorizationResponse",
       "steps": [
         {
-          "does": "Check the inputs. Plain: redirect_uri is absolute and has no fragment; code_challenge and code_challenge_method are both set or both absent. Signed: request is not blank. Both: client_auth carries its credential; a DPoP key comes with if_bearer; an mTLS client_auth and a binding certificate are the same certificate.",
+          "does": "Check the inputs. Plain: redirect_uri is absolute and has no fragment; code_challenge and code_challenge_method are both set or both absent, and the method is S256. Signed: request is not blank. Both: client_auth carries its credential; a DPoP key comes with if_bearer; an mTLS client_auth and a binding certificate are the same certificate.",
           "raised": [
             "invalid_argument"
           ],
@@ -315,8 +317,8 @@
               "url": "https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2"
             },
             {
-              "ref": "RFC 7636 \u00a74.3",
-              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"
+              "ref": "RFC 7636 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
             },
             {
               "ref": "RFC 9126 \u00a73",

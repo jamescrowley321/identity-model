@@ -24,18 +24,22 @@
     {
       "ref": "RFC 7518 \u00a73.3",
       "url": "https://www.rfc-editor.org/rfc/rfc7518#section-3.3"
+    },
+    {
+      "ref": "RFC 7636 \u00a74.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
     }
   ],
   "notes": [
     "One pure computation: sign the authorization parameters into a request object. Sending it by value is build_jar_authorization_url in authorization-url.json; pushing it is pushed-authorization-request.json.",
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "DEPARTS: an empty required input, a lifetime that is not positive, a code_challenge without its method, an empty optional value and a reserved name in extra_claims raise invalid_argument, a configuration error. Today each raises a plain ValueError (core/jar.py:73-103; identity-model#1123; design.md 4.4).",
+    "DEPARTS: code_challenge_method is the single value S256; plain, or any other value, raises invalid_argument. Today any non-empty string is signed into the object (core/jar.py:92-98). RFC 7636 section 4.2: a client capable of S256 MUST use S256, and the library is capable, so there is no option (owner, 2026-12-24; design.md 4.10).",
     "DEPARTS: the algorithm is checked against the algorithm policy passed as algorithms, not the fixed SUPPORTED_SIGNING_ALGORITHMS list, and the key floor comes from the same policy (design.md 4.5, identity-brain#191). No default changes in 5.0.",
     "Kept from today: forbidden_claim (RequestObjectErrorKind; its other three values, not_a_jwt, encrypted and client_id_mismatch, are raised by build_jar_authorization_url in authorization-url.json); iat and nbf are the time of the call; jti is a fresh random value on every call; the typ header is oauth-authz-req+jwt.",
     "NEW KIND: weak_signing_key names what today raises WeakSigningKeyError (an RSA key under 2048 bits). invalid_argument is the kind of every other configuration error.",
     "lifetime_seconds is the lifetime argument, and RequestObjectKey.lifetime, in Python today. extra_claims is Python's **extra_claims.",
     "Every kind in this file is raised: nothing here talks to a server, and each failure is the caller's input.",
-    "UNSURE: code_challenge_method is a free string, as today. design.md 4.10 says PKCE is always S256 with no option; that is stated for the flow.",
     "UNSURE: create_request_object returns a bare string. It carries state and nonce, so RequestObject is marked x-secret, as SignedPushedAuthorizationRequest.request is today.",
     "UNSURE: examples.schema.json allows only an object as a returned value, so create_request_object, which returns a string as today, has failure examples only; the first example describes the success in words. authorization-url.json wraps its string in an object to get round this. Which form should the contract use?"
   ],
@@ -198,15 +202,21 @@
         {
           "name": "code_challenge_method",
           "type": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
+            "enum": [
+              "S256",
+              null
+            ]
           },
           "required": "conditional",
           "condition": "code_challenge is set",
-          "missing": "Configuration error."
+          "missing": "Configuration error.",
+          "summary": "S256 is the only value.",
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+            }
+          ]
         },
         {
           "name": "lifetime_seconds",
@@ -271,9 +281,15 @@
           ]
         },
         {
-          "does": "lifetime_seconds must be positive; code_challenge and code_challenge_method must both be given or both absent; code_challenge, code_challenge_method and kid must not be empty when given.",
+          "does": "lifetime_seconds must be positive; code_challenge and code_challenge_method must both be given or both absent; code_challenge_method must be S256; code_challenge and kid must not be empty when given.",
           "raised": [
             "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+            }
           ]
         },
         {

@@ -72,6 +72,7 @@
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "The replay cache is state the caller creates and passes in; there is no process-wide default (design.md 4.1). The replay check runs last, after every other check of the call including the certificate check, so a refused token never records its proof. A proof is identified by its key thumbprint and its jti together.",
     "DEPARTS: required_binding has no default on check_introspection_binding; leaving it out is a configuration error. Today it defaults to none (core/token_binding.py:233). Whether a resource server accepts unbound tokens is a security choice the specifications leave to the application, so the caller states it (design.md 4.10). Stating none is allowed, and a bound token is still checked under it.",
+    "DEPARTS: max_age_seconds and iat_leeway_seconds are required and have no default; an options value without either is a configuration error. Today they default to 60 and 30 (core/dpop_verify.py:38-40). RFC 9449 section 11.1 says servers MUST only accept DPoP proofs for a limited time after their creation and MAY accept an iat in the reasonably near future, and section 4.3 item 11 requires the creation time to be within an acceptable window; the specification requires a limit and fixes no number, so the caller states it (owner, 2026-12-24; design.md 4.10).",
     "DEPARTS: DPoPVerificationOptions loses its algorithms field; the allowed proof algorithms come from the algorithms input, an algorithm policy value (design.md 4.5, identity-brain#191). none and symmetric algorithms are never allowed (RFC 9449 section 4.3 check 5).",
     "DEPARTS: a certificate that is not valid PEM or DER raises invalid_certificate from validate_certificate_binding and invalid_argument from compute_certificate_thumbprint. Today both raise a plain ValueError (core/mtls.py:58, :69; client authentication and token binding gap 11; design-python-api.md 4.14 'CHANGED: error type').",
     "DEPARTS: an options value whose replay_cache is not a replay cache raises invalid_argument. Today it raises the language's TypeError (core/dpop_verify.py:327).",
@@ -84,7 +85,6 @@
     "Client authentication and token binding gap 16 (identity-model#1088): a resource server cannot require 'DPoP or mTLS', which FAPI 2.0 section 5.3.4 item 5 allows. It is additive and planned for 5.1; TokenBinding stays none, dpop, mtls in 5.0 and a fourth value can be added without changing these three.",
     "Not in this file: certificate_thumbprint_from_file (reads a file, then compute_certificate_thumbprint) and resolve_mtls_endpoint (a client-side lookup in the discovery document), both listed in design-python-api.md 4.14.",
     "UNSURE: not_bound is a value of both DPoPErrorKind (no cnf.jkt) and CertificateBindingErrorKind (no cnf x5t#S256), and check_introspection_binding can raise either. design.md 4.4 asks for one vocabulary of kinds. They are told apart here only by the step and by the error class. Should the certificate one be renamed, for example certificate_not_bound?",
-    "UNSURE: max_age_seconds (60) and iat_leeway_seconds (30) keep today's defaults. RFC 9449 section 11.1 leaves the window to the server. Is the window a security choice the caller must state with no default (design.md 4.10), or a tuning value with a documented default?",
     "UNSURE: in check_introspection_binding, a missing presentation.method or url and missing dpop options are configuration errors raised after wrong_scheme, proof_required and a non-string cnf.jkt have been checked, as today (core/token_binding.py:159-170). Whether they are needed is known only once the token is seen to be DPoP-bound. The rule that a caller mistake is raised before any request does not order them, since no request is made.",
     "UNSURE: RFC 9449 section 6.2 says an introspection response's token_type, if included, MUST be DPoP for a DPoP-bound token. Nothing reads it today. Not added.",
     "UNSURE: verify_dpop_proof with no expected_jkt and no access_token verifies a proof against no token. That is what a token endpoint needs, not a resource server; kept because the inputs are optional today.",
@@ -105,7 +105,9 @@
     "DPoPVerificationOptions": {
       "type": "object",
       "required": [
-        "replay_cache"
+        "replay_cache",
+        "max_age_seconds",
+        "iat_leeway_seconds"
       ],
       "additionalProperties": false,
       "properties": {
@@ -115,14 +117,12 @@
         "max_age_seconds": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "default": 60,
-          "description": "How long after its iat a proof is accepted."
+          "description": "The maximum proof age: how long after its iat a proof is accepted. Required; there is no default (RFC 9449 section 11.1)."
         },
         "iat_leeway_seconds": {
           "type": "number",
           "minimum": 0,
-          "default": 30,
-          "description": "Clock skew accepted on either side of the window."
+          "description": "How far in the future an iat may be, and the same allowance added to the maximum age for a slow clock. Required; there is no default; 0 accepts no future iat (RFC 9449 section 11.1)."
         }
       }
     },
@@ -353,11 +353,15 @@
           "name": "options",
           "type": "#/types/DPoPVerificationOptions",
           "required": "always",
-          "missing": "Configuration error. There is no default replay cache.",
+          "missing": "Configuration error. There is no default replay cache and no default window.",
           "spec": [
             {
               "ref": "RFC 9449 \u00a711.1",
               "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a74.3 item 11",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
             }
           ]
         },
@@ -386,9 +390,19 @@
       "returns": "#/types/DPoPProof",
       "steps": [
         {
-          "does": "Check the inputs: a method that is not blank, an absolute http or https url, a replay cache, a positive max_age_seconds and an iat_leeway_seconds that is not negative.",
+          "does": "Check the inputs: a method that is not blank, an absolute http or https url, a replay cache, and both ends of the window stated: a positive max_age_seconds and an iat_leeway_seconds that is not negative. Neither has a default.",
           "raised": [
             "invalid_argument"
+          ],
+          "spec": [
+            {
+              "ref": "RFC 9449 \u00a711.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-11.1"
+            },
+            {
+              "ref": "RFC 9449 \u00a74.3 item 11",
+              "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
+            }
           ]
         },
         {
@@ -489,13 +503,13 @@
           ]
         },
         {
-          "does": "iat must be inside the acceptance window.",
+          "does": "iat must be inside the window the caller stated: not older than max_age_seconds plus iat_leeway_seconds, and not more than iat_leeway_seconds in the future.",
           "raised": [
             "iat_out_of_window"
           ],
           "spec": [
             {
-              "ref": "RFC 9449 \u00a74.3 check 11",
+              "ref": "RFC 9449 \u00a74.3 item 11",
               "url": "https://www.rfc-editor.org/rfc/rfc9449#section-4.3"
             },
             {

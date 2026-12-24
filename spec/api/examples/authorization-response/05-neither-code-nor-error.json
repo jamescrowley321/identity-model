@@ -10,7 +10,8 @@
     {
       "operation": "parse_authorize_callback_response",
       "inputs": {
-        "callback_url": "https://rp.example/callback?state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example"
+        "callback_url": "https://rp.example/callback?state=Zx3kq0b1uYt8mJ2v&iss=https%3A%2F%2Fop.example",
+        "response_mode": "query"
       },
       "outcome": {
         "raised": {

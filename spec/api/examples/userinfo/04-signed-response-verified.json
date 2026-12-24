@@ -1,0 +1,45 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "userinfo",
+  "name": "signed-response-verified",
+  "summary": "The client is registered for signed UserInfo responses and passes what is needed to verify one.",
+  "shows": [
+    "In 4.x every signed response was refused with unverifiable_sub and the caller verified it. In 5.0 the call verifies it and returns its claims.",
+    "The keys come through the cache the caller passed."
+  ],
+  "calls": [
+    {
+      "operation": "get_userinfo",
+      "given": "The endpoint answers 200 application/jwt: a JWT signed RS256 with a key in the issuer's key set, iss https://op.example, aud rp-1, sub user-42.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/userinfo",
+          "token": "SlAV32hkKG",
+          "expected_sub": "user-42"
+        },
+        "issuer": "https://op.example",
+        "client_id": "rp-1",
+        "cache": "<validation cache>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 200,
+          "www_authenticate": null,
+          "dpop_nonce": null,
+          "claims": {
+            "sub": "user-42",
+            "name": "Jane Doe",
+            "email": "jane@example.com",
+            "email_verified": true,
+            "iss": "https://op.example",
+            "aud": "rp-1"
+          }
+        }
+      }
+    }
+  ]
+}

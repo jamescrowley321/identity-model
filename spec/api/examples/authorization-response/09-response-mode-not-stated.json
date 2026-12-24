@@ -1,0 +1,48 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "authorization-response",
+  "name": "response-mode-not-stated",
+  "summary": "A caller hands over a callback URL and does not say which part carries the response. The URL has a code in the fragment as well as in the query.",
+  "shows": [
+    "The first call is missing a required input. The second states query, and the fragment is never looked at."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "parse_authorize_callback_response",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v#code=attacker-code&state=Zx3kq0b1uYt8mJ2v"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "There is no default. Today the fragment would win and the attacker's code would be the one returned."
+        }
+      }
+    },
+    {
+      "operation": "parse_authorize_callback_response",
+      "inputs": {
+        "callback_url": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v#code=attacker-code&state=Zx3kq0b1uYt8mJ2v",
+        "response_mode": "query"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "issuer": null,
+          "raw": "https://rp.example/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=Zx3kq0b1uYt8mJ2v#code=attacker-code&state=Zx3kq0b1uYt8mJ2v",
+          "values": {
+            "code": "SplxlOBeZQQYbYS6WxSbIA",
+            "state": "Zx3kq0b1uYt8mJ2v"
+          }
+        }
+      }
+    }
+  ]
+}

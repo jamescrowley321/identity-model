@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "request-object",
+  "name": "plain-challenge-method",
+  "summary": "The caller asks for the plain PKCE method.",
+  "shows": [
+    "4.x signed it into the object. The schema of the input rejects it too."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "create_request_object",
+      "inputs": {
+        "private_key": "<client signing key, P-256>",
+        "algorithm": "ES256",
+        "client_id": "rp-1",
+        "audience": "https://op.example",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid profile",
+        "state": "Zx3kq0b1uYt8mJ2v",
+        "nonce": "n-7Rk2pLw9",
+        "code_challenge": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+        "code_challenge_method": "plain",
+        "kid": "rp-key-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 3,
+          "why": "RFC 7636 section 4.2: a client capable of S256 MUST use S256. The library is, so plain is not offered."
+        }
+      }
+    }
+  ]
+}

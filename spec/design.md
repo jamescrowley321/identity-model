@@ -341,5 +341,9 @@ Answered by the owner on 2026-12-24.
 | The contract before the loop | Every capability's file in `spec/api/` is written and merged before any story is built |
 | `client_secret_jwt` | Supported in 5.0 (it was not implemented and not in the first draft's list) |
 | Where gap collection stops | Every capability is audited rule by rule before 5.0 locks, not only the first two |
+| DPoP proof time window at a resource server | RFC 9449 section 11.1 requires a limit and fixes no number, so the caller states the maximum age and the allowed future offset; no default |
+| Signed UserInfo responses | Verified in 5.0 (OIDC Core section 5.3.2); today the call fails on one |
+| PKCE `plain` | Refused in both layers: RFC 7636 section 4.2 says a client capable of `S256` MUST use it |
+| A client assertion's audience | The authorization server's issuer, stated on the assertion in a protocol call and filled from the configured issuer in a flow |
 | Defaults for security choices | None. Explicit is always better with security (4.10) |
 | The overall design | Approved by the owner on 2026-12-24. The per-language surface is reviewed separately, from the contract manifests in `spec/contract/` |

@@ -54,17 +54,22 @@
     "One GET to the UserInfo endpoint with an access token. expected_sub, the sub of the ID Token the access token came with, is required: OIDC Core section 5.3.2 says the two MUST match exactly and the response MUST NOT be used otherwise, so there is no way to call this without the comparison.",
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
-    "DEPARTS: missing_sub, sub_mismatch and unverifiable_sub RAISE, with the same kind names (UserInfoValidationErrorKind). Today each is a failed response with that error_kind (core/userinfo_logic.py:106-150, core/response_processors.py:788-793). Owner decision 2026-12-24: security checks in protocol calls raise.",
+    "DEPARTS: missing_sub and sub_mismatch RAISE, with the same kind names (UserInfoValidationErrorKind). Today each is a failed response with that error_kind (core/userinfo_logic.py:106-150, core/response_processors.py:788-793). Owner decision 2026-12-24: security checks in protocol calls raise.",
+    "DEPARTS: a signed response (content type application/jwt) is VERIFIED by this call (owner, 2026-12-24; OIDC Core section 5.3.2): its signature against the provider's keys under the algorithms policy, iss against the issuer when present, aud against the client_id when present, then sub against expected_sub as for a plain response. Its verified claims are the result's claims. Today every signed response is refused with unverifiable_sub and the JWT is handed back for the caller to verify (core/userinfo_logic.py:106-115).",
+    "DEPARTS: the call gains the inputs issuer, client_id, cache and algorithms for that verification. issuer and client_id are needed only when the response is signed; cache is required, with no default, whenever issuer is given, and null means fetch every time (design.md 4.1).",
+    "RENAMED KIND: today's unverifiable_sub becomes signed_response_unverifiable, and it now means only that a signed response arrived and cannot be verified: the caller gave no issuer and client_id, or the response is encrypted. It raises, and the raised error carries the JWT. The old name said the sub could not be checked; in 5.0 the response is verified whenever the inputs allow.",
+    "Encrypted responses stay unsupported: a compact JWE (five parts) is not decrypted and raises signed_response_unverifiable, with or without issuer and client_id.",
+    "NEW KINDS, all raised: malformed, invalid_algorithm, invalid_signature, invalid_issuer and invalid_audience for the signed response, named as the token validation files name them; discovery_unavailable, discovery_invalid, jwks_unavailable and jwks_invalid when the keys cannot be had, because a validation that cannot fetch has no result to return the failure on.",
+    "A raised error after the server answered carries the server's latest dpop_nonce, as a result does, so the caller's store stays current whichever way the call ends (owner, 2026-12-24).",
+    "Only the checks OIDC Core section 5.3.2 names are made on a signed response. exp and iat are not required of it and are not checked.",
     "DEPARTS: UserInfoErrorKind (the returned enum) now holds network_error, unexpected_status, oauth_error and invalid_response; today network and HTTP failures carry no kind (core/error_handlers.py:321-345).",
     "DEPARTS: dpop_key and mtls become one binding value (design.md 4.3; design-python-api.md 4.8). There is no client_auth: the access token is the credential.",
     "DEPARTS: dpop_nonce goes in on the request and the server's latest DPoP-Nonce comes out on the result, on success and on failure. Nothing is stored on the key; today DPoPKey remembers it (core/userinfo_logic.py:62, sync/userinfo.py:68-83). The one retry on a use_dpop_nonce challenge stays inside the call.",
-    "DEPARTS: the result loses raw and unverified_jwt. Today a signed response is first parsed into raw and then always refused with the JWT on unverified_jwt, so raw is never readable. In 5.0 the refusal raises unverifiable_sub and the JWT is carried by the raised error.",
+    "DEPARTS: the result loses raw and unverified_jwt. Today a signed response is first parsed into raw and then always refused with the JWT on unverified_jwt, so raw is never readable. In 5.0 a signed response is verified into claims, and one that cannot be verified raises signed_response_unverifiable with the JWT on the raised error.",
     "DEPARTS: the result gains www_authenticate, the challenge of a failed answer. Today it is dropped (identity-model#769). For this endpoint the OAuth error code is in that header, not in a JSON body (OIDC Core section 5.3.3, RFC 6750 section 3).",
     "DEPARTS: a 2xx body that is JSON but not an object is invalid_response. Today it is reported as missing_sub, and a body that is not JSON as an unclassified error with no kind.",
     "DEPARTS: every attempt carries a freshly made DPoP proof, including a retry after 429 or 5xx (RFC 9449 section 7.3, RECOMMENDED). identity-model#1117 reports that today the same proof is resent on a backoff retry; this was not confirmed against the code here.",
-    "UNSURE: a signed response (application/jwt) is not verified by this call, as today: it raises unverifiable_sub and hands the JWT to the caller to verify with the token validation call and compare sub. Should get_userinfo verify it itself in 5.0? That would add issuer, client_id, cache and algorithms inputs, and the kinds of a validation call that fetches keys. Not chosen here because it is new capability.",
     "UNSURE: binding is the shared ClientBinding, whose schema requires if_bearer with a dpop_key. This endpoint returns no token_type, so if_bearer has nothing to act on here: an option that does nothing (design.md 4.10). Should requests that are not token requests take a binding type without it?",
-    "UNSURE: a call that raises returns no result, so the server's new DPoP-Nonce is not handed back on that path. Should the raised error carry dpop_nonce?",
     "UNSURE: today an unclassified exception inside the call is returned as a failed response with the text 'Unexpected error ...' and no kind (core/error_handlers.py). This file gives it no kind, so it propagates. Should there be an unexpected_error kind, as DiscoveryErrorKind and JwksErrorKind have?",
     "DEPARTS: the result gains status_code and error_description, and error holds the OAuth error code alone; today error is one sentence that embeds the status and response content. Needed to tell oauth_error from unexpected_status (design.md 4.4)."
   ],
@@ -114,11 +119,20 @@
       ]
     },
     "UserInfoValidationErrorKind": {
-      "description": "Why the response must not be used. Carried by the raised error, never by a result.",
+      "description": "Why the response must not be used, or why a signed one could not be verified. Carried by the raised error, never by a result. The raised error also carries the server's latest dpop_nonce, and for signed_response_unverifiable the JWT.",
       "enum": [
         "missing_sub",
         "sub_mismatch",
-        "unverifiable_sub"
+        "signed_response_unverifiable",
+        "malformed",
+        "invalid_algorithm",
+        "invalid_signature",
+        "invalid_issuer",
+        "invalid_audience",
+        "discovery_unavailable",
+        "discovery_invalid",
+        "jwks_unavailable",
+        "jwks_invalid"
       ]
     },
     "UserInfoResponse": {
@@ -178,7 +192,7 @@
             "null"
           ],
           "x-guarded": true,
-          "description": "The claims, whose sub equals expected_sub."
+          "description": "The claims, whose sub equals expected_sub. For a signed response, the verified claims of the JWT."
         }
       }
     }
@@ -196,6 +210,56 @@
           "missing": "Configuration error before any request."
         },
         {
+          "name": "issuer",
+          "type": {
+            "type": "string",
+            "format": "uri",
+            "minLength": 1
+          },
+          "required": "conditional",
+          "condition": "the response is signed (content type application/jwt)",
+          "missing": "A signed response raises signed_response_unverifiable. A plain response needs none.",
+          "summary": "The provider's issuer identifier: where its keys are found, and the expected iss of a signed response. Given together with client_id.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "name": "client_id",
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": "conditional",
+          "condition": "the response is signed (content type application/jwt)",
+          "missing": "A signed response raises signed_response_unverifiable. A plain response needs none.",
+          "summary": "The expected aud of a signed response. Given together with issuer.",
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "name": "cache",
+          "type": "common.json#/types/ValidationCache",
+          "required": "conditional",
+          "condition": "issuer is given",
+          "missing": "Configuration error before any request. There is no default.",
+          "summary": "Holds the provider's metadata and keys. An explicit null means fetch every time; there is no process-wide cache."
+        },
+        {
+          "name": "algorithms",
+          "type": {
+            "x-opaque": "algorithm policy (identity-brain#191)"
+          },
+          "required": "optional",
+          "default": null,
+          "summary": "The algorithms a signed response may be signed with. Absent: the documented default policy. none and HS* are never allowed."
+        },
+        {
           "name": "http_client",
           "type": "common.json#/types/HttpClient",
           "required": "optional",
@@ -206,7 +270,7 @@
       "returns": "#/types/UserInfoResponse",
       "steps": [
         {
-          "does": "Check the inputs: a non-empty token and a non-empty expected_sub; a binding that names a DPoP key, a certificate or both.",
+          "does": "Check the inputs: a non-empty token and a non-empty expected_sub; a binding that names a DPoP key, a certificate or both; issuer and client_id given together or not at all; cache passed (a value or an explicit null) when issuer is given.",
           "raised": [
             "invalid_argument"
           ],
@@ -260,7 +324,7 @@
           ]
         },
         {
-          "does": "Put the latest DPoP-Nonce header the server sent on the result, whatever the outcome.",
+          "does": "Keep the latest DPoP-Nonce header the server sent. It is on the result when the call returns, and on the raised error when any later step raises.",
           "spec": [
             {
               "ref": "RFC 9449 \u00a78.2",
@@ -285,9 +349,9 @@
           ]
         },
         {
-          "does": "A response of type application/jwt is signed or encrypted. This call has no keys to verify it, and comparing the sub of an unverified JWT would give false assurance, so it is refused; the raised error carries the JWT for the caller to verify.",
+          "does": "A response of type application/jwt that cannot be verified is refused, and the raised error carries the JWT: when issuer and client_id were not given, and when the body is a compact JWE (encrypted responses are not supported). Its sub is not read.",
           "raised": [
-            "unverifiable_sub"
+            "signed_response_unverifiable"
           ],
           "spec": [
             {
@@ -296,13 +360,53 @@
           ]
         },
         {
-          "does": "Otherwise the body must be a JSON object.",
+          "does": "Signed response: the body must be a JWT. Read the provider's metadata for issuer through the cache and find the key for the JWT's kid in its key set, refreshing the keys once for an unknown kid. No key, or more than one, is invalid_signature.",
+          "raised": [
+            "malformed",
+            "discovery_unavailable",
+            "discovery_invalid",
+            "jwks_unavailable",
+            "jwks_invalid",
+            "invalid_signature"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "does": "Signed response: alg must be allowed by the algorithm policy, and the signature must verify with that key and that one alg.",
+          "raised": [
+            "invalid_algorithm",
+            "invalid_signature"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "does": "Signed response: iss, if present, must equal issuer exactly; aud, if present, must contain client_id. The JWT's claims then stand in for the body in the steps below.",
+          "raised": [
+            "invalid_issuer",
+            "invalid_audience"
+          ],
+          "spec": [
+            {
+              "ref": "OIDC Core 1.0 \u00a75.3.2"
+            }
+          ]
+        },
+        {
+          "does": "Plain response: the body must be a JSON object.",
           "returned": [
             "invalid_response"
           ]
         },
         {
-          "does": "sub must be present, a string, and not empty.",
+          "does": "Plain or signed: sub must be present, a string, and not empty.",
           "raised": [
             "missing_sub"
           ],
@@ -313,7 +417,7 @@
           ]
         },
         {
-          "does": "sub must equal expected_sub exactly.",
+          "does": "Plain or signed: sub must equal expected_sub exactly.",
           "raised": [
             "sub_mismatch"
           ],

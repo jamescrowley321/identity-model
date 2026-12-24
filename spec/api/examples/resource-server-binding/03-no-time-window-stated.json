@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "resource-server-binding",
+  "name": "no-time-window-stated",
+  "summary": "The caller passes a replay cache and leaves the proof's time window out.",
+  "shows": [
+    "4.x filled in 60 and 30 seconds. RFC 9449 section 11.1 requires a limit and names no number, so in 5.0 the caller states both ends and the options schema rejects a value without them."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "verify_dpop_proof",
+      "inputs": {
+        "proof": "<DPoP proof: typ dpop+jwt, alg ES256, jwk with thumbprint 0ZcO...A4I, htm GET, htu https://api.example/accounts, iat 1798153200, jti e1j3V_bKic8-LAEB, ath of the token>",
+        "request": {
+          "method": "GET",
+          "url": "https://api.example/accounts?limit=10",
+          "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+          "expected_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+        },
+        "options": {
+          "replay_cache": "<replay cache shared by the API's processes>"
+        },
+        "now": 1798153204
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "max_age_seconds and iat_leeway_seconds are required and have no default. The proof is not looked at."
+        }
+      }
+    }
+  ]
+}

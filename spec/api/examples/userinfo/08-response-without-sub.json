@@ -17,7 +17,7 @@
       "outcome": {
         "raised": {
           "kind": "missing_sub",
-          "at_step": 8,
+          "at_step": 11,
           "why": "OIDC Core section 5.3.2: the sub claim MUST always be returned."
         }
       }

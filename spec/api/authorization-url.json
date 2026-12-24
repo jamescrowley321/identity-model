@@ -22,6 +22,10 @@
       "url": "https://openid.net/specs/openid-connect-core-1_0.html"
     },
     {
+      "ref": "RFC 7636 \u00a74.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+    },
+    {
       "ref": "RFC 7636 \u00a74.3",
       "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"
     },
@@ -52,12 +56,12 @@
     "Every failure is a caller mistake, so every failure is raised and there is no result with is_successful. The result is an object with one field so that it can be shown in an example; a language may return the bare URL string.",
     "Kinds are today's: invalid_argument (InvalidArgumentError), the ProtocolParameterErrorReason values not_absolute_uri, uri_has_fragment and query_response_mode_forbidden, and the RequestObjectErrorKind values not_a_jwt, encrypted and client_id_mismatch. No kind is new.",
     "The order of the steps of build_authorization_url is today's (core/authorize_url.py:83-129).",
-    "Departure: every plain ValueError becomes a configuration error of kind invalid_argument (design.md 4.4; identity-model#1123). Seven raise sites in core/authorize_url.py.",
-    "Departure: an empty client_id or response_type in build_authorization_url is invalid_argument. Today only the endpoint is checked for emptiness and an empty client_id is sent. Rule: a missing or empty input a MUST depends on is a configuration error (RFC 6749 section 4.1.1 marks both REQUIRED).",
-    "Departure: build_par_authorization_url refuses an endpoint whose own query already names client_id or request_uri. Today it appends a second one (core/authorize_url.py:219-228). Rule: RFC 6749 section 3.1, a parameter MUST NOT be included more than once; build_authorization_url already applies it.",
-    "Departure: build_jar_authorization_url refuses an empty endpoint or client_id, strips the endpoint's fragment and refuses an endpoint query that names a parameter it sets. Today it does none of the three (core/jar.py:262-275), so a fragment on the endpoint hides the whole request from the server. Rule: the same RFC 6749 section 3.1 MUST, and one behaviour for the three builders.",
+    "DEPARTS: every plain ValueError becomes a configuration error of kind invalid_argument (design.md 4.4; identity-model#1123). Seven raise sites in core/authorize_url.py.",
+    "DEPARTS: an empty client_id or response_type in build_authorization_url is invalid_argument. Today only the endpoint is checked for emptiness and an empty client_id is sent. Rule: a missing or empty input a MUST depends on is a configuration error (RFC 6749 section 4.1.1 marks both REQUIRED).",
+    "DEPARTS: code_challenge_method is the single value S256, and plain is refused with invalid_argument. Today plain is accepted (core/authorize_url.py:101-108). Rule (owner, 2026-12-24): RFC 7636 section 4.2, 'If the client is capable of using \"S256\", it MUST use \"S256\"'. The library is capable, so there is no option at the protocol layer either. The method is still stated by the caller whenever a challenge is given.",
+    "DEPARTS: build_par_authorization_url refuses an endpoint whose own query already names client_id or request_uri. Today it appends a second one (core/authorize_url.py:219-228). Rule: RFC 6749 section 3.1, a parameter MUST NOT be included more than once; build_authorization_url already applies it.",
+    "DEPARTS: build_jar_authorization_url refuses an empty endpoint or client_id, strips the endpoint's fragment and refuses an endpoint query that names a parameter it sets. Today it does none of the three (core/jar.py:262-275), so a fragment on the endpoint hides the whole request from the server. Rule: the same RFC 6749 section 3.1 MUST, and one behaviour for the three builders.",
     "Not a departure: refusing response_mode=query with a response_type that returns token or id_token (identity-model#1223), and the absolute-URI and no-fragment checks on redirect_uri and resource (identity-model#1252, identity-model#1158), are already in release/v5 and are kept as they are. design.md section 5 lists identity-model#1223 as held until the design is approved; this file records the behaviour as the contract.",
-    "UNSURE: code_challenge_method accepts plain, as today and as RFC 7636 section 4.2 allows. design.md 4.10 says PKCE is always S256, which the flow enforces. Should the protocol builder refuse plain as well?",
     "UNSURE: extra_params carries one value per name, as today (**extra_params: str). RFC 8707 section 2 allows several resource parameters. Should resource be an input of its own that takes a list?",
     "UNSURE: request and request_uri are not reserved names in extra_params today, so build_authorization_url can be made to send either next to the plain parameters. Should they be reserved, now that each has its own builder?",
     "UNSURE: build_par_authorization_url and build_jar_authorization_url are listed here because the brief assigns the request and request_uri forms to this capability. design-python-api.md lists them under pushed authorization requests (4.9) and request objects (4.10). If those capabilities' files also describe them, one copy should go.",
@@ -80,10 +84,9 @@
     },
     "CodeChallengeMethod": {
       "enum": [
-        "S256",
-        "plain"
+        "S256"
       ],
-      "description": "RFC 7636 section 4.2. No default: it is stated whenever a challenge is given."
+      "description": "RFC 7636 section 4.2: a client capable of S256 MUST use it, so it is the only value. Stated whenever a challenge is given."
     },
     "ExtraParameters": {
       "description": "Further request parameters, one value per name. A name the builder sets itself is refused. A resource value must be an absolute URI without a fragment (RFC 8707 section 2).",
@@ -293,11 +296,15 @@
           ]
         },
         {
-          "does": "Require code_challenge and code_challenge_method together or not at all, and a method of S256 or plain.",
+          "does": "Require code_challenge and code_challenge_method together or not at all, and a method of S256. plain is refused.",
           "raised": [
             "invalid_argument"
           ],
           "spec": [
+            {
+              "ref": "RFC 7636 \u00a74.2",
+              "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.2"
+            },
             {
               "ref": "RFC 7636 \u00a74.3",
               "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"

@@ -20,7 +20,7 @@
       "outcome": {
         "raised": {
           "kind": "sub_mismatch",
-          "at_step": 9,
+          "at_step": 12,
           "why": "OIDC Core section 5.3.2: the sub values MUST match exactly; if they do not, the UserInfo response values MUST NOT be used."
         }
       }

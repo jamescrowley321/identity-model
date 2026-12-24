@@ -1,0 +1,39 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "pushed-authorization-request",
+  "name": "plain-challenge-method",
+  "summary": "The caller pushes a request with the plain PKCE method.",
+  "shows": [
+    "4.x sent it. The request schema rejects it too."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "push_authorization_request",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/par",
+          "client_id": "rp-1",
+          "redirect_uri": "https://rp.example/callback",
+          "scope": "openid profile",
+          "response_type": "code",
+          "state": "Zx3kq0b1uYt8mJ2v",
+          "nonce": "n-7Rk2pLw9",
+          "code_challenge": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "code_challenge_method": "plain",
+          "client_auth": {
+            "secret": "rp-secret-gX1fBat3bV",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 7636 section 4.2: a client capable of S256 MUST use S256. The library is, so plain is not offered; nothing is sent."
+        }
+      }
+    }
+  ]
+}
