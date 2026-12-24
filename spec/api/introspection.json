@@ -46,8 +46,8 @@
     "DEPARTS: SignedIntrospectionOptions loses its algorithms field; the allowed algorithms come from the algorithms input, an algorithm policy value (design.md 4.5, identity-brain#191). The advertised introspection_signing_alg_values_supported still narrows it in discovery mode.",
     "NEW KINDS: discovery_unavailable, jwks_unavailable, discovery_invalid, jwks_invalid name what today raises DiscoveryException, JwksException, DiscoveryValidationError and JwksValidationError (sync/introspection.py:130-133). A validation call that cannot fetch its keys has no result to return the failure on, so it raises. invalid_argument is the kind of every configuration error.",
     "leeway_seconds is SignedIntrospectionOptions.leeway in Python today.",
-    "DEPARTS: the address must be an absolute https URL; any other is invalid_argument before any request. Today an http address is accepted and the token and the client's credentials are posted to it. RFC 7662 does not put this on the client in so many words: section 4 says 'the server MUST support Transport Layer Security (TLS) 1.2' and 'When using TLS, the client or protected resource MUST perform a TLS/SSL server certificate check'. The text requires TLS of the server and a certificate check of the client; 5.0 refuses a plaintext address all the same, because the request carries a token and credentials (identity-model#1326).",
-    "UNSURE: the coordinator's ruling names 'the design's TLS rule' as the ground for refusing where a text only recommends. No sentence in design.md states one; the nearest written rules are RFC 7009 section 2 for revocation and FAPI 2.0 section 5.2.1 for the profile. Should design.md gain the rule?",
+    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. Today an http address is accepted and the token and the client's credentials are posted to it. RFC 7662 does not put this on the client in so many words: section 4 says 'the server MUST support Transport Layer Security (TLS) 1.2' and 'When using TLS, the client or protected resource MUST perform a TLS/SSL server certificate check'. The text requires TLS of the server and a certificate check of the client; 5.0 refuses a plaintext address all the same, by the TLS rule (identity-model#1326).",
+    "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
     "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
     "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
     "DEPARTS: an answer whose active is false is a SUCCESSFUL result: is_successful true, error_kind null, claims.active false. RFC 7662 section 2.3: a properly formed and authorized query for an inactive or otherwise invalid token 'is not considered an error response by this specification'. This is today's behaviour for a boolean false and is written out here so no language turns it into a failure; what departs is that active must be a JSON boolean, so the string \"true\" is invalid_response where today it is a success that reads as active. is_successful says the server answered; it never says the token is usable. Acceptance is check_introspection_binding (resource-server-binding.json), which raises inactive.",
@@ -109,8 +109,7 @@
           "type": "string",
           "format": "uri",
           "minLength": 1,
-          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#\\s]+",
-          "description": "The introspection endpoint. An absolute https URL; anything else is refused before any request, loopback included."
+          "description": "The introspection endpoint. An absolute https URL. Plain http is accepted only for a loopback host when the http_client has allow_http_on_loopback (common.json, TLS note); otherwise https_required is raised before any request."
         },
         "token": {
           "type": "string",
@@ -259,8 +258,9 @@
       "returns": "#/types/TokenIntrospectionResponse",
       "steps": [
         {
-          "does": "Check the inputs: an address that is an absolute https URL; a non-empty token; client_auth carries its credential and, for an assertion, its audience; signed_response has an issuer, not both jwks and discovery_policy, and a leeway that is not negative.",
+          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty token; client_auth carries its credential and, for an assertion, its audience; signed_response has an issuer, not both jwks and discovery_policy, and a leeway that is not negative.",
           "raised": [
+            "https_required",
             "invalid_argument"
           ],
           "spec": [

@@ -4,9 +4,8 @@
   "name": "plaintext-endpoint",
   "summary": "The pushed authorization request endpoint is configured with an http URL.",
   "shows": [
-    "4.x prepared the request, client secret included. The address schema rejects it; loopback is no exception."
+    "4.x prepared the request, client secret included. A loopback host is accepted only with an http_client that has allow_http_on_loopback (see the revocation examples)."
   ],
-  "inputs_valid": false,
   "calls": [
     {
       "operation": "push_authorization_request",
@@ -29,7 +28,7 @@
       },
       "outcome": {
         "raised": {
-          "kind": "invalid_argument",
+          "kind": "https_required",
           "at_step": 1,
           "why": "RFC 9126 section 2: The PAR endpoint URL MUST use the \"https\" scheme. Nothing is sent."
         }

@@ -310,7 +310,7 @@
           "type": "common.json#/types/HttpClient",
           "required": "optional",
           "default": null,
-          "summary": "Absent: the library's default connection pool. Used only in discovery mode."
+          "summary": "Absent: the library's default connection pool, which does not allow http on loopback. Used only in discovery mode. Its allow_http_on_loopback is the only http switch, for the metadata URL, the jwks_uri and every advertised endpoint."
         },
         {
           "name": "trusted_audiences",
@@ -335,7 +335,7 @@
       "returns": "#/types/LogoutTokenClaims",
       "steps": [
         {
-          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. client_id is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https or http on loopback when the discovery policy allows it, and no key or issuer on the config. Key mode has a key and an issuer; an issuer list is not empty and has no blank entry. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. ",
+          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. client_id is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback, and no key or issuer on the config. Key mode has a key and an issuer; an issuer list is not empty and has no blank entry. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. ",
           "raised": [
             "invalid_argument",
             "https_required"

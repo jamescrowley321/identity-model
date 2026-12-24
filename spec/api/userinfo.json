@@ -78,7 +78,8 @@
     "DEPARTS: the result loses raw and unverified_jwt. Today a signed response is first parsed into raw and then always refused with the JWT on unverified_jwt, so raw is never readable. In 5.0 a signed response is verified into claims, and one that cannot be verified raises signed_response_unverifiable with the JWT on the raised error.",
     "DEPARTS: the result gains www_authenticate, the WWW-Authenticate challenge of a failed answer parsed into fields (scheme, realm, error, error_description, error_uri, scope, algs), and error and error_description are taken from it. Today the header is not read, so invalid_token and insufficient_scope cannot be told apart (identity-model#769, identity-model#1326). For this endpoint the OAuth error code is in that header, not in a JSON body (OIDC Core section 5.3.3, RFC 6750 section 3).",
     "DEPARTS: a 2xx body that is JSON but not an object is invalid_response. Today it is reported as missing_sub, and a body that is not JSON as an unclassified error with no kind.",
-    "DEPARTS: the address must be an absolute https URL; any other is invalid_argument before any request. Today an http address is accepted and the access token is sent to it. OIDC Core section 5.3: 'Communication with the UserInfo Endpoint MUST utilize TLS.' Section 16.17 adds 'Implementations MUST support TLS.' (identity-model#1326).",
+    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. With the opt-in and a DPoP key, the proof's htu is the http loopback address. Today an http address is accepted and the access token is sent to it. OIDC Core section 5.3: 'Communication with the UserInfo Endpoint MUST utilize TLS.' Section 16.17 adds 'Implementations MUST support TLS.' (identity-model#1326).",
+    "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
     "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
     "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
     "For 5.1, not 5.0: a backoff retry after 429 or 5xx must not resend the same DPoP proof. Today the headers are built once, outside the retried function, so such a retry resends the identical proof with the same jti (sync/userinfo.py:54; RFC 9449 section 7.3 RECOMMENDS a unique proof for every attempt; identity-model#1117, identity-model#1326). 5.0 keeps that. The retry after a use_dpop_nonce challenge already makes a new proof, and still does.",
@@ -100,8 +101,7 @@
           "type": "string",
           "format": "uri",
           "minLength": 1,
-          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#\\s]+",
-          "description": "The UserInfo endpoint. An absolute https URL; anything else is refused before any request, loopback included."
+          "description": "The UserInfo endpoint. An absolute https URL. Plain http is accepted only for a loopback host when the http_client has allow_http_on_loopback (common.json, TLS note); otherwise https_required is raised before any request."
         },
         "token": {
           "type": "string",
@@ -342,8 +342,9 @@
       "returns": "#/types/UserInfoResponse",
       "steps": [
         {
-          "does": "Check the inputs: an address that is an absolute https URL; a non-empty token and a non-empty expected_sub; a binding that names a DPoP key, a certificate or both; issuer and client_id given together or not at all; cache passed (a value or an explicit null) when issuer is given.",
+          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty token and a non-empty expected_sub; a binding that names a DPoP key, a certificate or both; issuer and client_id given together or not at all; cache passed (a value or an explicit null) when issuer is given.",
           "raised": [
+            "https_required",
             "invalid_argument"
           ],
           "spec": [

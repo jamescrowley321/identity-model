@@ -34,8 +34,9 @@
     "Pure computations: no request is made and nothing is remembered. The token-endpoint grants and UserInfo create their own proofs; these operations are for a caller making its own requests to a DPoP-protected resource.",
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "A key is a key (design.md 4.2): DPoPKey holds no server nonce. The nonce is an argument of create_dpop_proof, as it is today; a caller keeps one nonce per server and passes it.",
-    "Kinds. Raised: invalid_argument and unsupported_algorithm are today's (InvalidArgumentError; DPoPKeyErrorKind.UNSUPPORTED_ALGORITHM). No kind is new.",
-    "DEPARTS: create_dpop_proof refuses a uri whose scheme is not https, with no exception for loopback, so a local test server needs TLS. Today a proof is created for an http URI. (owner, 2026-12-24; gap 8 of the client authentication and token binding gap table; RFC 9449 section 2: DPoP MUST always be used in conjunction with HTTPS)",
+    "Kinds. Raised: invalid_argument and unsupported_algorithm are today's (InvalidArgumentError; DPoPKeyErrorKind.UNSUPPORTED_ALGORITHM); https_required is new.",
+    "TLS (owner, 2026-12-24; common.json): the uri of a proof is an absolute https URL. create_dpop_proof takes no HTTP client, so it has an explicit input allow_http_on_loopback, default false, which mirrors the client setting of that name: with it true, a uri may be plain http when its host is 127.0.0.1, [::1] or localhost, on any port. A caller sets it only for a request it sends through a client that has the same setting.",
+    "DEPARTS: create_dpop_proof refuses a uri whose scheme is not https as https_required (a new raised kind), unless allow_http_on_loopback is true and the host is loopback. Today a proof is created for any http URI. (owner, 2026-12-24; gap 8 of the client authentication and token binding gap table; RFC 9449 section 2: DPoP MUST always be used in conjunction with HTTPS)",
     "DEPARTS: the algorithm is a string checked against the algorithm policy, not a member of a closed enum, and the default of generate_dpop_key comes from the policy. Today DPoPAlgorithm lists six names and the default is ES256. No default changes in 5.0. (design.md 4.5; identity-brain#191)",
     "DEPARTS: the key loses nonce_for and remember_nonce. (design.md 4.2; gap 3)",
     "UNSURE: htm is the method in upper case, as today. The gap table notes that no rule asks for it and HTTP methods are case-sensitive. Keep the upper-casing or sign the method as given?",
@@ -46,11 +47,11 @@
     "examples.schema.json requires a returned value to be an object. create_dpop_proof, compute_ath and generate_dpop_key return a string or an opaque key, so their successes cannot be shown as examples; the build_dpop_headers example describes the proof it is given."
   ],
   "types": {
-    "HttpsUri": {
-      "description": "An absolute https URI. A query and a fragment are allowed on input and are not signed.",
+    "RequestUri": {
+      "description": "The absolute URI of the request: a scheme and a host. https, or http on loopback when allowed (step 2). A query and a fragment are allowed on input and are not signed.",
       "type": "string",
       "format": "uri",
-      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#]+"
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]+"
     },
     "DPoPProofJwt": {
       "description": "A signed DPoP proof in compact form. Header: typ dpop+jwt, alg the key's algorithm, jwk the key's public key and nothing private. Claims: jti (new and unique per proof), htm, htu, iat, and ath and nonce when given.",
@@ -112,7 +113,7 @@
         },
         {
           "name": "uri",
-          "type": "#/types/HttpsUri",
+          "type": "#/types/RequestUri",
           "required": "always",
           "missing": "Configuration error (invalid_argument).",
           "summary": "The full URI of the request the proof is for.",
@@ -174,6 +175,15 @@
           ]
         },
         {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Mirrors the HTTP client setting of the same name, because this operation takes no client. True: the uri may be plain http when its host is 127.0.0.1, [::1] or localhost."
+        },
+        {
           "name": "algorithms",
           "type": {
             "x-opaque": "algorithm policy (identity-brain#191)"
@@ -198,9 +208,10 @@
           ]
         },
         {
-          "does": "Check uri: not empty, absolute (a scheme and a host), and the scheme is https.",
+          "does": "Check uri: not empty and absolute (a scheme and a host), or invalid_argument. Then the scheme: https, or http when allow_http_on_loopback is true and the host is 127.0.0.1, [::1] or localhost, on any port; anything else is https_required.",
           "raised": [
-            "invalid_argument"
+            "invalid_argument",
+            "https_required"
           ],
           "spec": [
             {

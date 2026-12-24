@@ -3,6 +3,10 @@
   "capability": "discovery",
   "name": "plaintext-issuer",
   "summary": "The caller asks for an http issuer that is not on loopback.",
+  "shows": [
+    "The opt-in is on the HTTP client, not on the request or the policy, so one setting covers the document URL and every URL the document advertises.",
+    "It covers only the hosts 127.0.0.1, [::1] and localhost; with it, http://op.example is still refused."
+  ],
   "calls": [
     {
       "operation": "get_discovery_document",
@@ -30,20 +34,18 @@
         "raised": {
           "kind": "https_required",
           "at_step": 2,
-          "why": "http on loopback is an explicit opt-in. Today it is allowed by default."
+          "why": "No http_client is passed, and the default client does not allow http on loopback. Today it is allowed by default."
         }
       }
     },
     {
       "operation": "get_discovery_document",
-      "given": "A development server on this machine.",
+      "given": "A development server on this machine. Its document advertises http://localhost:8080 endpoints, which the same setting allows.",
       "inputs": {
         "disco_doc_req": {
-          "issuer": "http://localhost:8080",
-          "policy": {
-            "allow_http_on_loopback": true
-          }
-        }
+          "issuer": "http://localhost:8080"
+        },
+        "http_client": "<HTTP client whose configuration has allow_http_on_loopback true>"
       },
       "outcome": {
         "returned": {

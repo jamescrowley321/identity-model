@@ -53,7 +53,7 @@
     "No operation picks the response mode from the response. The caller says which part of the URL to read, or calls the form-post or JARM operation, because the request fixed the mode and whoever sends the callback must not be able to choose it. is_jarm_response, which did choose from the callback, is removed; extract_jarm_response_jwt becomes private.",
     "x-guarded: reading the field on a response with is_successful false is an error. x-secret: never printed or logged. x-opaque: a language-native object.",
     "error_kind has one value, authorization_error, the name the flow uses. It is carried so that every failed result has a kind (design.md 4.4). It is the only returned kind: a failed check on the response itself is raised.",
-    "Kinds reused from today: invalid_argument; the TokenValidationErrorKind values alg_none, invalid_algorithm, key_selection, invalid_signature, invalid_issuer, invalid_audience and invalid_expiration for the JARM JWT. Kinds shared with authorization-code-flow.json: callback_malformed, duplicate_parameter, code_missing, jarm_invalid, authorization_error. New here, because design.md 4.4 requires a typed error carrying a kind and AuthorizeCallbackException and JarmValidationException carry none today: jarm_response_missing, and discovery_unavailable and jwks_unavailable (the brief's names for a validation call that cannot fetch).",
+    "Kinds reused from today: invalid_argument; https_required, the kind every capability uses for a plain http address; the TokenValidationErrorKind values alg_none, invalid_algorithm, key_selection, invalid_signature, invalid_issuer, invalid_audience and invalid_expiration for the JARM JWT. Kinds shared with authorization-code-flow.json: callback_malformed, duplicate_parameter, code_missing, jarm_invalid, authorization_error. New here, because design.md 4.4 requires a typed error carrying a kind and AuthorizeCallbackException and JarmValidationException carry none today: jarm_response_missing, and discovery_unavailable and jwks_unavailable (the brief's names for a validation call that cannot fetch).",
     "The flow reports the JARM kinds of this file under two of its own: jarm_response_missing as jarm_required, the others as jarm_invalid.",
     "DEPARTS (gap 2 of the callback gap table): issuer is not guarded. Today reading it on an error response raises FailedResponseAccessError (core/authorize_response.py:56), so the check that must run before an error is believed cannot read its input. Rule: RFC 9207 section 2.4, clients MUST extract iss when present.",
     "DEPARTS (gap 5): a parameter that appears twice is refused with duplicate_parameter, in a URL, a form body and next to a JARM response parameter. Today the first value wins for every parameter (core/authorize_response.py:181) and only a second response parameter is refused (core/jarm.py:67). Rule: RFC 6749 section 3.1; for iss, RFC 9207 section 4.",
@@ -62,6 +62,7 @@
     "DEPARTS: parse_authorize_callback_response reads the part of the URL that response_mode names, and response_mode has NO default: leaving it out is invalid_argument. Today there is no such input and the fragment wins when both parts are present (core/authorize_response.py:175), which no rule supports. Rule (owner, 2026-12-24): it decides which part of the URL is trusted, so the caller states it. design-python-api.md 4.12 writes a default of query; this file overrides it.",
     "DEPARTS: any URL scheme parses. Today anything but http and https is refused (core/authorize_response.py:21, :170), which refuses the private-use scheme callback of a native application (OIDC Core section 3.1.2.1, RFC 8252 section 7.1). Requiring TLS on the redirection endpoint is the deployment's rule (RFC 6749 section 10.5), not the parser's.",
     "DEPARTS: process_jarm_response takes callback_url with a required response_mode, or form_body, in place of response and is_jwt. Today it searches the fragment and then the query for the JWT (core/jarm.py:126), so the callback chooses. Rule: the request fixes the response mode; and with the body in hand a second response parameter can be refused.",
+    "DEPARTS: process_jarm_response has no require_https input. Today require_https=False lets it fetch metadata and keys from any http address (sync/jarm.py:68). Rule (owner, 2026-12-24): every URL the library fetches is an absolute https URL; the one exception is allow_http_on_loopback on the HTTP client's configuration (common.json), default false, for the hosts 127.0.0.1, [::1] and localhost; no operation carries its own http switch. An http address is https_required, raised before any request.",
     "DEPARTS: process_jarm_response takes cache, with no default; an explicit null fetches every time. Today it fetches discovery and JWKS on every call (sync/jarm.py:69, :83). Rule: no process-wide validation cache.",
     "DEPARTS: process_jarm_response raises discovery_unavailable or jwks_unavailable when it cannot fetch. Rule: a validation call that must fetch and cannot has no result to return the failure on.",
     "DEPARTS: process_jarm_response checks its own inputs first, and an empty client_id is invalid_argument. Today the JWT is extracted before the issuer is checked, and an empty client_id is not checked at all. Rules: a caller mistake is raised before anything else; JARM section 2.4 step 3 (aud) is a MUST that depends on client_id.",
@@ -73,7 +74,6 @@
     "UNSURE: code_missing is the flow's name. Here it also covers a fragment response that lacks access_token and id_token, where the name misleads. Keep one name for both layers, or add a second?",
     "UNSURE: refresh_token is kept as a field because it is one today. The gap table found no section that defines a refresh_token authorization response parameter. Remove it?",
     "UNSURE: the raw response JWT can no longer be handed to process_jarm_response (today's is_jwt). A caller whose framework has already parsed the form has to pass the raw body. Is that acceptable, or should a third input take the JWT alone?",
-    "UNSURE: require_https is kept from today's signature. design.md 4.6 says no flag in the core turns a MUST off, and the discovery capability may replace it with a discovery policy value; this input should follow whatever that file settles.",
     "UNSURE: which failure is reported first when a JARM JWT fails several of signature, iss, aud and exp. The shared decoder was not read for this (the gap table lists it as not determined). Step 6 names the signature first.",
     "UNSURE: with jwks passed, cache is not consulted, yet it is still a required input, as in design-python-api.md 4.12. Should it be required only when the call fetches?"
   ],
@@ -604,15 +604,6 @@
           "summary": "Absent: the documented default policy, narrowed to what the server advertises in authorization_signing_alg_values_supported when metadata is fetched. A policy can narrow further; none and symmetric algorithms are refused whatever it says."
         },
         {
-          "name": "require_https",
-          "type": {
-            "type": "boolean"
-          },
-          "required": "optional",
-          "default": true,
-          "summary": "For the metadata and key fetches."
-        },
-        {
           "name": "leeway",
           "type": {
             "type": "number",
@@ -627,15 +618,16 @@
           "type": "common.json#/types/HttpClient",
           "required": "optional",
           "default": null,
-          "summary": "Absent: the library's default connection pool."
+          "summary": "Absent: the library's default connection pool, which never fetches over plain http. A client whose configuration sets allow_http_on_loopback may fetch from 127.0.0.1, [::1] or localhost over http (common.json)."
         }
       ],
       "returns": "#/types/AuthorizeCallbackResponse",
       "steps": [
         {
-          "does": "Check the inputs: exactly one of callback_url and form_body; response_mode with callback_url and not with form_body; a non-empty client_id and issuer.",
+          "does": "Check the inputs: exactly one of callback_url and form_body; response_mode with callback_url and not with form_body; a non-empty client_id and issuer (invalid_argument). Unless jwks was passed, issuer is fetched from, so it must be an absolute https URL; plain http is accepted only when http_client's configuration has allow_http_on_loopback and the host is 127.0.0.1, [::1] or localhost, any port (https_required).",
           "raised": [
-            "invalid_argument"
+            "invalid_argument",
+            "https_required"
           ]
         },
         {
@@ -657,9 +649,10 @@
           ]
         },
         {
-          "does": "Unless jwks was passed: read the metadata of issuer, whose own issuer value must equal it, and then its keys, through cache.",
+          "does": "Unless jwks was passed: read the metadata of issuer, whose own issuer value must equal it, and then its keys, through cache. The jwks_uri the metadata names is held to the same https rule before it is fetched.",
           "raised": [
             "discovery_unavailable",
+            "https_required",
             "jwks_unavailable"
           ],
           "spec": [

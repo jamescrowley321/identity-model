@@ -64,7 +64,7 @@
     "DEPARTS from today (confirmed by the owner, 2026-12-24): in key mode issuer is required. Today it is optional for an access token and iss is then not checked.",
     "DEPARTS from today: iss and aud must be present in an access token, which follows from the two lines above (RFC 9068 section 2.2 lists both as REQUIRED).",
     "DEPARTS from today: required_claims replaces options, a dictionary of PyJWT decode options. Its require list is the only key with an effect: every other key either cannot be turned off or is refused, and no option is offered that does nothing (design.md 4.10). design-python-api.md 4.13 lists TokenValidationConfig as unchanged with fifteen fields; it has fourteen here.",
-    "DEPARTS from today: require_https is not on the config, and not on the discovery policy either: https cannot be turned off (discovery.json).",
+    "DEPARTS from today (owner, 2026-12-24): require_https is not on the config, and not on the discovery policy either. Every URL fetched is https; the one exception is allow_http_on_loopback on the HTTP client's configuration (common.json HttpClient; discovery.json).",
     "DEPARTS from today (owner, 2026-12-24): leeway defaults to 0 and has a maximum of 300 seconds; a larger value is invalid_argument. Today the default is null, which also means 0, and there is no maximum.",
     "DEPARTS from today (token-validation audit, 2026-12-24): a token that is not a string, a null config, and an algorithms that allows none are caller mistakes, raised as invalid_argument in step 1 before any fetch.",
     "DEPARTS from today: discovery mode with a key or an issuer on the config is a configuration error. Today both are accepted and ignored.",
@@ -336,7 +336,7 @@
           "type": "common.json#/types/HttpClient",
           "required": "optional",
           "default": null,
-          "summary": "Absent: the library's default connection pool. Used only in discovery mode."
+          "summary": "Absent: the library's default connection pool, which does not allow http on loopback. Used only in discovery mode. Its allow_http_on_loopback is the only http switch, for the metadata URL, the jwks_uri and every advertised endpoint."
         },
         {
           "name": "cache",
@@ -365,7 +365,7 @@
       "returns": "#/types/Claims",
       "steps": [
         {
-          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. audience is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https or http on loopback when the discovery policy allows it, and no key or issuer on the config. Key mode has a key and an issuer; an issuer list is not empty and has no blank entry. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. token_issuers is not empty, is discovery mode only, and comes with at most one allowed_issuers entry. profile is stated, and reject_id_token_claims comes only with generic. required_binding dpop comes with dpop options, and a required binding comes with a presentation.",
+          "does": "Check the inputs before anything is sent or read from the token. The token is a string and the config is not null. audience is set and not empty. Discovery mode has an issuer that is a valid issuer URL, https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback, and no key or issuer on the config. Key mode has a key and an issuer; an issuer list is not empty and has no blank entry. leeway is a finite number from 0 to 300. algorithms is not empty and does not allow none. token_issuers is not empty, is discovery mode only, and comes with at most one allowed_issuers entry. profile is stated, and reject_id_token_claims comes only with generic. required_binding dpop comes with dpop options, and a required binding comes with a presentation.",
           "raised": [
             "invalid_argument",
             "https_required"

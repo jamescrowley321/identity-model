@@ -26,6 +26,7 @@
           "error_description": "The authorization code has already been used.",
           "error_kind": "oauth_error",
           "token": null,
+          "scope": null,
           "dpop_bound": null,
           "dpop_nonce": null,
           "rejected_token": null

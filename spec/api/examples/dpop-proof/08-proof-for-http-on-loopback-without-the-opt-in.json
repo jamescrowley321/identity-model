@@ -1,0 +1,26 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "dpop-proof",
+  "name": "proof-for-http-on-loopback-without-the-opt-in",
+  "summary": "A test asks for a proof for a local server on plain http and does not set allow_http_on_loopback.",
+  "shows": [
+    "The accepted case is shown in token-endpoint example 12: this operation returns a string, which the example format cannot show as an outcome."
+  ],
+  "calls": [
+    {
+      "operation": "create_dpop_proof",
+      "inputs": {
+        "key": "<DPoP key>",
+        "method": "POST",
+        "uri": "http://localhost:8080/token"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 2,
+          "why": "The default is false. With allow_http_on_loopback true the same call signs a proof whose htu is http://localhost:8080/token."
+        }
+      }
+    }
+  ]
+}

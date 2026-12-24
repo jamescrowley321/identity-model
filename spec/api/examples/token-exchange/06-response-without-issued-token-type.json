@@ -30,6 +30,7 @@
           "error_kind": "invalid_response",
           "token": null,
           "issued_token_type": null,
+          "scope": null,
           "dpop_bound": null,
           "dpop_nonce": null
         }

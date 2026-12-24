@@ -64,13 +64,14 @@
     "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
     "DEPARTS: PushedAuthorizationResponse gains error_kind, a new enum ParErrorKind, and dpop_nonce (design.md 4.4, 4.2; design-python-api.md 4.9). Today no failure carries a kind, so invalid_client and use_dpop_nonce cannot be told apart in the result (client authentication and token binding gap 11; core/par_logic.py:145-149).",
     "DEPARTS: a missing redirect_uri and a code_challenge without its method raise invalid_argument, a configuration error. Today both raise a plain ValueError (core/par_logic.py:81, :84; identity-model#1123). A relative redirect_uri and one with a fragment keep today's typed kinds, not_absolute_uri and uri_has_fragment (ProtocolParameterErrorReason).",
-    "DEPARTS: the address must be an absolute https URL; any other is invalid_argument before any request. Today address is an unchecked string and a request to an http endpoint is prepared. RFC 9126 section 2: 'The PAR endpoint URL MUST use the \"https\" scheme.' (authorization request audit, identity-model#1325).",
+    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. With the opt-in and a DPoP key, the proof's htu is the http loopback address. Today address is an unchecked string and a request to an http endpoint is prepared. RFC 9126 section 2: 'The PAR endpoint URL MUST use the \"https\" scheme.' (authorization request audit, identity-model#1325).",
     "DEPARTS: redirect_uri and each resource follow the syntax rules of build_authorization_url (authorization-url.json): an absolute URI (not_absolute_uri), no fragment, not even an empty one (uri_has_fragment), and no whitespace or control character anywhere in the value (invalid_argument). Today the check is 'has a scheme' only, so a value ending in a tab and a newline and one with a space inside are sent (core/validators.py:59; identity-model#1325). RFC 6749 section 3.1.2; RFC 8707 section 2: 'Its value MUST be an absolute URI, as specified by Section 4.3 of [RFC3986]. The URI MUST NOT include a fragment component.'",
     "DEPARTS: response_mode query with a response_type that includes token or id_token raises query_response_mode_forbidden, as build_authorization_url already does. Today the plain pushed request sends it (identity-model#1325). OAuth 2.0 Multiple Response Type Encoding Practices sections 3 and 5.",
     "DEPARTS: an empty or wrong-typed required parameter (client_id, redirect_uri, scope, response_type) raises invalid_argument before any request; it is never a returned failure. Today a wrong type can surface as a failed response reading 'Unexpected error during PAR' (identity-model#1325).",
     "DEPARTS: the plain request gains typed inputs for resource (a list, RFC 8707 section 2, sent as one resource parameter per value), prompt, max_age, claims, acr_values and login_hint, because the 5.0 flow's start pushes requests and RFC 9126 section 2.1 lets a pushed request carry any authorization parameter. Today the model has nine authorization fields and no others (core/models.py:1288-1301).",
     "DEPARTS: a 2xx answer whose body is not a JSON object, whose request_uri is not a non-blank string, or whose expires_in is not a positive integer is invalid_response. A JSON boolean is not an integer. Today expires_in true passes the integer test, and a JSON array as the body comes back as an unclassified error (core/par_logic.py:129; identity-model#1325).",
     "request_uri is single use. RFC 9126 section 4: 'the client MUST only use a request_uri value once'. This call cannot enforce that, and neither can build_par_authorization_url, which takes any string any number of times. The flow owns it: start_authorization (authorization-code-flow.json) pushes and builds the URL in one step, so the value has one use. A caller of the protocol layer owns it itself, and should also respect expires_in.",
+    "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
     "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
     "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
     "DEPARTS: code_challenge_method is the single value S256; a request carrying plain, or any other value, raises invalid_argument. Today any string is sent (core/par_logic.py:99-100). RFC 7636 section 4.2: a client capable of S256 MUST use S256, and the library is capable, so there is no option (owner, 2026-12-24; design.md 4.10). In a signed request the method is a claim of the request object, where create_request_object applies the same rule.",
@@ -100,8 +101,7 @@
           "type": "string",
           "format": "uri",
           "minLength": 1,
-          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#\\s]+",
-          "description": "The pushed authorization request endpoint. An absolute https URL; anything else is refused before any request, loopback included."
+          "description": "The pushed authorization request endpoint. An absolute https URL. Plain http is accepted only for a loopback host when the http_client has allow_http_on_loopback (common.json, TLS note); otherwise https_required is raised before any request."
         },
         "client_id": {
           "type": "string",
@@ -247,8 +247,7 @@
           "type": "string",
           "format": "uri",
           "minLength": 1,
-          "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/?#\\s]+",
-          "description": "The pushed authorization request endpoint. An absolute https URL; anything else is refused before any request, loopback included."
+          "description": "The pushed authorization request endpoint. An absolute https URL. Plain http is accepted only for a loopback host when the http_client has allow_http_on_loopback (common.json, TLS note); otherwise https_required is raised before any request."
         },
         "client_id": {
           "type": "string",
@@ -379,8 +378,9 @@
       "returns": "#/types/PushedAuthorizationResponse",
       "steps": [
         {
-          "does": "Check the inputs. Both forms: address is an absolute https URL; client_id is a non-empty string; client_auth carries its credential and, for an assertion, its audience; a DPoP key comes with if_bearer; an mTLS client_auth and a binding certificate are the same certificate. Plain: redirect_uri, scope and response_type are non-empty strings; no whitespace or control character in redirect_uri or in any resource; code_challenge and code_challenge_method are both set or both absent, and the method is S256; max_age is not negative. Signed: request is not blank. A wrong type or an empty required value is refused here and is never a returned failure.",
+          "does": "Check the inputs. Both forms: address is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; client_id is a non-empty string; client_auth carries its credential and, for an assertion, its audience; a DPoP key comes with if_bearer; an mTLS client_auth and a binding certificate are the same certificate. Plain: redirect_uri, scope and response_type are non-empty strings; no whitespace or control character in redirect_uri or in any resource; code_challenge and code_challenge_method are both set or both absent, and the method is S256; max_age is not negative. Signed: request is not blank. A wrong type or an empty required value is refused here and is never a returned failure.",
           "raised": [
+            "https_required",
             "invalid_argument"
           ],
           "spec": [

@@ -25,6 +25,7 @@
           "error_kind": "slow_down",
           "interval": 10,
           "token": null,
+          "scope": null,
           "dpop_bound": null,
           "dpop_nonce": null
         }

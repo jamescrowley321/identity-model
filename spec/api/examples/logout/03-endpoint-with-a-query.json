@@ -59,9 +59,36 @@
       },
       "outcome": {
         "raised": {
-          "kind": "invalid_argument",
+          "kind": "https_required",
           "at_step": 5,
           "why": "RP-Initiated Logout section 2.1: the end_session_endpoint MUST use the https scheme."
+        }
+      }
+    },
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "http://localhost:9000/session/end",
+        "client_id": "rp-1"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 5,
+          "why": "Loopback, but the opt-in is off, as it is by default."
+        }
+      }
+    },
+    {
+      "operation": "build_end_session_url",
+      "inputs": {
+        "end_session_endpoint": "http://localhost:9000/session/end",
+        "client_id": "rp-1",
+        "allow_http_on_loopback": true
+      },
+      "outcome": {
+        "returned": {
+          "url": "http://localhost:9000/session/end?client_id=rp-1"
         }
       }
     }

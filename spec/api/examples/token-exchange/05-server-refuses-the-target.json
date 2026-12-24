@@ -31,6 +31,7 @@
           "error_kind": "oauth_error",
           "token": null,
           "issued_token_type": null,
+          "scope": null,
           "dpop_bound": null,
           "dpop_nonce": null
         }

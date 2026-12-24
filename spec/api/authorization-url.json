@@ -80,7 +80,7 @@
     "state, nonce and the PKCE challenge are optional here, except the nonce in the one case step 4 names, because the protocol layer passes everything in and decides nothing. A caller who wants them generated, always sent and checked on the way back uses start_authorization and complete_authorization (authorization-code-flow.json).",
     "Every failure is a caller mistake, so every failure is raised and there is no result with is_successful. The result is an object with one field so that it can be shown in an example; a language may return the bare URL string.",
     "The two specifications for a request object differ on what goes in the query, and each governs one builder. For build_jar_authorization_url, when the request is an OpenID Connect request (its scope contains openid), OIDC Core section 6.1 governs: response_type and client_id 'MUST be included using the OAuth 2.0 request syntax', 'The values for these parameters MUST match those in the Request Object', and 'a scope parameter MUST always be passed using the OAuth 2.0 request syntax containing the openid scope value'. For a request that is not OpenID Connect, RFC 9101 section 5 governs: client_id only, and anything else repeated must equal the object's value. For build_par_authorization_url, RFC 9126 section 4 governs: client_id and request_uri and nothing else, although OIDC Core section 6.2 says the same three sentences of a request_uri. A request_uri that is not from a pushed request (OIDC Core section 6.2) is sent with build_authorization_url, with request_uri in extra_params, which puts scope and response_type in the query.",
-    "Kinds reused from today: invalid_argument (InvalidArgumentError); the ProtocolParameterErrorReason values not_absolute_uri, uri_has_fragment and query_response_mode_forbidden; the RequestObjectErrorKind values not_a_jwt, encrypted and client_id_mismatch. New, each required by a ruling below: uri_scheme_not_allowed, implicit_grant_not_allowed and request_object_mismatch.",
+    "Kinds reused from today: invalid_argument (InvalidArgumentError); https_required, the kind every capability uses for a plain http address; the ProtocolParameterErrorReason values not_absolute_uri, uri_has_fragment and query_response_mode_forbidden; the RequestObjectErrorKind values not_a_jwt, encrypted and client_id_mismatch. New, each required by a ruling below: uri_scheme_not_allowed, implicit_grant_not_allowed and request_object_mismatch.",
     "The order of the steps: caller mistakes on single inputs first, then the rules across inputs, then the URIs, then the endpoint, as today's code orders them where it has them (core/authorize_url.py:83-129).",
     "DEPARTS: every plain ValueError becomes a configuration error of kind invalid_argument (design.md 4.4; identity-model#1123).",
     "DEPARTS: a required parameter that is empty, null or not a string is invalid_argument, in all three builders. Today only the endpoint is checked, an empty client_id is sent, and a null client_id is sent as the text 'None' (identity-model#1325). Rule: a missing or empty input a MUST depends on is a configuration error.",
@@ -90,7 +90,9 @@
     "Loopback means the same thing here, in fapi.json and in fapi-profile.json: the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port. The conformance harness's redirect, http://localhost:8888/callback, is one.",
     "DEPARTS: when scope contains openid and response_type includes id_token, nonce is required (invalid_argument). Today no nonce is asked for. Rule: OIDC Core sections 3.2.2.1 and 3.3.2.1 mark nonce REQUIRED when an ID Token is returned from the authorization endpoint.",
     "DEPARTS: the absolute-URI check is more than 'has a scheme'. Today 'https:' alone, a URI with whitespace, and javascript:alert(1) pass (core/validators.py:59). Rule: RFC 6749 section 3.1.2 requires an absolute URI as RFC 3986 section 4.3 defines it; RFC 8252 section 7.1 describes the private-use scheme of a native application as a reversed domain name.",
-    "DEPARTS: endpoints must be absolute https URLs. Today any non-empty string is accepted. Rule: RFC 6749 section 3.1, the authorization server MUST require TLS on the authorization endpoint.",
+    "DEPARTS: endpoints must be absolute https URLs; anything else is https_required. Today any non-empty string is accepted. Rule: RFC 6749 section 3.1, the authorization server MUST require TLS on the authorization endpoint. The one exception (owner, 2026-12-24) is the opt-in allow_http_on_loopback, default false: plain http to the hosts 127.0.0.1, [::1] or localhost, any port, for a local test server.",
+    "allow_http_on_loopback is an input of each builder because a builder makes no request and so has no HTTP client to read the setting from. It mirrors, with the same meaning, the setting of that name on the HTTP client's configuration (common.json), which is the only http switch a networked call has. https_required is the kind used everywhere for this refusal.",
+    "The endpoint's scheme and the redirect URI's scheme are separate matters. allow_http_on_loopback is about the endpoint. An http redirect URI follows RFC 8252 and allow_http_redirect_uri, as before; loopback means the same three hosts in both.",
     "DEPARTS: an endpoint with a fragment is refused. Today build_authorization_url and build_par_authorization_url drop the fragment silently and build_jar_authorization_url keeps it, which hides the whole request from the server. Rule: RFC 6749 section 3.1, the endpoint URI MUST NOT include a fragment; nothing is trimmed silently.",
     "DEPARTS: one query-joining rule for the three builders. The endpoint's query is kept; an endpoint query that names a parameter the call sets is refused. Today only build_authorization_url refuses, build_par_authorization_url appends a second client_id, and build_jar_authorization_url appends after a trailing ? or & without looking. Rule: RFC 6749 section 3.1, the query 'MUST be retained' and parameters 'MUST NOT be included more than once'.",
     "DEPARTS: resource is a typed input that takes a list, and is no longer accepted in extra_params. Today extra_params carries one value per name. Rule: RFC 8707 section 2 allows several resource parameters.",
@@ -98,7 +100,6 @@
     "DEPARTS: a response type that includes token is refused unless allow_implicit_grant is set (new kind implicit_grant_not_allowed), and an http redirect URI to a host that is not loopback is refused unless allow_http_redirect_uri is set (new kind uri_scheme_not_allowed). Today both are built. Rule (owner's test): the specification names the safe behaviour, so it is the default and the other is an explicit opt-in, default off. RFC 9700 section 2.1.2: clients SHOULD NOT use the implicit grant or other response types issuing access tokens in the authorization response. RFC 6749 section 3.1.2.1: the redirection endpoint SHOULD require TLS.",
     "DEPARTS: build_jar_authorization_url applies the same rules to the request object's claims (redirect_uri, resource, response_mode with response_type, nonce, the implicit grant), requires scope and response_type in the query for an OpenID Connect request, and refuses a query value that differs from the object's (new kind request_object_mismatch). Today it checks client_id only (core/jar.py:262).",
     "Not a departure: refusing response_mode=query with a response_type that returns token or id_token (identity-model#1223) and refusing a fragment on redirect_uri and resource (identity-model#1252, identity-model#1158) are already in release/v5.",
-    "UNSURE: endpoints are https with no exception, as ruled. Other capabilities take a discovery policy or require_https for a local test server on http; these builders have no such input, so a URL for an http test provider cannot be built. Is that intended?",
     "UNSURE: an http loopback redirect URI is accepted without an input that says the client is a native application, because the builder does not know the client type. The FAPI validators take native_app for the same case. Should this builder take it too?",
     "UNSURE: a private-use scheme must contain a period. That is how javascript: and data: are refused, and it follows RFC 8252 section 7.1; it also refuses an older application scheme such as myapp:/callback. Is a list of refused schemes wanted instead?",
     "UNSURE: the nonce rule is applied when scope contains openid. A response_type that includes id_token without the openid scope is not a valid OpenID Connect request and is built as given. Should it be refused?",
@@ -195,7 +196,7 @@
           },
           "required": "always",
           "missing": "Raised: invalid_argument.",
-          "summary": "An absolute https URL without a fragment. Its own query is kept.",
+          "summary": "An absolute https URL without a fragment (http on loopback only with allow_http_on_loopback). Its own query is kept.",
           "spec": [
             {
               "ref": "RFC 6749 \u00a73.1",
@@ -387,6 +388,15 @@
               "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
             }
           ]
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Accept a plain http endpoint whose host is 127.0.0.1, [::1] or localhost, any port, for a local test server. It mirrors the setting of the same name on the HTTP client's configuration (common.json), which this call has no client to read from."
         }
       ],
       "returns": "#/types/AuthorizationUrl",
@@ -495,8 +505,9 @@
           ]
         },
         {
-          "does": "authorization_endpoint: an absolute https URL with a host, no whitespace or control character, and no fragment. An endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (every typed input that is given and every extra_params name).",
+          "does": "authorization_endpoint: an absolute https URL with a host; plain http is accepted only with allow_http_on_loopback and a host of 127.0.0.1, [::1] or localhost, any port, and is https_required otherwise. It has no whitespace or control character and no fragment; an endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (every typed input that is given and every extra_params name).",
           "raised": [
+            "https_required",
             "invalid_argument"
           ],
           "spec": [
@@ -548,7 +559,7 @@
           },
           "required": "always",
           "missing": "Raised: invalid_argument.",
-          "summary": "An absolute https URL without a fragment. Its own query is kept.",
+          "summary": "An absolute https URL without a fragment (http on loopback only with allow_http_on_loopback). Its own query is kept.",
           "spec": [
             {
               "ref": "RFC 6749 \u00a73.1",
@@ -586,6 +597,15 @@
               "url": "https://www.rfc-editor.org/rfc/rfc9126#section-4"
             }
           ]
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Accept a plain http endpoint whose host is 127.0.0.1, [::1] or localhost, any port, for a local test server. It mirrors the setting of the same name on the HTTP client's configuration (common.json), which this call has no client to read from."
         }
       ],
       "returns": "#/types/AuthorizationUrl",
@@ -597,8 +617,9 @@
           ]
         },
         {
-          "does": "authorization_endpoint: an absolute https URL with a host, no whitespace or control character, and no fragment. An endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (client_id, request_uri).",
+          "does": "authorization_endpoint: an absolute https URL with a host; plain http is accepted only with allow_http_on_loopback and a host of 127.0.0.1, [::1] or localhost, any port, and is https_required otherwise. It has no whitespace or control character and no fragment; an endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (client_id, request_uri).",
           "raised": [
+            "https_required",
             "invalid_argument"
           ],
           "spec": [
@@ -639,7 +660,7 @@
           },
           "required": "always",
           "missing": "Raised: invalid_argument.",
-          "summary": "An absolute https URL without a fragment. Its own query is kept.",
+          "summary": "An absolute https URL without a fragment (http on loopback only with allow_http_on_loopback). Its own query is kept.",
           "spec": [
             {
               "ref": "RFC 6749 \u00a73.1",
@@ -739,6 +760,15 @@
               "url": "https://www.rfc-editor.org/rfc/rfc8252#section-7.3"
             }
           ]
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "Accept a plain http endpoint whose host is 127.0.0.1, [::1] or localhost, any port, for a local test server. It mirrors the setting of the same name on the HTTP client's configuration (common.json), which this call has no client to read from."
         }
       ],
       "returns": "#/types/AuthorizationUrl",
@@ -840,8 +870,9 @@
           ]
         },
         {
-          "does": "authorization_endpoint: an absolute https URL with a host, no whitespace or control character, and no fragment. An endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (client_id, request, and scope and response_type when given).",
+          "does": "authorization_endpoint: an absolute https URL with a host; plain http is accepted only with allow_http_on_loopback and a host of 127.0.0.1, [::1] or localhost, any port, and is https_required otherwise. It has no whitespace or control character and no fragment; an endpoint with a fragment is refused, not trimmed. Its own query is kept as it is, and is refused when it already names a parameter this call sets (client_id, request, and scope and response_type when given).",
           "raised": [
+            "https_required",
             "invalid_argument"
           ],
           "spec": [

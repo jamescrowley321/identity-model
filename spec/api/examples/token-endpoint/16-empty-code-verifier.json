@@ -1,0 +1,35 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "empty-code-verifier",
+  "summary": "A confidential client passes an empty string as the PKCE verifier.",
+  "shows": [
+    "The request is also invalid against the AuthorizationCodeTokenRequest schema."
+  ],
+  "inputs_valid": false,
+  "calls": [
+    {
+      "operation": "request_authorization_code_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "redirect_uri": "https://rp.example/callback",
+          "code_verifier": "",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "An empty verifier is a mistake, not a verifier. Nothing is sent. Today this request is sent with code_verifier= and no value."
+        }
+      }
+    }
+  ]
+}

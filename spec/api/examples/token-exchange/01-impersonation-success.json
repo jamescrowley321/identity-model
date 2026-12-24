@@ -36,6 +36,7 @@
             "expires_in": 60
           },
           "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "scope": null,
           "dpop_bound": false,
           "dpop_nonce": null
         }

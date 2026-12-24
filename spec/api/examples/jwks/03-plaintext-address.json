@@ -15,7 +15,7 @@
         "raised": {
           "kind": "https_required",
           "at_step": 2,
-          "why": "The caller's own URL breaks the policy: raised, and nothing is sent. Today this is returned as invalid_configuration."
+          "why": "https is required; the only exception is a loopback host with a client that allows it. Raised, and nothing is sent. Today this is returned as invalid_configuration."
         }
       }
     }

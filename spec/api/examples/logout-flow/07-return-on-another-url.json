@@ -1,0 +1,43 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "logout-flow",
+  "name": "return-on-another-url",
+  "summary": "The caller hands complete_logout a URL that is not the stored post-logout redirect URI.",
+  "shows": [
+    "Scheme, host, port and path are compared; the query is not. The second call names the default port explicitly and carries an unknown parameter, and passes."
+  ],
+  "calls": [
+    {
+      "operation": "complete_logout",
+      "inputs": {
+        "logout_state": {
+          "issuer": "https://op.example",
+          "post_logout_redirect_uri": "https://rp.example/signed-out",
+          "state": "q7Hn2-Lw0cR4tYb9"
+        },
+        "callback_url": "https://rp.example/callback?state=q7Hn2-Lw0cR4tYb9"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 2,
+          "why": "The path is /callback and the stored post_logout_redirect_uri is https://rp.example/signed-out. The state is right and is not looked at: this is not the post-logout redirect."
+        }
+      }
+    },
+    {
+      "operation": "complete_logout",
+      "inputs": {
+        "logout_state": {
+          "issuer": "https://op.example",
+          "post_logout_redirect_uri": "https://rp.example/signed-out",
+          "state": "q7Hn2-Lw0cR4tYb9"
+        },
+        "callback_url": "https://rp.example:443/signed-out?state=q7Hn2-Lw0cR4tYb9&utm_source=op"
+      },
+      "outcome": {
+        "returned": {}
+      }
+    }
+  ]
+}

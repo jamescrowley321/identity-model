@@ -48,6 +48,7 @@
             "scope": "stock.read"
           },
           "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+          "scope": "stock.read",
           "dpop_bound": true,
           "dpop_nonce": "eyJ7S_zG.eyJH0-Z.Tn3bq-9a"
         }

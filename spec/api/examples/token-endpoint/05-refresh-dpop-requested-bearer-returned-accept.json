@@ -34,6 +34,7 @@
             "expires_in": 3600,
             "refresh_token": "tGzv3JOkF0XG5Qx2TlKWIA"
           },
+          "scope": null,
           "dpop_bound": false,
           "dpop_nonce": null,
           "rejected_token": null

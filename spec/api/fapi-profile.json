@@ -52,7 +52,9 @@
     "DEPARTS, new violation code pushed_request_disabled (defined in fapi.json): a client configuration with use_par false under the profile. Today the profile has no such setting to contradict.",
     "Loopback, for profile.native_app, is the definition fapi.json and authorization-url.json use: 127.0.0.1, [::1] and localhost, any port.",
     "start_authorization (authorization-code-flow.json) applies validate_fapi_profile_client at its step 1, before any request, and validate_fapi_profile_server at its step 2, once it has read the metadata and before anything is sent to the authorization endpoint. Both raise profile_violation.",
-    "UNSURE: use_par false under the profile is reported as a violation (pushed_request_disabled), so that a setting is never silently overridden. authorization-code-flow.json says only that the request is always pushed. Should false be ignored instead?",
+    "use_par false under the profile is reported as a violation (pushed_request_disabled), so that a setting is never silently overridden (owner, 2026-12-24).",
+    "Plain http (owner, 2026-12-24): the issuer and every endpoint are absolute https URLs. The one exception is allow_http_on_loopback, for a local test server on 127.0.0.1, [::1] or localhost. It is an input of the two operations, which make no request; the flow passes the setting of its HTTP client's configuration (common.json). A caller's http issuer is https_required, raised. A server's http endpoint in the metadata is the violation endpoint_invalid, reported with the others. This is about endpoints; the redirect URI's loopback rule is profile.native_app, as before.",
+    "DEPARTS: today the profile refuses every issuer and endpoint that is not https, with no exception (core/fapi.py:1231-1245), so it cannot be used against a local http test provider.",
     "UNSURE: the field list of the profile. design-python-api.md 5.5 gives native_app and message_signing and says the exact list belongs to the gap plan. Message Signing lets a client sign up for signed requests (section 5.3) and for signed responses (section 5.4) separately; one boolean requires both. Two booleans?",
     "UNSURE: the operation names. Today validation happens in the constructor of FAPI2ClientProfile and has no name; validate_fapi_profile_client and validate_fapi_profile_server are new. A language may make them methods of the profile.",
     "UNSURE: the order of the violations within a list. It follows the validators of fapi.json where they are reused; the profile's own checks (steps 4 and 5 of the client operation, 2 and 5 of the server operation) were ordered here and not copied from core/fapi.py:1160-1273.",
@@ -91,7 +93,7 @@
         "issuer": {
           "type": "string",
           "format": "uri",
-          "pattern": "^https://"
+          "description": "An absolute https URL; step 1 of validate_fapi_profile_client states the one loopback exception."
         },
         "client_id": {
           "type": "string",
@@ -177,14 +179,24 @@
           "type": "#/types/FapiClientConfig",
           "required": "always",
           "missing": "The call cannot be made."
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "The flow passes the setting of the same name from its HTTP client's configuration (common.json): these two operations make no request and have no client to read it from. True: an issuer or endpoint may be plain http when its host is 127.0.0.1, [::1] or localhost, any port."
         }
       ],
       "returns": "#/types/ProfileMet",
       "steps": [
         {
-          "does": "Check that the configuration is a valid one at all, as for any client: a binding with a DPoP key states if_bearer, and if_bearer comes only with a DPoP key; when client_auth is mTLS and binding carries a certificate, they are the same certificate.",
+          "does": "Check that the configuration is a valid one at all, as for any client: a binding with a DPoP key states if_bearer, and if_bearer comes only with a DPoP key; when client_auth is mTLS and binding carries a certificate, they are the same certificate (invalid_argument). client.issuer is an absolute https URL; plain http is accepted only with allow_http_on_loopback and a host of 127.0.0.1, [::1] or localhost, any port (https_required).",
           "raised": [
-            "invalid_argument"
+            "invalid_argument",
+            "https_required"
           ]
         },
         {
@@ -218,7 +230,7 @@
           ]
         },
         {
-          "does": "The client's own values: a non-empty client_id (client_id_missing); an issuer that is an https URL with a host (endpoint_invalid); a redirect_uri with a host (redirect_uri_invalid) that is https, or with profile.native_app is http to a loopback host, which is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port (redirect_uri_not_https); client.use_par must not be false, because under the profile the request is always pushed (pushed_request_disabled).",
+          "does": "The client's own values: a non-empty client_id (client_id_missing); a redirect_uri with a host (redirect_uri_invalid) that is https, or with profile.native_app is http to a loopback host, which is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port (redirect_uri_not_https); client.use_par must not be false, because under the profile the request is always pushed (pushed_request_disabled).",
           "spec": [
             {
               "ref": "FAPI 2.0 Security Profile \u00a75.3.2.2",
@@ -279,6 +291,15 @@
           "required": "always",
           "missing": "The call cannot be made.",
           "summary": "The server's metadata, as the flow read it for client.issuer."
+        },
+        {
+          "name": "allow_http_on_loopback",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": false,
+          "summary": "The flow passes the setting of the same name from its HTTP client's configuration (common.json): these two operations make no request and have no client to read it from. True: an issuer or endpoint may be plain http when its host is 127.0.0.1, [::1] or localhost, any port."
         }
       ],
       "returns": "#/types/ProfileMet",
@@ -293,7 +314,7 @@
           ]
         },
         {
-          "does": "The issuer, the authorization endpoint, the pushed authorization request endpoint and the token endpoint are present (endpoint_missing) and are https URLs with a host (endpoint_invalid). The pushed authorization request endpoint is needed by every client under the profile, because the request is always pushed. With a client certificate, for authentication or for binding: an endpoint that mtls_endpoint_aliases names must be an https URL with a host too (endpoint_invalid). mtls_endpoint_aliases being absent, or not naming an endpoint, is not a violation.",
+          "does": "The issuer, the authorization endpoint, the pushed authorization request endpoint and the token endpoint are present (endpoint_missing) and are https URLs with a host, or with allow_http_on_loopback plain http URLs to 127.0.0.1, [::1] or localhost (endpoint_invalid otherwise: these addresses are the server's, so a bad one is a violation of the profile and not the caller's https_required). The pushed authorization request endpoint is needed by every client under the profile, because the request is always pushed. With a client certificate, for authentication or for binding: an endpoint that mtls_endpoint_aliases names is held to the same rule (endpoint_invalid). mtls_endpoint_aliases being absent, or not naming an endpoint, is not a violation.",
           "spec": [
             {
               "ref": "FAPI 2.0 Security Profile \u00a75.3.2.2",

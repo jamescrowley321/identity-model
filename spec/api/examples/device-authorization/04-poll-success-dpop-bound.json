@@ -36,6 +36,7 @@
             "expires_in": 3600,
             "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g"
           },
+          "scope": null,
           "dpop_bound": true,
           "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v"
         }

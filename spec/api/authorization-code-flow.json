@@ -53,7 +53,8 @@
     "x-opaque: a language-native object, described in words; not serialized.",
     "The profile check is two operations because its client half needs no network and its server half needs the metadata; both raise profile_violation.",
     "Held against the conformance tests the repository runs on 2026-12-24 (a reading, not a run): the flow does not require at_hash, always pushes under a FAPI profile, limits algorithms to the profile's set, and uses mTLS endpoint aliases.",
-    "Not in this file: OpenID Connect request_uri by reference (the conformance harness builds that URL itself), and a request to a resource other than UserInfo (the caller makes it, with dpop-proof.json or its certificate)."
+    "Not in this file: OpenID Connect request_uri by reference (the conformance harness builds that URL itself), and a request to a resource other than UserInfo (the caller makes it, with dpop-proof.json or its certificate).",
+    "TLS: the issuer and every endpoint the flow calls are https. Plain http to a loopback host is accepted only when the http_client passed to the flow has allow_http_on_loopback (common.json, TLS note); the flow passes that setting to the builders it calls. Otherwise an http issuer raises https_required at step 1."
   ],
   "types": {
     "ClientConfig": {
@@ -402,7 +403,8 @@
           "does": "Check the inputs; apply the client half of client.profile to the pair of client_auth and binding (fapi-profile.json, validate_fapi_profile_client).",
           "raised": [
             "invalid_argument",
-            "profile_violation"
+            "profile_violation",
+            "https_required"
           ]
         },
         {
@@ -507,7 +509,8 @@
         {
           "does": "Check the inputs: one callback input; client's issuer, client_id and redirect_uri equal the flow state's; a DPoP key whose thumbprint is flow_state.dpop_jkt.",
           "raised": [
-            "invalid_argument"
+            "invalid_argument",
+            "https_required"
           ]
         },
         {

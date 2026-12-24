@@ -57,7 +57,8 @@
   "notes": [
     "Three operations, one result type, one error-kind type. Each call is one request to the token endpoint (two when the server challenges for a DPoP nonce) and remembers nothing.",
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
-    "Kinds. Returned (TokenErrorKind): invalid_response is the renamed invalid_token_response of today; network_error, unexpected_status and oauth_error are new in 5.0 (decision: every endpoint has a kind for network and OAuth errors). Raised: invalid_argument, pkce_required and missing_credential are today's (InvalidArgumentError, ProtocolParameterErrorReason.PKCE_REQUIRED, ClientAuthMethodErrorReason.MISSING_CREDENTIAL); token_not_dpop_bound is new, replaces TokenErrorKind.dpop_token_type_mismatch, and is the name in every file.",
+    "Rule: the error text of a failed result never contains the raw response body, whatever the status. error is the server's error code for an OAuth error and a fixed message otherwise; error_description is the server's own and is set only for an OAuth error. DEPARTS: today the error of a non-2xx answer quotes the response content. (grants audit identity-model#1322, gap 2)",
+    "Kinds. Returned (TokenErrorKind): invalid_response is the renamed invalid_token_response of today; network_error, unexpected_status and oauth_error are new in 5.0 (decision: every endpoint has a kind for network and OAuth errors). Raised: https_required is new; invalid_argument, pkce_required and missing_credential are today's (InvalidArgumentError, ProtocolParameterErrorReason.PKCE_REQUIRED, ClientAuthMethodErrorReason.MISSING_CREDENTIAL); token_not_dpop_bound is new, replaces TokenErrorKind.dpop_token_type_mismatch, and is the name in every file.",
     "NEW in 5.0: client_secret_jwt (common.json ClientSecretJwt; owner, 2026-12-24). The assertion is a JWT with an HMAC keyed by the client secret and the claims of private_key_jwt: iss and sub the client_id, aud the stated audience, jti, exp. A secret shorter than the hash output of the algorithm is refused before any request (RFC 7518 section 3.2). Today the method is not implemented and an HMAC algorithm is refused for an assertion.",
     "DEPARTS: client authentication is the one field client_auth and token binding is the one field binding, in place of client_secret, private_key_jwt, mtls, client_auth_method, dpop_key and require_dpop_token_type. No method is picked by precedence. (design.md 4.3; gap 2 of the client authentication and token binding gap table)",
     "DEPARTS: a certificate can be presented for binding alone, with any client authentication, as binding.certificate. Today the only certificate field is typed as mTLS client authentication. (design.md 4.3; gap 2; identity-model#1083)",
@@ -66,10 +67,15 @@
     "DEPARTS: a token_type other than DPoP under if_bearer reject is raised as token_not_dpop_bound. Today it is returned as error_kind dpop_token_type_mismatch with the tokens on rejected_token. The raised error carries the full token response as rejected_response (x-secret), so a token the server already issued, such as a rotated refresh token, is not lost; it is never a result and cannot be read as a success. (decision: security checks that return an error kind today raise; owner, 2026-12-24)",
     "rejected_token stays on the result: it is today's field for invalid_response (a 2xx body without the required members) and was not only for the token_type check.",
     "DEPARTS: the returned kind invalid_response is TokenErrorKind.invalid_token_response of today, renamed so every capability uses one name. (design-python-api.md 6.2; owner, 2026-12-24)",
+    "DEPARTS: token_type is matched without regard to case (RFC 6749 section 5.1; conformance test token-type-case-insensitivity), and a 2xx answer whose token_type is neither bearer nor dpop, for example mac, is invalid_response. Today any non-empty token_type is a success. (grants audit identity-model#1322, gap 9)",
+    "DEPARTS: the result has a typed scope field, the scope member of the token response. Null means the server sent none, and the granted scope then equals the requested scope (RFC 6749 section 5.1). Today scope is read out of the token dictionary. A token response without expires_in is accepted, as today (conformance test token-endpoint-response-without-expires). (grants audit identity-model#1322, gap 10)",
+    "UNSURE: when the server sends no scope, the result's scope is null and the caller reads that as the requested scope. Should the call fill in the requested scope instead? Null was chosen so the result reports only what the server said.",
+    "DEPARTS: an empty code_verifier is invalid_argument for every client. Today it is pkce_required for a public client and is sent as code_verifier= for a confidential one. An absent verifier on a public client is still pkce_required. (grants audit identity-model#1322, gap 5)",
     "DEPARTS: the result gains dpop_bound and dpop_nonce on all three grants. (design.md 4.10: a result says what happened)",
     "DEPARTS: an empty client secret is refused before any request (ClientSecret.secret has a minimum length of 1); a public client is a request with no client_auth, which sends client_id in the body. Today an empty-string secret is sent as HTTP Basic with an empty password and no client_id parameter. (gap 6; RFC 6749 section 3.2.1)",
     "DEPARTS: client credentials takes binding and dpop_nonce and sends a DPoP proof. Today the request has no DPoP key. (decision: DPoP on every token-endpoint grant in 5.0; gap 7; RFC 9449 section 5)",
-    "DEPARTS: with a DPoP key, an address that is not https is refused before any request, with no exception for loopback, so a local test server needs TLS to be sent a proof. Today a proof is created for an http URL. (gap 8; RFC 9449 section 2; owner, 2026-12-24)",
+    "TLS (owner, 2026-12-24; common.json): every endpoint address is an absolute https URL. The one exception is allow_http_on_loopback on the HTTP client's configuration, default false: with it true, an address may be plain http when its host is 127.0.0.1, [::1] or localhost, on any port, including for a request that carries a DPoP proof. Otherwise an http address is raised as https_required before any request. No request type carries a switch of its own.",
+    "DEPARTS: an address that is not https is refused before any request as https_required (a new raised kind), with or without a DPoP key, unless the HTTP client's allow_http_on_loopback is true and the host is loopback. Today any address is requested, and a DPoP proof is created for an http URL. (owner, 2026-12-24; gap 8 of the client authentication and token binding gap table; RFC 9449 section 2)",
     "DEPARTS: an empty refresh_token, redirect_uri or address is refused before any request. Today only an empty code and an empty client_id are. (decision: a missing or empty input a MUST depends on is a configuration error)",
     "DEPARTS: every failed result has an error_kind. Today a network failure and a status outside 2xx have none. (design.md 4.4)",
     "DEPARTS: for an OAuth error, error holds the server's error code and error_description its description. Today error is one message that quotes the status code and the raw body. (design-python-api.md 6.2: oauth_error, error holds its code)",
@@ -104,7 +110,7 @@
           "type": "string",
           "format": "uri",
           "minLength": 1,
-          "description": "The token endpoint URL. With binding.dpop_key it must be an https URL."
+          "description": "The token endpoint URL: an absolute https URL. Plain http only on loopback and only when the HTTP client allows it (step 1)."
         },
         "client_id": {
           "type": "string",
@@ -126,9 +132,10 @@
             "string",
             "null"
           ],
+          "minLength": 1,
           "default": null,
           "x-secret": true,
-          "description": "Required for a public client (no client_auth)."
+          "description": "Required for a public client (no client_auth). Never the empty string: leave it out."
         },
         "scope": {
           "type": [
@@ -165,7 +172,7 @@
           "type": "string",
           "format": "uri",
           "minLength": 1,
-          "description": "The token endpoint URL. With binding.dpop_key it must be an https URL."
+          "description": "The token endpoint URL: an absolute https URL. Plain http only on loopback and only when the HTTP client allows it (step 1)."
         },
         "client_id": {
           "type": "string",
@@ -212,7 +219,7 @@
           "type": "string",
           "format": "uri",
           "minLength": 1,
-          "description": "The token endpoint URL. With binding.dpop_key it must be an https URL."
+          "description": "The token endpoint URL: an absolute https URL. Plain http only on loopback and only when the HTTP client allows it (step 1)."
         },
         "client_id": {
           "type": "string",
@@ -284,6 +291,14 @@
           "x-secret": true,
           "description": "The token response body as the server sent it."
         },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-guarded": true,
+          "description": "The scope member of the token response, space-delimited. Null: the server sent none, which means the granted scope equals the requested scope (RFC 6749 section 5.1)."
+        },
         "dpop_bound": {
           "type": [
             "boolean",
@@ -333,15 +348,16 @@
           "type": "common.json#/types/HttpClient",
           "required": "optional",
           "default": null,
-          "summary": "Absent: the library's default connection pool."
+          "summary": "Absent: the library's default connection pool, which refuses every http address. Its configuration carries allow_http_on_loopback, the one switch for plain http."
         }
       ],
       "returns": "#/types/TokenResponse",
       "steps": [
         {
-          "does": "Check the request: address, client_id, code and redirect_uri are present and not empty. client_auth and binding are each checked alone and then as a pair: a DPoP key needs binding.if_bearer and if_bearer needs a DPoP key; a binding with neither a key nor a certificate is refused; an mTLS client_auth and binding.certificate must be the same certificate; with a DPoP key the address must be an https URL; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
+          "does": "Check the request: address, client_id, code and redirect_uri are present and not empty; a code_verifier, when given, is not empty. The address must be an absolute https URL. Plain http is accepted only when the http_client passed to the call has allow_http_on_loopback true and the host is 127.0.0.1, [::1] or localhost, on any port; then a DPoP proof may be sent and its htu is that http address. Any other http address, and any http address with the default client, is refused as https_required. client_auth and binding are each checked alone and then as a pair: a DPoP key needs binding.if_bearer and if_bearer needs a DPoP key; a binding with neither a key nor a certificate is refused; an mTLS client_auth and binding.certificate must be the same certificate; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
           "raised": [
-            "invalid_argument"
+            "invalid_argument",
+            "https_required"
           ],
           "spec": [
             {
@@ -444,7 +460,7 @@
           ]
         },
         {
-          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member is an OAuth error. Any other status outside 2xx is an unexpected status. A 2xx body that is not a JSON object with non-empty string access_token and token_type is an invalid response; a JSON object body is kept on rejected_token.",
+          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member is an OAuth error. Any other status outside 2xx is an unexpected status. The error text of a failed result never contains the response body: for an OAuth error it is the server's error code, with error_description beside it, and otherwise a fixed message with the status code. A 2xx body that is not a JSON object with non-empty string access_token and token_type is an invalid response, and so is a token_type that is neither bearer nor dpop when compared without regard to case (mac, for example); a JSON object body is kept on rejected_token. expires_in is optional: an answer without it is accepted. scope is read into the result; absent, the granted scope is the requested one.",
           "returned": [
             "oauth_error",
             "unexpected_status",
@@ -458,6 +474,10 @@
             {
               "ref": "RFC 6749 \u00a75.1",
               "url": "https://www.rfc-editor.org/rfc/rfc6749#section-5.1"
+            },
+            {
+              "ref": "RFC 6749 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-7.1"
             }
           ]
         },
@@ -507,15 +527,16 @@
           "type": "common.json#/types/HttpClient",
           "required": "optional",
           "default": null,
-          "summary": "Absent: the library's default connection pool."
+          "summary": "Absent: the library's default connection pool, which refuses every http address. Its configuration carries allow_http_on_loopback, the one switch for plain http."
         }
       ],
       "returns": "#/types/TokenResponse",
       "steps": [
         {
-          "does": "Check the request: address, client_id and refresh_token are present and not empty. client_auth and binding are each checked alone and then as a pair: a DPoP key needs binding.if_bearer and if_bearer needs a DPoP key; a binding with neither a key nor a certificate is refused; an mTLS client_auth and binding.certificate must be the same certificate; with a DPoP key the address must be an https URL; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
+          "does": "Check the request: address, client_id and refresh_token are present and not empty. The address must be an absolute https URL. Plain http is accepted only when the http_client passed to the call has allow_http_on_loopback true and the host is 127.0.0.1, [::1] or localhost, on any port; then a DPoP proof may be sent and its htu is that http address. Any other http address, and any http address with the default client, is refused as https_required. client_auth and binding are each checked alone and then as a pair: a DPoP key needs binding.if_bearer and if_bearer needs a DPoP key; a binding with neither a key nor a certificate is refused; an mTLS client_auth and binding.certificate must be the same certificate; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
           "raised": [
-            "invalid_argument"
+            "invalid_argument",
+            "https_required"
           ],
           "spec": [
             {
@@ -602,7 +623,7 @@
           ]
         },
         {
-          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member is an OAuth error. Any other status outside 2xx is an unexpected status. A 2xx body that is not a JSON object with non-empty string access_token and token_type is an invalid response; a JSON object body is kept on rejected_token.",
+          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member is an OAuth error. Any other status outside 2xx is an unexpected status. The error text of a failed result never contains the response body: for an OAuth error it is the server's error code, with error_description beside it, and otherwise a fixed message with the status code. A 2xx body that is not a JSON object with non-empty string access_token and token_type is an invalid response, and so is a token_type that is neither bearer nor dpop when compared without regard to case (mac, for example); a JSON object body is kept on rejected_token. expires_in is optional: an answer without it is accepted. scope is read into the result; absent, the granted scope is the requested one.",
           "returned": [
             "oauth_error",
             "unexpected_status",
@@ -616,6 +637,10 @@
             {
               "ref": "RFC 6749 \u00a75.1",
               "url": "https://www.rfc-editor.org/rfc/rfc6749#section-5.1"
+            },
+            {
+              "ref": "RFC 6749 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-7.1"
             }
           ]
         },
@@ -665,15 +690,16 @@
           "type": "common.json#/types/HttpClient",
           "required": "optional",
           "default": null,
-          "summary": "Absent: the library's default connection pool."
+          "summary": "Absent: the library's default connection pool, which refuses every http address. Its configuration carries allow_http_on_loopback, the one switch for plain http."
         }
       ],
       "returns": "#/types/TokenResponse",
       "steps": [
         {
-          "does": "Check the request: address and client_id are present and not empty. client_auth and binding are each checked alone and then as a pair: a DPoP key needs binding.if_bearer and if_bearer needs a DPoP key; a binding with neither a key nor a certificate is refused; an mTLS client_auth and binding.certificate must be the same certificate; with a DPoP key the address must be an https URL; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
+          "does": "Check the request: address and client_id are present and not empty. The address must be an absolute https URL. Plain http is accepted only when the http_client passed to the call has allow_http_on_loopback true and the host is 127.0.0.1, [::1] or localhost, on any port; then a DPoP proof may be sent and its htu is that http address. Any other http address, and any http address with the default client, is refused as https_required. client_auth and binding are each checked alone and then as a pair: a DPoP key needs binding.if_bearer and if_bearer needs a DPoP key; a binding with neither a key nor a certificate is refused; an mTLS client_auth and binding.certificate must be the same certificate; a private_key_jwt or client_secret_jwt client_auth must state a non-empty audience; a client_secret_jwt secret shorter than the hash output of its algorithm (32, 48 or 64 bytes) is refused; an algorithm the policy does not allow is refused.",
           "raised": [
-            "invalid_argument"
+            "invalid_argument",
+            "https_required"
           ],
           "spec": [
             {
@@ -776,7 +802,7 @@
           ]
         },
         {
-          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member is an OAuth error. Any other status outside 2xx is an unexpected status. A 2xx body that is not a JSON object with non-empty string access_token and token_type is an invalid response; a JSON object body is kept on rejected_token.",
+          "does": "Read the answer. A status outside 2xx whose body is a JSON object with an error member is an OAuth error. Any other status outside 2xx is an unexpected status. The error text of a failed result never contains the response body: for an OAuth error it is the server's error code, with error_description beside it, and otherwise a fixed message with the status code. A 2xx body that is not a JSON object with non-empty string access_token and token_type is an invalid response, and so is a token_type that is neither bearer nor dpop when compared without regard to case (mac, for example); a JSON object body is kept on rejected_token. expires_in is optional: an answer without it is accepted. scope is read into the result; absent, the granted scope is the requested one.",
           "returned": [
             "oauth_error",
             "unexpected_status",
@@ -790,6 +816,10 @@
             {
               "ref": "RFC 6749 \u00a75.1",
               "url": "https://www.rfc-editor.org/rfc/rfc6749#section-5.1"
+            },
+            {
+              "ref": "RFC 6749 \u00a77.1",
+              "url": "https://www.rfc-editor.org/rfc/rfc6749#section-7.1"
             }
           ]
         },

@@ -20,7 +20,7 @@
       "outcome": {
         "raised": {
           "kind": "state_mismatch",
-          "at_step": 3,
+          "at_step": 4,
           "why": "The redirect did not come from the logout request this user agent started. Compared in constant time, as today."
         }
       }

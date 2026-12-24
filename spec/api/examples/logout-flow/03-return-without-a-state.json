@@ -20,7 +20,7 @@
       "outcome": {
         "raised": {
           "kind": "state_missing",
-          "at_step": 3,
+          "at_step": 4,
           "why": "A state was sent, so one must come back (RP-Initiated Logout section 2: the OP passes this value back)."
         }
       }
@@ -38,7 +38,7 @@
       "outcome": {
         "raised": {
           "kind": "state_missing",
-          "at_step": 3,
+          "at_step": 4,
           "why": "An empty value is treated as absent, as today."
         }
       }

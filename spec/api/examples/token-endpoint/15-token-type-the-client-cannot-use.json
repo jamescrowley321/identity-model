@@ -1,0 +1,43 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "token-type-the-client-cannot-use",
+  "summary": "The server answers 200 with token_type mac.",
+  "shows": [
+    "RFC 6749 section 7.1: a client does not use an access token whose type it does not understand. Only bearer and dpop are understood.",
+    "The error text names no response data; the body is on rejected_token."
+  ],
+  "calls": [
+    {
+      "operation": "request_client_credentials_token",
+      "given": "The token endpoint answers 200 with an access token and token_type mac.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "svc-billing",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "Token response has an unsupported token_type",
+          "error_description": null,
+          "error_kind": "invalid_response",
+          "token": null,
+          "scope": null,
+          "dpop_bound": null,
+          "dpop_nonce": null,
+          "rejected_token": {
+            "access_token": "SlAV32hkKG",
+            "token_type": "mac",
+            "expires_in": 3600
+          }
+        }
+      }
+    }
+  ]
+}

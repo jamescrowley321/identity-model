@@ -4,7 +4,8 @@
   "name": "endpoints-that-are-refused",
   "summary": "Three authorization endpoints the builder will not join a request to.",
   "shows": [
-    "The same rule, at the same place, in each builder."
+    "The same rule, at the same place, in each builder.",
+    "The fifth call is a local test server with the opt-in on: the one case where an http endpoint is accepted."
   ],
   "calls": [
     {
@@ -50,9 +51,57 @@
       },
       "outcome": {
         "raised": {
-          "kind": "invalid_argument",
+          "kind": "https_required",
           "at_step": 7,
           "why": "Not https. Today any string is accepted."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "http://localhost:9000/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid"
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 7,
+          "why": "Loopback, but the opt-in is off, as it is by default."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "http://localhost:9000/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "allow_http_on_loopback": true
+      },
+      "outcome": {
+        "returned": {
+          "url": "http://localhost:9000/authorize?client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid&response_type=code"
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "http://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "allow_http_on_loopback": true
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 7,
+          "why": "The opt-in covers 127.0.0.1, [::1] and localhost only."
         }
       }
     }

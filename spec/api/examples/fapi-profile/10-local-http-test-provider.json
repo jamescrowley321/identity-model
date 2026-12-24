@@ -1,0 +1,199 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "fapi-profile",
+  "name": "local-http-test-provider",
+  "summary": "The profile against a test provider on http://localhost:9000, without and with the loopback opt-in.",
+  "shows": [
+    "The flow passes allow_http_on_loopback from its HTTP client's configuration; a caller does not set it per call.",
+    "native_app is a separate matter: it is what allows the http redirect URI."
+  ],
+  "calls": [
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": true,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "http://localhost:9000",
+          "client_id": "rp-1",
+          "redirect_uri": "http://localhost:8888/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "http://localhost:9000",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>",
+            "if_bearer": "reject"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "https_required",
+          "at_step": 1,
+          "why": "The issuer is plain http and the opt-in is off, as it is by default."
+        }
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_client",
+      "inputs": {
+        "profile": {
+          "native_app": true,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "http://localhost:9000",
+          "client_id": "rp-1",
+          "redirect_uri": "http://localhost:8888/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "http://localhost:9000",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>",
+            "if_bearer": "reject"
+          }
+        },
+        "allow_http_on_loopback": true
+      },
+      "outcome": {
+        "returned": {}
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_server",
+      "inputs": {
+        "profile": {
+          "native_app": true,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "http://localhost:9000",
+          "client_id": "rp-1",
+          "redirect_uri": "http://localhost:8888/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "http://localhost:9000",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>",
+            "if_bearer": "reject"
+          }
+        },
+        "metadata": {
+          "is_successful": true,
+          "issuer": "http://localhost:9000",
+          "grant_types_supported": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types_supported": [
+            "code"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "private_key_jwt",
+            "tls_client_auth"
+          ],
+          "token_endpoint_auth_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "pushed_authorization_request_endpoint": "http://localhost:9000/par",
+          "authorization_response_iss_parameter_supported": true,
+          "dpop_signing_alg_values_supported": [
+            "ES256",
+            "PS256"
+          ],
+          "tls_client_certificate_bound_access_tokens": true,
+          "authorization_endpoint": "http://localhost:9000/authorize",
+          "token_endpoint": "http://localhost:9000/token"
+        },
+        "allow_http_on_loopback": true
+      },
+      "outcome": {
+        "returned": {}
+      }
+    },
+    {
+      "operation": "validate_fapi_profile_server",
+      "inputs": {
+        "profile": {
+          "native_app": true,
+          "message_signing": false
+        },
+        "client": {
+          "issuer": "http://localhost:9000",
+          "client_id": "rp-1",
+          "redirect_uri": "http://localhost:8888/callback",
+          "client_auth": {
+            "private_key": "<client signing key, P-256>",
+            "algorithm": "ES256",
+            "audience": "http://localhost:9000",
+            "kid": "rp-2026-11"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, ES256>",
+            "if_bearer": "reject"
+          }
+        },
+        "metadata": {
+          "is_successful": true,
+          "issuer": "http://localhost:9000",
+          "grant_types_supported": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types_supported": [
+            "code"
+          ],
+          "token_endpoint_auth_methods_supported": [
+            "private_key_jwt",
+            "tls_client_auth"
+          ],
+          "token_endpoint_auth_signing_alg_values_supported": [
+            "PS256",
+            "ES256"
+          ],
+          "id_token_signing_alg_values_supported": [
+            "PS256"
+          ],
+          "code_challenge_methods_supported": [
+            "S256"
+          ],
+          "pushed_authorization_request_endpoint": "http://localhost:9000/par",
+          "authorization_response_iss_parameter_supported": true,
+          "dpop_signing_alg_values_supported": [
+            "ES256",
+            "PS256"
+          ],
+          "tls_client_certificate_bound_access_tokens": true,
+          "authorization_endpoint": "http://localhost:9000/authorize",
+          "token_endpoint": "http://op.example/token"
+        },
+        "allow_http_on_loopback": true
+      },
+      "outcome": {
+        "raised": {
+          "kind": "profile_violation",
+          "at_step": 6,
+          "why": "One violation: endpoint_invalid. The opt-in covers 127.0.0.1, [::1] and localhost only; the token endpoint is on another host."
+        }
+      }
+    }
+  ]
+}

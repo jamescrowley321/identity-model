@@ -17,7 +17,7 @@
       "outcome": {
         "raised": {
           "kind": "duplicate_parameter",
-          "at_step": 2,
+          "at_step": 3,
           "why": "Which of the two would be compared must not depend on position. Today the caller's framework decides."
         }
       }

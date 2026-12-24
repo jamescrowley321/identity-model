@@ -47,20 +47,20 @@
     "Source: spec/contract/jwks.json and py/src/py_identity_model at release/v5 17c55029 (sync/jwks.py, core/response_processors.py:423-592, core/parsers.py:241-470, core/jwks_cache.py:367-465), read 2026-12-24.",
     "A signing key, wherever this file says it, is a key that may verify a signature: use is absent or sig, and key_ops is absent or contains verify (RFC 7517 sections 4.2 and 4.3).",
     "One algorithm per key (RFC 8725 section 3.1) needs memory. A key that declares alg is held to it at selection (key_alg_mismatch), with no memory. A key with no alg is bound to the algorithm of the first token it validates, and a later token using that key with another algorithm is refused with key_alg_mismatch. That binding is part of the cache value the caller passes to a validation call: it sits in the cache's entry for the JWK Set the key came from, is made only after a token has passed every check of the call, and goes when the set is refetched or the cache is cleared. A key is identified by its material (kty, crv, n, e, x, y), not its kid. The steps are in token-validation.json.",
-    "UNSURE: with cache null there is nowhere to keep the binding, so one algorithm per key cannot be checked across calls for a key with no alg. As written, each call then holds such a key only to the algorithm policy and to its key type and curve, which is today's behaviour for a set that is not cached. The alternative is to refuse a key with no alg when cache is null (a new kind). RFC 8725 section 3.1 is a MUST, so this needs the owner.",
+    "UNSURE, the one open question of this file, for the owner: RFC 8725 section 3.1 (each key MUST be used with exactly one algorithm) when cache is null and the key declares no alg. There is then nowhere to keep the binding. Option 1: refuse a key without alg when there is no cache, with a new kind, so the MUST always holds. Option 2: accept it, limited in that one call to the algorithm policy and to the key's type and curve, so the MUST holds only for keys that declare alg. This file currently describes option 2, which is today's behaviour for a set that is not cached.",
     "Kinds key_not_found, ambiguous_key, key_alg_mismatch and weak_key are the names spec/contract/jwks.json already uses. Python's TokenValidationErrorKind has one value, key_selection, for all four and for two more failures that have no exception class of their own (an empty set, a key type that does not fit alg); those two keep key_selection here.",
     "DEPARTS from today: an empty address, or one that is not an http or https URL, is raised as invalid_configuration before any request. Today it is returned as error_kind invalid_configuration. Rule: a caller mistake is raised (design.md 4.4). JwksErrorKind, the returned kinds, therefore has five members, not six, which contradicts design-python-api.md 6.2 (unchanged).",
     "DEPARTS from today: a plaintext address is raised as https_required. Today it is returned as invalid_configuration. https_required is new to this capability; it is discovery's existing name for the same refusal.",
-    "DEPARTS from today (owner, 2026-12-24): https cannot be turned off. JwksRequest has allow_http_on_loopback, default false, in place of policy, a DiscoveryPolicy of which only the two scheme fields were read. Today the default allows http on loopback and require_https=false allows it anywhere.",
+    "DEPARTS from today (owner, 2026-12-24): JwksRequest has no policy and no http switch of its own. The address is an absolute https URL; the one exception is allow_http_on_loopback on the HTTP client's configuration (common.json HttpClient), default false, for the hosts 127.0.0.1, [::1] and localhost. Today the request takes a DiscoveryPolicy of which only the two scheme fields are read, the default allows http on loopback, and require_https=false allows it anywhere.",
     "DEPARTS from today: key_ops is read when a key is chosen. A key whose key_ops does not contain verify never verifies a signature (RFC 7517 section 4.3), the same as a key whose use is not sig. Today key_ops is parsed and never used, so such a key verifies.",
     "DEPARTS from today: a fetched JWK Set in which any key carries private key material (d, p, q, dp, dq, qi, oth) or is symmetric (kty oct, or k) is refused whole as invalid_document, and the error does not print the values. A server that publishes such a set has disclosed a key, and nothing it signs with it can be trusted. Today a key with d is kept as if it were public, and an oct key is kept and can verify an HS token when the caller's algorithms allow HS. Key mode is not affected: there the caller supplies the key.",
     "DEPARTS from today: jwk_from_dict is the 5.0 name of jwks_from_dict (design-python-api.md 4.2), and its failure is the typed invalid_argument, not an untyped configuration error.",
     "DEPARTS from today: select_signing_key requires alg. Today a missing header alg falls back to RS256 when the key declares none (core/parsers.py:435, :462). A JWS always carries alg (RFC 7515 section 4.1.1) and a fixed fallback is one of the fixed algorithm choices design.md 4.5 removes.",
-    "UNSURE: select_signing_key has no public Python name today or in design-python-api.md 4.2; Python selects inside the validation calls (core/parsers.py find_key_by_kid). Go and Rust export it (ResolveSigningKey, resolve_signing_key). It is written as an operation so the selection order has one home. Is it public in Python 5.0, or only a shared rule?",
-    "UNSURE: the size and key-count limits (524288 bytes, 100 keys) are settings of the HTTP client today (HTTPConfig.jwks_max_size, jwks_max_keys), not of the request. Left there; this file only says a larger answer is invalid_document.",
+    "As written, pending the per-language review: select_signing_key has no public Python name today or in design-python-api.md 4.2; Python selects inside the validation calls (core/parsers.py find_key_by_kid). Go and Rust export it (ResolveSigningKey, resolve_signing_key). It is written as an operation so the selection order has one home; whether Python exports it is a naming matter for design-python-api.md.",
+    "As written: the size and key-count limits (524288 bytes, 100 keys) are settings of the HTTP client today (HTTPConfig.jwks_max_size, jwks_max_keys), not of the request. Left there; this file only says a larger answer is invalid_document.",
     "Left for 5.1, noted only: two signing keys under one kid. The first that fits the token's alg is used (step 3 of select_signing_key), as today.",
     "Left for 5.1, noted only: what a Cache-Control of no-store means for a cache that holds this result. This call returns the header and caches nothing.",
-    "UNSURE: a set whose keys array is empty is a success with no keys from get_jwks, and jwks_invalid from a validation call. A non-empty set with no usable key is invalid_document. Should the empty set be invalid_document as well?"
+    "As written, and as today: a set whose keys array is empty is a success with no keys from get_jwks, and jwks_invalid from a validation call. A non-empty set with no usable key is invalid_document."
   ],
   "types": {
     "JsonWebKey": {
@@ -293,11 +293,6 @@
           "minLength": 1,
           "pattern": "^https?://\\S+$",
           "description": "The jwks_uri."
-        },
-        "allow_http_on_loopback": {
-          "type": "boolean",
-          "default": false,
-          "description": "Accept http when the host is localhost, 127.0.0.0/8 or ::1. Anywhere else https is required and nothing turns that off."
         }
       }
     },
@@ -404,7 +399,7 @@
           "type": "common.json#/types/HttpClient",
           "required": "optional",
           "default": null,
-          "summary": "Absent: the library's default connection pool. Its configuration holds the size and key-count limits."
+          "summary": "Absent: the library's default connection pool, which does not allow http on loopback. Its configuration holds the size and key-count limits and allow_http_on_loopback, the only http switch."
         }
       ],
       "returns": "#/types/JwksResponse",
@@ -416,7 +411,7 @@
           ]
         },
         {
-          "does": "Require https, or http on loopback with allow_http_on_loopback. Nothing has been sent yet.",
+          "does": "Require https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback. Nothing has been sent yet.",
           "raised": [
             "https_required"
           ]

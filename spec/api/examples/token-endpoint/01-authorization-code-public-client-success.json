@@ -33,6 +33,7 @@
             "id_token": "<signed ID Token>",
             "scope": "openid"
           },
+          "scope": "openid",
           "dpop_bound": false,
           "dpop_nonce": null,
           "rejected_token": null

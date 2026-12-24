@@ -4,12 +4,13 @@
   "name": "device-authorization-success",
   "summary": "A television app, a public client, asks for a device code.",
   "shows": [
-    "No client_auth means a public client: client_id is in the body and nothing else identifies the client."
+    "No client_auth means a public client: client_id is in the body and nothing else identifies the client.",
+    "The server sent no interval, so the result carries the default of 5 seconds (RFC 8628 section 3.2). Today it is null."
   ],
   "calls": [
     {
       "operation": "request_device_authorization",
-      "given": "The server answers 200 with the codes, the verification URIs, expires_in 1800 and interval 5.",
+      "given": "The server answers 200 with the codes, the verification URIs and expires_in 1800, and no interval.",
       "inputs": {
         "request": {
           "address": "https://op.example/device_authorization",

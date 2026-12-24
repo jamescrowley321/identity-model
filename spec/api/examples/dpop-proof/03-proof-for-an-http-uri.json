@@ -5,9 +5,9 @@
   "summary": "A caller asks for a proof for a request to an http URL.",
   "shows": [
     "Today a proof is created for this URI. Refusing it is new in 5.0.",
-    "The uri is also invalid against the HttpsUri schema."
+    "The host is not loopback, so allow_http_on_loopback would not change the outcome.",
+    "The uri is valid against the schema, which asks only for an absolute URI; the operation refuses it."
   ],
-  "inputs_valid": false,
   "calls": [
     {
       "operation": "create_dpop_proof",
@@ -18,7 +18,7 @@
       },
       "outcome": {
         "raised": {
-          "kind": "invalid_argument",
+          "kind": "https_required",
           "at_step": 2,
           "why": "RFC 9449 section 2: DPoP MUST always be used in conjunction with HTTPS. No proof is signed."
         }

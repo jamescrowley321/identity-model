@@ -1,0 +1,49 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "http-on-loopback-with-the-opt-in",
+  "summary": "An integration test runs against a local server on plain http. The caller built an HTTP client with allow_http_on_loopback true and passes it.",
+  "shows": [
+    "The switch is on the HTTP client, not on the request. It covers the DPoP proof as well.",
+    "Loopback means the hosts 127.0.0.1, [::1] and localhost, on any port.",
+    "scope is null: the server sent none, so the granted scope is the requested one."
+  ],
+  "calls": [
+    {
+      "operation": "request_client_credentials_token",
+      "given": "The request is sent over http with a DPoP proof whose htu is http://localhost:8080/token. The server answers 200 with token_type DPoP and no scope member.",
+      "inputs": {
+        "request": {
+          "address": "http://localhost:8080/token",
+          "client_id": "svc-billing",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          },
+          "binding": {
+            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>",
+            "if_bearer": "reject"
+          }
+        },
+        "http_client": "<HTTP client, allow_http_on_loopback true>"
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+            "token_type": "DPoP",
+            "expires_in": 600
+          },
+          "scope": null,
+          "dpop_bound": true,
+          "dpop_nonce": null,
+          "rejected_token": null
+        }
+      }
+    }
+  ]
+}
