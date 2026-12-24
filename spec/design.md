@@ -331,5 +331,9 @@ Answered by the owner on 2026-12-24.
 | `form_post` in the rebuilt fastapi package | Kept, so the flow completes from a form-post body in 5.0 |
 | The fastapi package's public names | May change in any way the design needs |
 | Where the specification and this document disagree | Verify against the specification text and use what it says. Applied to 4.2 (nonce), 4.3 (binding) on 2026-12-24 |
+| Async spelling in Python | `protocol.aio` and `flows.aio`, same names as the sync modules |
+| The process-wide default validation cache | Removed. Every call that fetches to validate is passed a cache; there is no default |
+| The default HTTP client | Stays. It is a connection pool, not a memory of any answer |
+| Private packages | Renamed `_core`, `_sync`, `_aio` |
 | Defaults for security choices | None. Explicit is always better with security (4.10) |
 | The overall design | Approved by the owner on 2026-12-24. The per-language surface is reviewed separately, from the contract manifests in `spec/contract/` |

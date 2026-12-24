@@ -704,9 +704,9 @@ callback and no way to hand in a parsed one.
 | Step | What complete does | On failure |
 |---|---|---|
 | 0 | Checks its own inputs: one callback input; `client.issuer`, `client_id` and `redirect_uri` equal the flow state's; a DPoP key whose thumbprint is `flow_state.dpop_jkt`; `dpop_nonces` when there is a DPoP key | Raises `InvalidArgumentError` |
-| 1 | Parses the callback the way `flow_state.response_mode` says: the query, the form body, or a JARM response. A JARM response JWT is verified here, its `iss` against `flow_state.issuer`, before any parameter inside it is read | Raises `AuthorizeCallbackException` or `JarmValidationException` |
-| 2 | Compares `state` with `flow_state.state`, in constant time | Raises `AuthorizeCallbackException` (`state_missing`, `state_mismatch`) |
-| 3 | Checks `iss`. Present: it must equal `flow_state.issuer`. Absent: rejected when `flow_state.iss_parameter_supported` or `client.require_iss_parameter` | Raises `AuthorizeCallbackException` (`issuer_mismatch`, `issuer_missing`) |
+| 1 | Answered 2026-12-24: yes, `protocol.aio` and `flows.aio` | Closed |
+| 2 | Answered 2026-12-24: yes, the default validation cache is removed and `cache` has no default | Closed |
+| 3 | Answered 2026-12-24: yes, the default HTTP client stays | Closed |
 | 4 | **Only now** looks at `error`. Then requires a `code` | An error response is **returned**, `error_kind` `authorization_error`. No code and no error raises `AuthorizeCallbackException` (`code_missing`) |
 | 5 | Exchanges the code with `flow_state.code_verifier`, `client.client_auth`, `client.binding` and the authorization server's nonce from `dpop_nonces`, and stores the nonce the server returns | A refusal is returned, `error_kind` `token_request_failed`. A `token_type` other than `DPoP` when `binding.if_bearer` is `REJECT` raises `TokenResponseBindingError` |
 | 6 | Validates the ID Token: issuer `flow_state.issuer`, audience `client.client_id`, nonce `flow_state.nonce`, `max_age`, and `at_hash` against the access token | Raises the ID Token exceptions of section 6. No ID Token raises too |
@@ -1178,7 +1178,7 @@ Each takes one word. The recommendation is the answer this document was written 
 | 5 | The UserInfo `sub` check and the signed-introspection checks raise from the protocol call, as the DPoP `token_type` check now does, instead of returning an `error_kind`? | **Yes.** It is 4.4 as written, and it matches the ruling on `token_type`. It costs two exception classes that carry the existing kinds |
 | 6 | Add DPoP to client credentials, device and token exchange in 5.0? Otherwise a `binding.dpop_key` on those three requests raises a configuration error | **No.** It is new capability. Accepting the key in 5.1 is additive |
 | 7 | The flow reads the server's metadata itself from `ClientConfig.issuer`, instead of the caller passing a discovery document? | **Yes.** One fewer value the caller can pass from the wrong server |
-| 8 | Rename the private packages `_core`, `_sync`, `_aio`? | **Yes.** A leading underscore is the only "private" Python tools enforce |
+| 8 | Answered 2026-12-24: yes, `_core`, `_sync`, `_aio` | Closed |
 | 9 | Answered 2026-12-24: there is no default. `ClientBinding.if_bearer` must be stated when a DPoP key is set (section 3.1) | Closed |
 | 10 | `TokenManager` calls the protocol refresh in 5.0 and moves to the refresh flow in 5.1? | **Yes.** It keeps refresh out of 5.0, as decided |
 
