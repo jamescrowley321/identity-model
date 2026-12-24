@@ -20,6 +20,9 @@ from py_identity_model.core.dpop_verify import (
 )
 
 
+pytestmark = pytest.mark.unit
+
+
 REPLAY_CACHE_MESSAGE = (
     "replay_cache must be a DPoPReplayCache or an AsyncDPoPReplayCache (RFC 9449 §11.1)"
 )

@@ -13,6 +13,9 @@ from py_identity_model.core.jwt_helpers import decode_and_validate_jwt
 from py_identity_model.exceptions import ConfigurationException
 
 
+pytestmark = pytest.mark.unit
+
+
 _TOKEN = "eyJhbGciOiJSUzI1NiJ9.e30.c2ln"
 _KEY = {"kty": "RSA"}
 

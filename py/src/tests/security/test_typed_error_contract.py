@@ -57,6 +57,9 @@ from py_identity_model.exceptions import (
 )
 
 
+pytestmark = pytest.mark.unit
+
+
 ISSUER = "https://issuer.example"
 DISCO_ADDR = f"{ISSUER}/.well-known/openid-configuration"
 URI = "https://rs.example/resource"

@@ -20,6 +20,9 @@ import py_identity_model.core.mtls as mtls_module
 from py_identity_model.exceptions import ConfigurationException
 
 
+pytestmark = pytest.mark.unit
+
+
 class _RecordingContext:
     def __init__(self, kwargs: dict[str, Any]) -> None:
         self.created_with = kwargs
