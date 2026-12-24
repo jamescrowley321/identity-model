@@ -708,9 +708,9 @@ callback and no way to hand in a parsed one.
 | 2 | Answered 2026-12-24: yes, the default validation cache is removed and `cache` has no default | Closed |
 | 3 | Answered 2026-12-24: yes, the default HTTP client stays | Closed |
 | 4 | **Only now** looks at `error`. Then requires a `code` | An error response is **returned**, `error_kind` `authorization_error`. No code and no error raises `AuthorizeCallbackException` (`code_missing`) |
-| 5 | Exchanges the code with `flow_state.code_verifier`, `client.client_auth`, `client.binding` and the authorization server's nonce from `dpop_nonces`, and stores the nonce the server returns | A refusal is returned, `error_kind` `token_request_failed`. A `token_type` other than `DPoP` when `binding.if_bearer` is `REJECT` raises `TokenResponseBindingError` |
-| 6 | Validates the ID Token: issuer `flow_state.issuer`, audience `client.client_id`, nonce `flow_state.nonce`, `max_age`, and `at_hash` against the access token | Raises the ID Token exceptions of section 6. No ID Token raises too |
-| 7 | With `fetch_userinfo`: calls UserInfo with the binding and the resource server's nonce from `dpop_nonces`, and compares `sub` with the ID Token's. It is skipped when the token cannot be presented (a `token_type` that is neither Bearer nor a DPoP token for the held key) | A `sub` that is missing or different raises. A failed fetch leaves `userinfo` as `None`, as today (`py/packages/` fastapi `login.py:369-371`) |
+| 5 | Answered 2026-12-24: yes, all three raise | Closed |
+| 6 | Answered 2026-12-24: **5.0**. Client credentials, device and token exchange take the same `binding` field as the other grants (the recommendation was 5.1; the owner decided otherwise) | Closed |
+| 7 | Answered 2026-12-24: yes, the flow reads the metadata itself | Closed |
 
 **Why the checks cannot be skipped.** The steps are one function body. `state` and `iss` have no
 parameters of their own: both come from `flow_state`, which is a required argument. The two

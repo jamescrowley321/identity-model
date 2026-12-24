@@ -335,5 +335,9 @@ Answered by the owner on 2026-12-24.
 | The process-wide default validation cache | Removed. Every call that fetches to validate is passed a cache; there is no default |
 | The default HTTP client | Stays. It is a connection pool, not a memory of any answer |
 | Private packages | Renamed `_core`, `_sync`, `_aio` |
+| Security checks in protocol calls that return an error kind today (UserInfo `sub`, signed introspection, DPoP `token_type`) | All raise |
+| DPoP on client credentials, device and token exchange | In 5.0: every token-endpoint grant takes the same binding field |
+| Where the flow gets the server's metadata | It reads it itself from the configured issuer; the caller passes no discovery document |
+| The contract before the loop | Every capability's file in `spec/api/` is written and merged before any story is built |
 | Defaults for security choices | None. Explicit is always better with security (4.10) |
 | The overall design | Approved by the owner on 2026-12-24. The per-language surface is reviewed separately, from the contract manifests in `spec/contract/` |
