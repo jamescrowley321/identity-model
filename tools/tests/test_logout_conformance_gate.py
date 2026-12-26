@@ -1,0 +1,96 @@
+"""The OIDF logout RP plans block CI and the release (#473).
+
+RP-Initiated Logout 1.0 and Back-Channel Logout 1.0 conformance is only
+evidence while a failing logout plan fails a job that pull requests, pushes to
+``release/v5`` and the release workflow all wait on. These tests pin that
+wiring so it cannot be loosened (a ``continue-on-error``, a job ``if``, a
+dropped trigger or ``needs``) without a test failing.
+"""
+
+from __future__ import annotations
+
+import json
+import shlex
+from pathlib import Path
+
+import pytest
+import yaml
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_WORKFLOWS = _REPO_ROOT / ".github" / "workflows"
+_CONFIGS = _REPO_ROOT / "conformance" / "configs"
+_RUNNER = "conformance/run_tests.py"
+
+# Suite plan names (testPlanName) of the logout RP plans the harness runs, from
+# openid/client/logout/plan/ at the pinned suite tag.
+_LOGOUT_SUITE_PLANS = {
+    "rpinitiated-logout-rp": "oidcc-client-rp-initiated-logout-rp-basic",
+    "backchannel-logout-rp": "oidcc-client-back-channel-logout-rp-basic",
+}
+
+
+def _workflow(name: str) -> dict:
+    return yaml.safe_load((_WORKFLOWS / name).read_text())
+
+
+def _logout_plan_configs() -> dict[str, str]:
+    """Harness plan name → suite plan name, for every logout config."""
+    plans = {}
+    for path in sorted(_CONFIGS.glob("*.json")):
+        suite_plan = json.loads(path.read_text())["plan_name"]
+        if "logout" in suite_plan:
+            plans[path.stem] = suite_plan
+    return plans
+
+
+def _runner_plan(run: str) -> str | None:
+    """The ``--plan`` a step's ``run_tests.py`` invocation passes, if any."""
+    argv = shlex.split(run.replace("\\\n", " "))
+    if _RUNNER not in argv:
+        return None
+    return argv[argv.index("--plan") + 1]
+
+
+def _steps_running(plan: str) -> list[tuple[str, dict, dict]]:
+    return [
+        (job_name, job, step)
+        for job_name, job in _workflow("conformance.yml")["jobs"].items()
+        for step in job["steps"]
+        if _runner_plan(step.get("run", "")) == plan
+    ]
+
+
+def test_logout_configs_are_the_two_logout_rp_plans() -> None:
+    assert _logout_plan_configs() == _LOGOUT_SUITE_PLANS
+
+
+@pytest.mark.parametrize("plan", sorted(_LOGOUT_SUITE_PLANS))
+def test_logout_plan_runs_in_a_blocking_ci_step(plan: str) -> None:
+    runs = _steps_running(plan)
+    assert [job_name for job_name, _, _ in runs] == ["conformance-dynamic-logout"]
+    _, job, step = runs[0]
+
+    # A failing plan exits non-zero; nothing may turn that into a pass.
+    assert "continue-on-error" not in job
+    assert "continue-on-error" not in step
+    # The job runs for every event that triggers the workflow.
+    assert "if" not in job
+    # A step may survive an earlier plan's failure, but never runs when
+    # cancelled and never skips on success.
+    assert step.get("if", "${{ !cancelled() }}") == "${{ !cancelled() }}"
+
+
+def test_conformance_runs_on_prs_release_v5_pushes_and_the_release_call() -> None:
+    triggers = _workflow("conformance.yml")[True]  # YAML 1.1 reads `on` as True
+
+    assert triggers["pull_request"] is None  # every PR, whatever its base
+    assert triggers["push"] == {"branches": ["release/v5"]}
+    assert "workflow_call" in triggers
+
+
+def test_release_waits_on_the_conformance_workflow() -> None:
+    jobs = _workflow("release.yml")["jobs"]
+
+    assert jobs["conformance"]["uses"] == "./.github/workflows/conformance.yml"
+    assert "conformance" in jobs["release"]["needs"]
