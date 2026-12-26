@@ -1,0 +1,339 @@
+"""Refreshed ID Token continuity (OpenID Connect Core 1.0 §12.2).
+
+An ID Token returned by a refresh MUST keep the ``iss``, ``sub`` and ``aud`` of
+the ID Token issued at the original authentication, and its ``iat`` MUST
+represent the time the new token was issued. A relying party that passes the
+original token's claims as ``original_claims`` gets each rule enforced, with a
+typed :class:`IdTokenRefreshContinuityError` naming the claim that broke.
+"""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from py_identity_model import (
+    IdTokenRefreshContinuityError as TopLevelContinuityError,
+)
+from py_identity_model import RefreshContinuityClaim as TopLevelContinuityClaim
+from py_identity_model import check_refresh_continuity as top_level_check
+from py_identity_model.aio import check_refresh_continuity as aio_level_check
+from py_identity_model.aio.id_token import validate_id_token as aio_validate_id_token
+from py_identity_model.core.id_token_logic import (
+    RefreshNonce,
+    check_refresh_continuity,
+    validate_id_token_claims,
+)
+from py_identity_model.core.models import TokenValidationConfig
+from py_identity_model.exceptions import (
+    ConfigurationException,
+    IdTokenRefreshContinuityError,
+    IdTokenValidationException,
+    RefreshContinuityClaim,
+    TokenValidationErrorKind,
+)
+from py_identity_model.sync.id_token import validate_id_token
+
+from ..token_validation_helpers import generate_rsa_keypair, sign_jwt
+
+
+_ISSUER = "https://example.com"
+_CLIENT_ID = "client-123"
+_NOW = 1_700_000_000.0
+_ORIGINAL_IAT = 1_699_999_000
+
+
+def _original(**overrides) -> dict:
+    """The claims of the ID Token from the original authentication."""
+    claims = {
+        "iss": _ISSUER,
+        "sub": "user-1",
+        "aud": _CLIENT_ID,
+        "iat": _ORIGINAL_IAT,
+        "exp": _ORIGINAL_IAT + 3600,
+        "auth_time": _ORIGINAL_IAT,
+    }
+    claims.update(overrides)
+    return {k: v for k, v in claims.items() if v is not None}
+
+
+def _refreshed(**overrides) -> dict:
+    """A refresh-issued ID Token that keeps every §12.2 continuity rule."""
+    claims = {
+        "iss": _ISSUER,
+        "sub": "user-1",
+        "aud": _CLIENT_ID,
+        "iat": _ORIGINAL_IAT + 600,
+        "exp": _ORIGINAL_IAT + 4200,
+        "auth_time": _ORIGINAL_IAT,
+    }
+    claims.update(overrides)
+    return claims
+
+
+def _continuity_error(claim: RefreshContinuityClaim) -> tuple:
+    """The observable shape of the error for ``claim``."""
+    kind = {
+        RefreshContinuityClaim.ISS: TokenValidationErrorKind.ISSUER,
+        RefreshContinuityClaim.SUB: TokenValidationErrorKind.SUBJECT,
+        RefreshContinuityClaim.AUD: TokenValidationErrorKind.AUDIENCE,
+        RefreshContinuityClaim.IAT: TokenValidationErrorKind.ISSUED_AT,
+    }[claim]
+    message = (
+        "Refreshed ID token 'iat' is earlier than the original ID token's 'iat' "
+        "(OIDC Core §12.2)"
+        if claim is RefreshContinuityClaim.IAT
+        else f"Refreshed ID token '{claim.value}' differs from the original "
+        "ID token's (OIDC Core §12.2)"
+    )
+    return (claim, kind, message, "payload", {"claim": claim.value})
+
+
+def _shape(exc: IdTokenRefreshContinuityError) -> tuple:
+    return (
+        exc.claim,
+        exc.validation_kind,
+        exc.message,
+        exc.token_part,
+        exc.details,
+    )
+
+
+class TestCheckRefreshContinuity:
+    @pytest.mark.parametrize(
+        "refreshed",
+        [
+            _refreshed(),
+            _refreshed(iat=_ORIGINAL_IAT),
+            _refreshed(aud=[_CLIENT_ID]),
+            _refreshed(auth_time=None),
+        ],
+        ids=["later-iat", "same-second-iat", "aud-as-list", "no-auth-time"],
+    )
+    def test_accepts_a_continuous_token(self, refreshed):
+        check_refresh_continuity(refreshed, _original())
+
+    @pytest.mark.parametrize(
+        ("refreshed", "claim"),
+        [
+            (_refreshed(iss=_ISSUER + "1"), RefreshContinuityClaim.ISS),
+            (_refreshed(iss=None), RefreshContinuityClaim.ISS),
+            (_refreshed(sub="user-11"), RefreshContinuityClaim.SUB),
+            (_refreshed(sub=None), RefreshContinuityClaim.SUB),
+            (_refreshed(aud="other-client"), RefreshContinuityClaim.AUD),
+            (_refreshed(aud=[_CLIENT_ID, "extra"]), RefreshContinuityClaim.AUD),
+            (_refreshed(aud=None), RefreshContinuityClaim.AUD),
+            (_refreshed(iat=_ORIGINAL_IAT - 1), RefreshContinuityClaim.IAT),
+            (_refreshed(iat="1699999999"), RefreshContinuityClaim.IAT),
+            (_refreshed(iat=True), RefreshContinuityClaim.IAT),
+        ],
+        ids=[
+            "iss-differs",
+            "iss-null",
+            "sub-differs",
+            "sub-null",
+            "aud-differs",
+            "aud-gains-a-member",
+            "aud-null",
+            "iat-before-original",
+            "iat-string",
+            "iat-bool",
+        ],
+    )
+    def test_rejects_with_the_broken_claim(self, refreshed, claim):
+        with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
+            check_refresh_continuity(refreshed, _original())
+        assert _shape(exc_info.value) == _continuity_error(claim)
+
+    def test_error_is_an_id_token_validation_exception(self):
+        assert issubclass(IdTokenRefreshContinuityError, IdTokenValidationException)
+
+    def test_iss_is_checked_before_sub(self):
+        with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
+            check_refresh_continuity(
+                _refreshed(iss="https://other.example", sub="someone-else"),
+                _original(),
+            )
+        assert exc_info.value.claim is RefreshContinuityClaim.ISS
+
+    def test_aud_order_does_not_matter(self):
+        check_refresh_continuity(
+            _refreshed(aud=["b", _CLIENT_ID]), _original(aud=[_CLIENT_ID, "b"])
+        )
+
+    @pytest.mark.parametrize(
+        "original",
+        [
+            _original(iss=None),
+            _original(iss=""),
+            _original(sub=None),
+            _original(sub=""),
+            _original(aud=None),
+            _original(aud=[]),
+            _original(aud=[_CLIENT_ID, 7]),
+            _original(iat=None),
+            _original(iat=True),
+            _original(iat="1699999000"),
+        ],
+        ids=[
+            "no-iss",
+            "empty-iss",
+            "no-sub",
+            "empty-sub",
+            "no-aud",
+            "empty-aud",
+            "non-string-aud",
+            "no-iat",
+            "bool-iat",
+            "string-iat",
+        ],
+    )
+    def test_original_claims_must_be_a_validated_id_token(self, original):
+        with pytest.raises(ConfigurationException) as exc_info:
+            check_refresh_continuity(_refreshed(), original)
+        assert exc_info.value.message == (
+            "original_claims must be the validated claims of the original ID "
+            "Token: non-empty string 'iss' and 'sub', a non-empty string or list "
+            "of strings 'aud', and a numeric 'iat'"
+        )
+
+    @pytest.mark.parametrize("original", ["claims", ["iss"], 7])
+    def test_original_claims_must_be_a_mapping(self, original):
+        with pytest.raises(ConfigurationException):
+            check_refresh_continuity(_refreshed(), original)
+
+    def test_public_exports(self):
+        assert (
+            top_level_check,
+            aio_level_check,
+            TopLevelContinuityError,
+            TopLevelContinuityClaim,
+        ) == (
+            check_refresh_continuity,
+            check_refresh_continuity,
+            IdTokenRefreshContinuityError,
+            RefreshContinuityClaim,
+        )
+
+
+class TestValidateIdTokenClaimsWithOriginal:
+    def _validate(self, claims: dict, original: dict | None) -> None:
+        validate_id_token_claims(
+            claims,
+            "RS256",
+            client_id=_CLIENT_ID,
+            nonce=None,
+            now=_NOW,
+            original_claims=original,
+        )
+
+    def test_continuous_token_passes(self):
+        self._validate(_refreshed(), _original())
+
+    def test_sub_change_rejected(self):
+        with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
+            self._validate(_refreshed(sub="user-11"), _original())
+        assert _shape(exc_info.value) == _continuity_error(RefreshContinuityClaim.SUB)
+
+    def test_without_original_no_continuity_rule_runs(self):
+        self._validate(_refreshed(sub="user-11"), None)
+
+    def test_missing_sub_keeps_its_profile_error(self):
+        # §2: a missing ``sub`` is the profile error, raised before continuity.
+        with pytest.raises(IdTokenValidationException) as exc_info:
+            self._validate(_refreshed(sub=None), _original())
+        assert not isinstance(exc_info.value, IdTokenRefreshContinuityError)
+        assert exc_info.value.validation_kind is TokenValidationErrorKind.SUBJECT
+
+    def test_bad_original_fails_before_any_claim_is_read(self):
+        # A missing ``exp`` would otherwise raise IdTokenMissingClaimError.
+        with pytest.raises(ConfigurationException):
+            self._validate(_refreshed(exp=None), _original(sub=None))
+
+
+def _manual_config(key_dict: dict) -> TokenValidationConfig:
+    return TokenValidationConfig(
+        perform_disco=False, key=key_dict, audience=_CLIENT_ID, issuer=_ISSUER
+    )
+
+
+def _live(**overrides) -> dict:
+    """Wall-clock claims so the full ``exp`` validation passes."""
+    now = int(time.time())
+    claims = {
+        "iss": _ISSUER,
+        "sub": "user-1",
+        "aud": _CLIENT_ID,
+        "iat": now,
+        "exp": now + 3600,
+    }
+    claims.update(overrides)
+    return claims
+
+
+@pytest.fixture
+def rsa_keypair():
+    return generate_rsa_keypair()
+
+
+class TestWrappers:
+    def test_sync_accepts_continuous_token(self, rsa_keypair):
+        key_dict, pem = rsa_keypair
+        original = _live(iat=int(time.time()) - 600, nonce="n-1")
+        token = sign_jwt(pem, _live())
+        claims = validate_id_token(
+            token,
+            _manual_config(key_dict),
+            nonce=RefreshNonce("n-1"),
+            original_claims=original,
+        )
+        assert claims["sub"] == original["sub"]
+
+    def test_sync_rejects_sub_change(self, rsa_keypair):
+        key_dict, pem = rsa_keypair
+        token = sign_jwt(pem, _live(sub="user-11"))
+        with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
+            validate_id_token(
+                token,
+                _manual_config(key_dict),
+                nonce=None,
+                original_claims=_live(iat=int(time.time()) - 600),
+            )
+        assert _shape(exc_info.value) == _continuity_error(RefreshContinuityClaim.SUB)
+
+    def test_sync_bad_original_raises_before_io(self):
+        # The token is not even a JWT: the configuration error comes first.
+        config = TokenValidationConfig(perform_disco=True, audience=_CLIENT_ID)
+        with pytest.raises(ConfigurationException):
+            validate_id_token(
+                "not-a-jwt", config, _ISSUER, nonce=None, original_claims={}
+            )
+
+    async def test_async_accepts_continuous_token(self, rsa_keypair):
+        key_dict, pem = rsa_keypair
+        original = _live(iat=int(time.time()) - 600)
+        token = sign_jwt(pem, _live())
+        claims = await aio_validate_id_token(
+            token, _manual_config(key_dict), nonce=None, original_claims=original
+        )
+        assert claims["sub"] == original["sub"]
+
+    async def test_async_rejects_sub_change(self, rsa_keypair):
+        key_dict, pem = rsa_keypair
+        token = sign_jwt(pem, _live(sub="user-11"))
+        with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
+            await aio_validate_id_token(
+                token,
+                _manual_config(key_dict),
+                nonce=None,
+                original_claims=_live(iat=int(time.time()) - 600),
+            )
+        assert _shape(exc_info.value) == _continuity_error(RefreshContinuityClaim.SUB)
+
+    async def test_async_bad_original_raises_before_io(self):
+        config = TokenValidationConfig(perform_disco=True, audience=_CLIENT_ID)
+        with pytest.raises(ConfigurationException):
+            await aio_validate_id_token(
+                "not-a-jwt", config, _ISSUER, nonce=None, original_claims={}
+            )

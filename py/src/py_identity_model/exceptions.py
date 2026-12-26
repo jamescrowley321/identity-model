@@ -351,6 +351,53 @@ class IdTokenNonceError(IdTokenValidationException):
         super().__init__(message, token_part="payload")
 
 
+class RefreshContinuityClaim(Enum):
+    """An ID Token claim OpenID Connect Core 1.0 §12.2 requires a refreshed
+    ID Token to carry over from the ID Token of the original authentication."""
+
+    ISS = "iss"
+    """Issuer: MUST be the same as in the original ID Token."""
+    SUB = "sub"
+    """Subject: MUST be the same as in the original ID Token."""
+    AUD = "aud"
+    """Audience: MUST be the same as in the original ID Token."""
+    IAT = "iat"
+    """Issued at: MUST represent the time the new ID Token is issued, so it
+    cannot be earlier than the original's."""
+
+
+_CONTINUITY_KIND = {
+    RefreshContinuityClaim.ISS: TokenValidationErrorKind.ISSUER,
+    RefreshContinuityClaim.SUB: TokenValidationErrorKind.SUBJECT,
+    RefreshContinuityClaim.AUD: TokenValidationErrorKind.AUDIENCE,
+    RefreshContinuityClaim.IAT: TokenValidationErrorKind.ISSUED_AT,
+}
+
+
+class IdTokenRefreshContinuityError(IdTokenValidationException):
+    """Raised when an ID Token returned by a refresh breaks continuity with
+    the ID Token of the original authentication (OpenID Connect Core 1.0
+    §12.2). ``claim`` says which rule failed; ``details["claim"]`` carries its
+    name, and ``validation_kind`` the matching :class:`TokenValidationErrorKind`.
+    """
+
+    def __init__(self, claim: RefreshContinuityClaim) -> None:
+        self.claim = claim
+        message = (
+            "Refreshed ID token 'iat' is earlier than the original ID token's "
+            "'iat' (OIDC Core §12.2)"
+            if claim is RefreshContinuityClaim.IAT
+            else f"Refreshed ID token '{claim.value}' differs from the original "
+            "ID token's (OIDC Core §12.2)"
+        )
+        super().__init__(
+            message,
+            token_part="payload",
+            details={"claim": claim.value},
+            validation_kind=_CONTINUITY_KIND[claim],
+        )
+
+
 class LogoutStateValidationException(ValidationException):
     """Raised when the ``state`` returned to the post-logout redirect URI
     does not match the value sent to the end-session endpoint.
