@@ -51,6 +51,8 @@ def _argv(run: str) -> list[str]:
 
 def _runner_plan(run: str) -> str | None:
     """The ``--plan`` a step's ``run_tests.py`` invocation passes, if any."""
+    if _RUNNER not in run:
+        return None
     argv = _argv(run)
     if _RUNNER not in argv:
         return None
@@ -75,13 +77,24 @@ def _blocking_runner_argv(plan: str) -> list[str]:
     ]
 
 
-def _steps_running(plan: str) -> list[tuple[str, dict, dict]]:
+def _steps_running(
+    plan: str, workflow: dict | None = None
+) -> list[tuple[str, dict, dict]]:
+    if workflow is None:
+        workflow = _workflow("conformance.yml")
     return [
         (job_name, job, step)
-        for job_name, job in _workflow("conformance.yml")["jobs"].items()
-        for step in job["steps"]
+        for job_name, job in workflow["jobs"].items()
+        # A reusable-workflow caller job has `uses` and no steps.
+        for step in job.get("steps", [])
         if _runner_plan(step.get("run", "")) == plan
     ]
+
+
+def _needs(job: dict) -> list[str]:
+    """A job's ``needs`` as job ids: Actions accepts a string or a list."""
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
 
 
 def test_logout_configs_are_the_two_logout_rp_plans() -> None:
@@ -122,8 +135,38 @@ def test_release_waits_on_the_conformance_workflow() -> None:
     jobs = _workflow("release.yml")["jobs"]
 
     assert jobs["conformance"]["uses"] == "./.github/workflows/conformance.yml"
-    assert "conformance" in jobs["release"]["needs"]
+    assert "conformance" in _needs(jobs["release"])
     # A job `if` (e.g. `always()`) would run the release over a failed or
     # skipped conformance workflow, and one on the call would skip it.
     assert "if" not in jobs["release"]
     assert "if" not in jobs["conformance"]
+
+
+def test_runner_plan_ignores_steps_that_do_not_run_the_runner() -> None:
+    # An unrelated step's shell need not be shlex-parseable.
+    assert _runner_plan("echo don't # unbalanced quote") is None
+
+
+def test_steps_running_skips_reusable_workflow_caller_jobs() -> None:
+    workflow = {
+        "jobs": {
+            "caller": {"uses": "./.github/workflows/other.yml"},
+            "runner": {"steps": [{"run": " ".join(_blocking_runner_argv("p"))}]},
+        }
+    }
+
+    assert [name for name, _, _ in _steps_running("p", workflow)] == ["runner"]
+
+
+@pytest.mark.parametrize(
+    ("needs", "expected"),
+    [
+        ("conformance", ["conformance"]),
+        ("conformance-lite", ["conformance-lite"]),
+        (["ci", "conformance"], ["ci", "conformance"]),
+    ],
+)
+def test_needs_is_job_id_membership_not_substring(
+    needs: str | list[str], expected: list[str]
+) -> None:
+    assert _needs({"needs": needs}) == expected
