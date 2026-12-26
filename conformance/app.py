@@ -50,6 +50,8 @@ from py_identity_model import (
     JwksRequest,
     MtlsClientAuth,
     PrivateKeyJwt,
+    RefreshNonce,
+    RefreshTokenRequest,
     RequestObjectKey,
     TokenValidationConfig,
     UserInfoErrorKind,
@@ -67,6 +69,7 @@ from py_identity_model import (
     parse_authorize_callback_response,
     process_jarm_response,
     push_authorization_request,
+    refresh_token,
     register_client,
     request_authorization_code_token,
     resolve_mtls_endpoint,
@@ -309,6 +312,10 @@ class AuthSession:
     # signed authorization response JWT, decoded in /callback via the library's
     # process_jarm_response instead of plain query-string parsing.
     jarm: bool = False
+    # Refresh Token RP plan: after the code exchange, refresh the tokens and
+    # validate the refreshed ID Token against the original (OIDC Core §12.2)
+    # before UserInfo is called with the refreshed access token.
+    refresh: bool = False
     # Results populated after callback
     result: dict = field(default_factory=dict)
 
@@ -779,6 +786,14 @@ def authorize(
             "/fapi2-jwks key. Implies FAPI 2.0."
         ),
     ),
+    refresh: str = Query(
+        "false",
+        description=(
+            "After the code exchange, refresh the tokens and validate the "
+            "refreshed ID Token against the original (OIDC Core §12.2), then "
+            "call UserInfo with the refreshed access token"
+        ),
+    ),
 ) -> RedirectResponse | JSONResponse:
     """Build an authorization URL and redirect to the OP.
 
@@ -973,6 +988,7 @@ def authorize(
         skip_userinfo=skip_userinfo.lower() == "true",
         test_name=test_name,
         profile=profile,
+        refresh=refresh.lower() == "true",
     )
     sessions[state] = session
     if test_id:
@@ -1642,31 +1658,20 @@ def _handle_callback(request_url: str) -> HTMLResponse | JSONResponse:
                 nonce=session.nonce or None,
             )
         except PyIdentityModelException as exc:
-            # Discovery and JWKS failures raise their own types; record them
-            # like any other validation failure. Only
-            # TokenValidationException carries a typed kind; anything else
-            # (a network or configuration failure) stays unclassified.
-            kind = (
-                exc.validation_kind
-                if isinstance(exc, TokenValidationException)
-                else TokenValidationErrorKind.UNCLASSIFIED
-            )
-            session.result["status"] = "error"
-            session.result["error"] = f"{kind.value}: {exc.message}"
-            logger.error("REJECTED: id_token validation failed: %s", exc.message)
-            _store_test_result(session)
-            return HTMLResponse(
-                content=(
-                    "<h1>ID Token Validation Failed</h1>"
-                    f"<p>{html.escape(str(exc.message))}</p>"
-                ),
-                status_code=400,
-            )
+            return _reject_id_token(session, exc, "id_token")
 
         logger.info(
             "ACCEPTED: id_token validated by py-identity-model "
             "(signature, issuer, audience, expiry, nonce, ID-Token profile)"
         )
+
+    # Refresh Token RP plan: refresh, and validate the refreshed ID Token
+    # against the original before UserInfo runs with the new access token.
+    if session.refresh:
+        refreshed = _refresh_tokens(session, disco, token_data, claims, http_client)
+        if isinstance(refreshed, HTMLResponse):
+            return refreshed
+        access_token, claims = refreshed
 
     # Fetch UserInfo (if endpoint is available and we have an access token)
     id_token_sub = claims.get("sub") or ""
@@ -1726,6 +1731,98 @@ def _handle_callback(request_url: str) -> HTMLResponse | JSONResponse:
         content="<h1>Authentication Successful</h1>" + "\n".join(claim_lines),
         status_code=200,
     )
+
+
+def _reject_id_token(
+    session: AuthSession, exc: PyIdentityModelException, label: str
+) -> HTMLResponse:
+    """Record an ID Token the library rejected, under its typed kind.
+
+    Discovery and JWKS failures raise their own types; they are recorded like
+    any other validation failure. Only TokenValidationException carries a
+    typed kind; anything else (a network or configuration failure) stays
+    unclassified.
+    """
+    kind = (
+        exc.validation_kind
+        if isinstance(exc, TokenValidationException)
+        else TokenValidationErrorKind.UNCLASSIFIED
+    )
+    session.result["status"] = "error"
+    session.result["error"] = f"{kind.value}: {exc.message}"
+    logger.error("REJECTED: %s validation failed: %s", label, exc.message)
+    _store_test_result(session)
+    return HTMLResponse(
+        content=(
+            f"<h1>ID Token Validation Failed</h1><p>{html.escape(str(exc.message))}</p>"
+        ),
+        status_code=400,
+    )
+
+
+def _reject_refresh(session: AuthSession, error: str) -> HTMLResponse:
+    """Record a refresh the RP could not complete."""
+    session.result["status"] = "error"
+    session.result["error"] = f"refresh: {error}"
+    logger.error("REJECTED: token refresh failed: %s", error)
+    _store_test_result(session)
+    return HTMLResponse(
+        content=f"<h1>Token Refresh Failed</h1><p>{html.escape(error)}</p>",
+        status_code=400,
+    )
+
+
+def _refresh_tokens(
+    session: AuthSession,
+    disco: DiscoveryDocumentResponse,
+    token_data: dict,
+    original_claims: dict,
+    http_client: HTTPClient,
+) -> tuple[str | None, dict] | HTMLResponse:
+    """Refresh the session's tokens (RFC 6749 §6) and validate the result.
+
+    A refreshed ID Token is validated by the library like the original, with
+    ``original_claims`` so it must keep the original ``iss``, ``sub`` and
+    ``aud`` (OIDC Core §12.2), and with ``RefreshNonce`` so a present
+    ``nonce`` must equal the original. §12.2 lets a refresh response omit the
+    ID Token; the original claims then stand. Returns the refreshed access
+    token and the ID Token claims, or the rejection page.
+    """
+    refresh_token_value = token_data.get("refresh_token")
+    if not refresh_token_value:
+        return _reject_refresh(session, "token response carried no refresh_token")
+    if not original_claims:
+        return _reject_refresh(session, "no validated original ID Token to refresh")
+    response = refresh_token(
+        RefreshTokenRequest(
+            address=disco.token_endpoint,
+            client_id=session.client_id,
+            refresh_token=refresh_token_value,
+            client_secret=session.client_secret or None,
+        ),
+        http_client=http_client,
+    )
+    if not response.is_successful or response.token is None:
+        return _reject_refresh(session, str(response.error))
+    refreshed = response.token
+    claims = original_claims
+    refreshed_id_token = refreshed.get("id_token")
+    if refreshed_id_token:
+        try:
+            claims = validate_id_token(
+                refreshed_id_token,
+                token_validation_config=_id_token_validation_config(session, disco),
+                issuer=session.issuer,
+                nonce=RefreshNonce(session.nonce) if session.nonce else None,
+                original_claims=original_claims,
+            )
+        except PyIdentityModelException as exc:
+            return _reject_id_token(session, exc, "refreshed id_token")
+        logger.info(
+            "ACCEPTED: refreshed id_token validated by py-identity-model "
+            "(ID-Token profile + OIDC Core §12.2 iss/sub/aud/iat continuity)"
+        )
+    return refreshed.get("access_token"), claims
 
 
 @app.get("/callback", response_model=None)

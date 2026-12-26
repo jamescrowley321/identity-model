@@ -675,6 +675,7 @@ def drive_rp_authorize(
     jarm: bool = False,
     mtls: bool = False,
     signed_request: bool = False,
+    refresh: bool = False,
 ) -> list[str]:
     """Hit the RP's /authorize endpoint to start an auth flow.
 
@@ -702,6 +703,7 @@ def drive_rp_authorize(
         "jarm": str(jarm).lower(),
         "mtls": str(mtls).lower(),
         "signed_request": str(signed_request).lower(),
+        "refresh": str(refresh).lower(),
     }
 
     # Follow all redirects through the full auth flow
@@ -1097,8 +1099,14 @@ def run_test_module(
     jarm: bool = False,
     mtls: bool = False,
     signed_request: bool = False,
+    refresh: bool = False,
 ) -> TestResult:
-    """Execute a single conformance test module."""
+    """Execute a single conformance test module.
+
+    With ``refresh`` the RP refreshes its tokens after the code exchange and
+    validates the refreshed ID Token against the original (OIDC Core §12.2)
+    before it calls UserInfo with the refreshed access token.
+    """
     logger.info("=" * 60)
     logger.info("Running test: %s", test_name)
     logger.info("=" * 60)
@@ -1265,6 +1273,7 @@ def run_test_module(
                 jarm=jarm,
                 mtls=mtls,
                 signed_request=signed_request,
+                refresh=refresh,
             )
 
     # Poll until the test finishes
@@ -1348,6 +1357,7 @@ def run_plan(
     jarm = bool(config.get("jarm", False))
     mtls = bool(config.get("mtls", False))
     signed_request = bool(config.get("signed_request", False))
+    refresh = bool(config.get("refresh", False))
 
     logger.info("Plan: %s (%s)", plan_name, alias)
     logger.info("Variant: %s", variant)
@@ -1481,6 +1491,7 @@ def run_plan(
             jarm=jarm,
             mtls=mtls,
             signed_request=signed_request,
+            refresh=refresh,
         )
         results.append(result)
 
@@ -1649,7 +1660,7 @@ class Harness(StrEnum):
 FASTAPI_PLAN_PREFIX = "fastapi-"
 # ``--resolve-plans`` default for the Python harness. ``make conformance-test``
 # hardcodes the same three plans for py and does not call ``--resolve-plans``.
-DEFAULT_PY_PLANS = ("basic-rp", "config-rp", "form-post-basic-rp")
+DEFAULT_PY_PLANS = ("basic-rp", "config-rp", "form-post-basic-rp", "refresh-token-rp")
 
 
 class HarnessError(Exception):
@@ -1913,6 +1924,10 @@ def main() -> None:
             # FAPI 2.0 Security Profile RP, mTLS variant (client_auth_type=mtls +
             # sender_constrain=mtls: cert-bound tokens over RFC 8705 mutual TLS)
             "fapi2-mtls-rp",
+            # Refresh Token RP plan (oidcc-client-refreshtoken-test-plan): a
+            # code flow, then a refresh whose ID Token must keep the original
+            # iss/sub/aud (OIDC Core §12.2)
+            "refresh-token-rp",
             # fastapi-identity-model package regression plans (same suite
             # plans, driven against the rp-fastapi harness on :8889)
             "fastapi-basic-rp",

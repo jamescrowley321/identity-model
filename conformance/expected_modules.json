@@ -859,5 +859,22 @@
         "logout_token_validation"
       ]
     }
+  },
+  "refresh-token-rp": {
+    "oidcc-client-test-refresh-token": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-refresh-token-invalid-issuer": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_issuer"
+      ]
+    },
+    "oidcc-client-test-refresh-token-invalid-sub": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_subject"
+      ]
+    }
   }
 }
