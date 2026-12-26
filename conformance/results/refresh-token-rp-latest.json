@@ -1,28 +1,28 @@
 {
   "plan": "refresh-token-rp",
   "harness": "py",
-  "plan_id": "Xr2lwet57FyZK",
+  "plan_id": "NQgPNQGaB2yKj",
   "suite_url": "https://localhost.emobix.co.uk:8443",
   "results": [
     {
       "test": "oidcc-client-test-refresh-token",
       "status": "PASSED",
-      "test_id": "vkOzACZFekRLu2G",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=vkOzACZFekRLu2G",
+      "test_id": "Z4GG0KKRhnOiEmN",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Z4GG0KKRhnOiEmN",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-refresh-token-invalid-issuer",
       "status": "PASSED",
-      "test_id": "I3q0qmkveEAlhHv",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=I3q0qmkveEAlhHv",
+      "test_id": "9utFtd6LlL3fvMa",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=9utFtd6LlL3fvMa",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-refresh-token-invalid-sub",
       "status": "PASSED",
-      "test_id": "ewJ8x6AxYjSbieC",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=ewJ8x6AxYjSbieC",
+      "test_id": "1WyZuBya65GWgBs",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=1WyZuBya65GWgBs",
       "detail": ""
     }
   ],

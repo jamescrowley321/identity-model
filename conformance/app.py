@@ -803,6 +803,23 @@ def authorize(
     # A new flow starts with no recorded outcome, so a flow that never reaches
     # the callback can't be read as an earlier flow's result.
     test_results.pop(test_id, None)
+    # The refresh request (_refresh_tokens) authenticates with the client
+    # secret only. A FAPI 2.0 session (private_key_jwt + DPoP, or mTLS) would
+    # be refreshed with the wrong client authentication, so refuse the
+    # combination before any request rather than ignore ``refresh``.
+    if refresh.lower() == "true" and "true" in {
+        fapi2.lower(),
+        jarm.lower(),
+        mtls.lower(),
+        signed_request.lower(),
+    }:
+        return _fapi2_rejected(
+            issuer,
+            test_id,
+            "refresh_unsupported",
+            "refresh=true supports client_secret authentication only, not "
+            "fapi2, jarm, mtls or signed_request",
+        )
     http_client = _get_http_client()
 
     # Dynamic RP: the runner registers a client (RFC 7591) and passes back its

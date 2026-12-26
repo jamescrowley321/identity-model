@@ -19,6 +19,7 @@ import app as harness_app
 import httpx
 import pytest
 import respx
+from fastapi.testclient import TestClient
 from run_tests import drive_rp_authorize, load_manifest
 
 from py_identity_model import (
@@ -327,3 +328,37 @@ def test_authorize_records_the_refresh_flag(value: str, expected: bool) -> None:
     assert response.status_code == httpx.codes.FOUND
     [session] = harness_app.sessions.values()
     assert session.refresh is expected
+
+
+@pytest.mark.parametrize("flag", ["fapi2", "jarm", "mtls", "signed_request"])
+def test_refresh_with_a_fapi_profile_fails_loudly(flag: str) -> None:
+    # The refresh request authenticates with the client secret only; a FAPI
+    # 2.0 session (private_key_jwt + DPoP, or mTLS) would be refreshed with
+    # the wrong client authentication, so the combination is refused before
+    # any request is sent.
+    with respx.mock(assert_all_called=False) as mock:
+        resp = TestClient(harness_app.app).get(
+            "/authorize",
+            params={
+                "issuer": ISSUER,
+                "client_id": "conformance-rp",
+                "refresh": "true",
+                flag: "true",
+                "test_id": f"t-refresh-{flag}",
+            },
+            follow_redirects=False,
+        )
+        assert mock.calls.call_count == 0
+    detail = (
+        "refresh=true supports client_secret authentication only, not "
+        "fapi2, jarm, mtls or signed_request"
+    )
+    assert (resp.status_code, resp.json()) == (
+        httpx.codes.BAD_REQUEST,
+        {"error": "refresh_unsupported", "detail": detail},
+    )
+    assert harness_app.test_results.pop(f"t-refresh-{flag}").result == {
+        "test_id": f"t-refresh-{flag}",
+        "status": "error",
+        "error": f"refresh_unsupported: {detail}",
+    }
