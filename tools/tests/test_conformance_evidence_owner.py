@@ -37,6 +37,8 @@ _SHELL_PUNCTUATION = ";&|()\n"
 _CLEAR_COMMITTED = f"rm -f {_RESULTS}/*-latest.json"
 _CATCH_ALL = f"{_RESULTS}/*-latest.json"
 _HARNESS_JOB = "conformance-harness"
+_BASIC_JOB = "conformance"
+_EXPORT_LOOP = re.compile(r"^\s*for PLAN_NAME in ([^;\n]+); do$", re.MULTILINE)
 _MATRIX_HARNESS = "${{ matrix.harness }}"
 # The go/rust harness job runs `make conformance-test HARNESS=<h>`, whose runner
 # writes `results/<h>-<plan>-latest.json` (run_tests.py default output).
@@ -119,13 +121,36 @@ def _upload_paths(job: dict) -> list[str]:
     return [path for path in paths if path]
 
 
-def _evidence_paths(job: dict) -> list[str]:
-    """Uploaded paths that are files, not directories."""
-    return [path for path in _upload_paths(job) if not path.endswith("/")]
+def _may_ship_results(path: str) -> bool:
+    """Whether an upload path can match a file under ``conformance/results``."""
+    if path.startswith("!"):
+        return False
+    path = path.removeprefix("./").rstrip("/")
+    # An ancestor directory ships everything under it, results included.
+    if path in {"", ".", "conformance"} or path.startswith(_RESULTS):
+        return True
+    probe = f"{_RESULTS}/x-latest.json"
+    return any(
+        fnmatch.fnmatch(target, pattern)
+        for target in (_RESULTS, probe)
+        for pattern in (path, f"{path}/*")
+    )
 
 
-def _directory_paths(job: dict) -> list[str]:
-    return [path for path in _upload_paths(job) if path.endswith("/")]
+def _expected_uploads(job_name: str, job: dict) -> tuple[list[str], list[str]]:
+    """The results files and directories a job may upload: what it wrote."""
+    if job_name == _HARNESS_JOB:
+        return [_HARNESS_EVIDENCE], [_LOGS_DIR]
+    wrote = _outputs(job)
+    if not wrote:
+        return [], []
+    # The basic job also exports the suite's HTML report for each plan it ran.
+    reports = [_report(_plan(out)) for out in wrote] if job_name == _BASIC_JOB else []
+    return sorted(wrote + reports), [_LOGS_DIR]
+
+
+def _plan(output: str) -> str:
+    return Path(output).name.removesuffix("-latest.json")
 
 
 def _committed_evidence() -> set[str]:
@@ -181,20 +206,37 @@ def test_every_committed_evidence_file_has_an_owner() -> None:
 
 
 @pytest.mark.parametrize("job_name", sorted(set(_OWNERS.values())))
-def test_job_uploads_only_the_evidence_it_wrote(job_name: str) -> None:
-    job = _workflow()["jobs"][job_name]
-    assert len(_upload_steps(job)) == 1
-    wrote = _outputs(job)
-    # The basic job also exports the suite's HTML report for each plan it ran.
-    reports = (
-        [_report(Path(out).name.removesuffix("-latest.json")) for out in wrote]
-        if job_name == "conformance"
-        else []
-    )
-    # Explicit names, no glob: a glob also matches the committed files of
-    # every plan whose name fits it, whether or not this job ran that plan.
-    assert sorted(_evidence_paths(job)) == sorted(wrote + reports)
-    assert _directory_paths(job) == [_LOGS_DIR]
+def test_owning_job_has_one_upload_step(job_name: str) -> None:
+    assert len(_upload_steps(_workflow()["jobs"][job_name])) == 1
+
+
+def test_every_job_uploads_only_the_evidence_it_wrote() -> None:
+    # Every job, not only the owners: a new job that uploads
+    # `conformance/results/*-latest.json` ships the committed evidence as its own.
+    uploads = {}
+    expected = {}
+    for job_name, job in _workflow()["jobs"].items():
+        paths = [path for path in _upload_paths(job) if _may_ship_results(path)]
+        # Explicit names, no glob: a glob also matches the committed files of
+        # every plan whose name fits it, whether or not this job ran that plan.
+        uploads[job_name] = (
+            sorted(path for path in paths if not path.endswith("/")),
+            [path for path in paths if path.endswith("/")],
+        )
+        expected[job_name] = (
+            _expected_uploads(job_name, job) if paths or _outputs(job) else ([], [])
+        )
+    assert uploads == expected
+
+
+def test_basic_job_exports_reports_for_exactly_the_plans_it_ran() -> None:
+    job = _workflow()["jobs"][_BASIC_JOB]
+    loops = [
+        match.group(1).split()
+        for step in job["steps"]
+        for match in _EXPORT_LOOP.finditer(step.get("run", ""))
+    ]
+    assert loops == [[_plan(out) for out in _outputs(job)]]
 
 
 @pytest.mark.parametrize("job_name", sorted(set(_OWNERS.values())))
@@ -229,8 +271,6 @@ def test_harness_job_uploads_only_its_own_prefixed_evidence() -> None:
     job = workflow["jobs"][_HARNESS_JOB]
     assert _outputs(job) == []
     assert len(_upload_steps(job)) == 1
-    assert _evidence_paths(job) == [_HARNESS_EVIDENCE]
-    assert _directory_paths(job) == [_LOGS_DIR]
 
     others = {
         out for name, other in workflow["jobs"].items() for out in _outputs(other)
@@ -275,21 +315,25 @@ def test_local_workflow_never_touches_hosted_evidence() -> None:
 
 # Job, artifact and files: the README owner table's columns.
 _README_COLUMNS = 3
+# A table cell separator: a `|` the README does not escape.
+_CELL = re.compile(r"(?<!\\)\|")
+_HARNESS_PLACEHOLDER = "<harness>"
 
 
 def _readme_owner_rows() -> dict[str, tuple[str, frozenset[str]]]:
-    """The README "Committed evidence" table: job → (artifact, plan names)."""
+    """The README "Committed evidence" table: job → (artifact, file names)."""
     text = _README.read_text()
     section = text[text.index("### Committed evidence") :]
     section = section[: section.index("\n#", 1)]
     rows = {}
     for line in section.splitlines():
-        cells = line.strip().strip("|").split("|")
-        # The go/rust row escapes a `|` in its job name and is not evidence.
-        if not line.startswith("| `") or len(cells) != _README_COLUMNS:
+        if not line.startswith("| `"):
             continue
+        cells = _CELL.split(line.strip().strip("|"))
+        assert len(cells) == _README_COLUMNS, f"malformed owner row: {line!r}"
         job, artifact, files = (re.findall(r"`([^`]+)`", cell) for cell in cells)
-        rows[job[0]] = (artifact[0], frozenset(files))
+        # `conformance-harness (go\|rust)`: the job name, then its matrix.
+        rows[job[0].split(" (")[0]] = (artifact[0], frozenset(files))
     return rows
 
 
@@ -299,9 +343,14 @@ def test_readme_owner_table_matches_the_workflow() -> None:
     for plan, job_name in _OWNERS.items():
         plans.setdefault(job_name, set()).add(plan)
     # The basic job's row also names its two file suffixes.
-    plans["conformance"] |= {"-latest.json", "-report.zip"}
+    plans[_BASIC_JOB] |= {"-latest.json", "-report.zip"}
     expected = {
         job_name: (_upload_steps(jobs[job_name])[0]["with"]["name"], frozenset(names))
         for job_name, names in plans.items()
     }
+    harness = _upload_steps(jobs[_HARNESS_JOB])[0]["with"]["name"]
+    expected[_HARNESS_JOB] = (
+        harness.replace(_MATRIX_HARNESS, _HARNESS_PLACEHOLDER),
+        frozenset({f"{_HARNESS_PLACEHOLDER}-<plan>-latest.json"}),
+    )
     assert _readme_owner_rows() == expected

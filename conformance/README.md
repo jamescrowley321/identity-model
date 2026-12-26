@@ -133,8 +133,10 @@ conformance-test-dynamic-logout`) and the three `fastapi-*` plans
 committed. It records each module's status and detail. Its `log_url`s and
 `suite_url` point at the local suite that produced it
 (`https://localhost.emobix.co.uk:8443`), which is torn down after the run, so
-they cannot be opened. A run's resolvable evidence is its CI artifact (and, for
-the basic job, the suite's HTML report zip).
+they cannot be opened. The JSON files in a run's CI artifact carry the same
+dead `log_url`s: what a CI artifact holds that can be read on its own is each
+module's status and detail, the server and RP logs under `logs/`, and, for the
+basic job, the suite's HTML report zip.
 
 Every file has one owner: the job that writes it is the only job that uploads
 it. Each job deletes the committed `*-latest.json` files before it runs a plan
