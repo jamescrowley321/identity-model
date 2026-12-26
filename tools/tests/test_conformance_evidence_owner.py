@@ -129,14 +129,23 @@ def _may_ship_results(path: str) -> bool:
     # an expression other than the harness name can point anywhere.
     if ".." in Path(path).parts or "${{" in path.replace(_MATRIX_HARNESS, ""):
         return True
+    # An absolute or home-relative path can name the checkout's results from
+    # outside it (`/home/runner/work/<repo>/<repo>/conformance/results/...`).
+    if path.startswith(("/", "~")):
+        return True
     path = path.removeprefix("./").rstrip("/")
     # An ancestor directory ships everything under it, results included.
     if path in {"", ".", "conformance"} or path.startswith(_RESULTS):
         return True
-    probe = f"{_RESULTS}/x-latest.json"
+    # Match the real names, not one synthetic probe: a glob such as
+    # `conformance/*/fapi2-rp-latest.json` names a plan's committed file
+    # without the literal results prefix.
+    targets = {_RESULTS, f"{_RESULTS}/x-latest.json", *_committed_evidence()}
+    for plan in _OWNERS:
+        targets |= {_evidence(plan), _report(plan)}
     return any(
         fnmatch.fnmatch(target, pattern)
-        for target in (_RESULTS, probe)
+        for target in sorted(targets)
         for pattern in (path, f"{path}/*")
     )
 
@@ -231,6 +240,31 @@ def test_every_job_uploads_only_the_evidence_it_wrote() -> None:
             _expected_uploads(job_name, job) if paths or _outputs(job) else ([], [])
         )
     assert uploads == expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # A glob that names a real plan without the literal results prefix.
+        "conformance/*/fapi2-rp-latest.json",
+        "**/fapi2-rp-latest.json",
+        "conformance/re*ts/basic-rp-latest.json",
+        "*/results/fastapi-basic-rp-report.zip",
+        # An absolute or home-relative path resolves outside the checkout check.
+        "/home/runner/work/identity-model/identity-model/conformance/results/fapi2-rp-latest.json",
+        "~/work/conformance/results/basic-rp-latest.json",
+    ],
+)
+def test_upload_path_that_reaches_results_is_seen(path: str) -> None:
+    assert _may_ship_results(path) is True
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["!conformance/results/logs/x", "py/coverage.xml", "conformance/*.log"],
+)
+def test_upload_path_outside_results_is_not_flagged(path: str) -> None:
+    assert _may_ship_results(path) is False
 
 
 def test_basic_job_exports_reports_for_exactly_the_plans_it_ran() -> None:
