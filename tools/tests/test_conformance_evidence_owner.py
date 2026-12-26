@@ -51,6 +51,7 @@ _OWNERS = {
     "basic-rp": "conformance",
     "config-rp": "conformance",
     "form-post-basic-rp": "conformance",
+    "refresh-token-rp": "conformance",
     "fapi2-rp": "conformance-fapi2",
     "fapi2-mtls-rp": "conformance-fapi2",
     "fapi2-message-signing-rp": "conformance-fapi2",

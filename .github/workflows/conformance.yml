@@ -112,6 +112,15 @@ jobs:
             --output conformance/results/form-post-basic-rp-latest.json \
             --verbose
 
+      # oidcc-client-refreshtoken-test-plan: the refreshed ID Token must keep
+      # the original iss/sub/aud (OIDC Core §12.2).
+      - name: Run Refresh Token RP conformance tests
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan refresh-token-rp \
+            --output conformance/results/refresh-token-rp-latest.json \
+            --verbose
+
       - name: Export HTML results and logs
         if: always()
         run: |
@@ -120,7 +129,7 @@ jobs:
           # Export HTML results for each plan this job ran that produced
           # results. Name the plans: the checkout holds every plan's committed
           # evidence (#1082).
-          for PLAN_NAME in basic-rp config-rp form-post-basic-rp; do
+          for PLAN_NAME in basic-rp config-rp form-post-basic-rp refresh-token-rp; do
             RESULTS_FILE="conformance/results/${PLAN_NAME}-latest.json"
             [ -f "$RESULTS_FILE" ] || continue
             PLAN_ID=$(python3 -c "
@@ -155,9 +164,11 @@ jobs:
             conformance/results/basic-rp-latest.json
             conformance/results/config-rp-latest.json
             conformance/results/form-post-basic-rp-latest.json
+            conformance/results/refresh-token-rp-latest.json
             conformance/results/basic-rp-report.zip
             conformance/results/config-rp-report.zip
             conformance/results/form-post-basic-rp-report.zip
+            conformance/results/refresh-token-rp-report.zip
             conformance/results/logs/
           retention-days: 30
 
