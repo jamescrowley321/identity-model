@@ -4,7 +4,8 @@ RP-Initiated Logout 1.0 and Back-Channel Logout 1.0 conformance is only
 evidence while a failing logout plan fails a job that pull requests, pushes to
 ``release/v5`` and the release workflow all wait on. These tests pin that
 wiring so it cannot be loosened (a ``continue-on-error``, a job ``if``, a
-dropped trigger or ``needs``) without a test failing.
+shell that masks the runner's exit status, a dropped trigger or ``needs``)
+without a test failing.
 """
 
 from __future__ import annotations
@@ -44,12 +45,34 @@ def _logout_plan_configs() -> dict[str, str]:
     return plans
 
 
+def _argv(run: str) -> list[str]:
+    return shlex.split(run.replace("\\\n", " "))
+
+
 def _runner_plan(run: str) -> str | None:
     """The ``--plan`` a step's ``run_tests.py`` invocation passes, if any."""
-    argv = shlex.split(run.replace("\\\n", " "))
+    argv = _argv(run)
     if _RUNNER not in argv:
         return None
+    assert "--plan" in argv, f"run_tests.py step without --plan: {run!r}"
     return argv[argv.index("--plan") + 1]
+
+
+def _blocking_runner_argv(plan: str) -> list[str]:
+    """The only ``run`` a logout step may have: the runner, nothing after it.
+
+    Anything else (``|| true``, ``; exit 0``, ``set +e``, an ``echo`` in front)
+    can turn a failing plan into a passing step.
+    """
+    return [
+        "python",
+        _RUNNER,
+        "--plan",
+        plan,
+        "--output",
+        f"conformance/results/{plan}-latest.json",
+        "--verbose",
+    ]
 
 
 def _steps_running(plan: str) -> list[tuple[str, dict, dict]]:
@@ -76,6 +99,12 @@ def test_logout_plan_runs_in_a_blocking_ci_step(plan: str) -> None:
     assert "continue-on-error" not in step
     # The job runs for every event that triggers the workflow.
     assert "if" not in job
+    # The step runs the runner and only the runner, under the default shell
+    # (bash -e), so its exit status is the plan's.
+    assert _argv(step["run"]) == _blocking_runner_argv(plan)
+    assert "shell" not in step
+    assert "defaults" not in job
+    assert "defaults" not in _workflow("conformance.yml")
     # A step may survive an earlier plan's failure, but never runs when
     # cancelled and never skips on success.
     assert step.get("if", "${{ !cancelled() }}") == "${{ !cancelled() }}"
@@ -94,3 +123,7 @@ def test_release_waits_on_the_conformance_workflow() -> None:
 
     assert jobs["conformance"]["uses"] == "./.github/workflows/conformance.yml"
     assert "conformance" in jobs["release"]["needs"]
+    # A job `if` (e.g. `always()`) would run the release over a failed or
+    # skipped conformance workflow, and one on the call would skip it.
+    assert "if" not in jobs["release"]
+    assert "if" not in jobs["conformance"]
