@@ -117,10 +117,12 @@ jobs:
         run: |
           mkdir -p conformance/results/logs
 
-          # Export HTML results for each plan that produced results
-          for RESULTS_FILE in conformance/results/*-latest.json; do
+          # Export HTML results for each plan this job ran that produced
+          # results. Name the plans: the checkout holds every plan's committed
+          # evidence (#1082).
+          for PLAN_NAME in basic-rp config-rp form-post-basic-rp; do
+            RESULTS_FILE="conformance/results/${PLAN_NAME}-latest.json"
             [ -f "$RESULTS_FILE" ] || continue
-            PLAN_NAME=$(basename "$RESULTS_FILE" -latest.json)
             PLAN_ID=$(python3 -c "
           import json, sys
           try:
@@ -148,9 +150,14 @@ jobs:
         if: always()
         with:
           name: conformance-results
+          # Only the files this job writes: one owner per evidence file (#1082).
           path: |
-            conformance/results/*-latest.json
-            conformance/results/*-report.zip
+            conformance/results/basic-rp-latest.json
+            conformance/results/config-rp-latest.json
+            conformance/results/form-post-basic-rp-latest.json
+            conformance/results/basic-rp-report.zip
+            conformance/results/config-rp-report.zip
+            conformance/results/form-post-basic-rp-report.zip
             conformance/results/logs/
           retention-days: 30
 
@@ -260,8 +267,11 @@ jobs:
         if: always()
         with:
           name: conformance-fapi2-results
+          # Only the files this job writes: one owner per evidence file (#1082).
           path: |
-            conformance/results/fapi2-*-latest.json
+            conformance/results/fapi2-rp-latest.json
+            conformance/results/fapi2-mtls-rp-latest.json
+            conformance/results/fapi2-message-signing-rp-latest.json
             conformance/results/logs/
           retention-days: 30
 
@@ -371,9 +381,11 @@ jobs:
         if: always()
         with:
           name: conformance-dynamic-logout-results
+          # Only the files this job writes: one owner per evidence file (#1082).
           path: |
             conformance/results/dynamic-rp-latest.json
-            conformance/results/*-logout-rp-latest.json
+            conformance/results/rpinitiated-logout-rp-latest.json
+            conformance/results/backchannel-logout-rp-latest.json
             conformance/results/logs/
           retention-days: 30
 
@@ -487,8 +499,11 @@ jobs:
         if: always()
         with:
           name: conformance-fastapi-results
+          # Only the files this job writes: one owner per evidence file (#1082).
           path: |
-            conformance/results/fastapi-*-latest.json
+            conformance/results/fastapi-basic-rp-latest.json
+            conformance/results/fastapi-config-rp-latest.json
+            conformance/results/fastapi-form-post-basic-rp-latest.json
             conformance/results/logs/
           retention-days: 30
 
