@@ -110,7 +110,7 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `basic-rp` | `configs/basic-rp.json` | Basic RP certification (code flow, client_secret_basic) |
 | `config-rp` | `configs/config-rp.json` | Config RP certification (discovery-based config) |
 | `form-post-basic-rp` | `configs/form-post-basic-rp.json` | Basic RP with `form_post` response mode |
-| `refresh-token-rp` | `configs/refresh-token-rp.json` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud` (OIDC Core §12.2) |
+| `refresh-token-rp` | `configs/refresh-token-rp.json` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
 | `fapi2-rp` | `configs/fapi2-rp.json` | FAPI 2.0 Security Profile RP (PAR + PKCE S256 + private_key_jwt + DPoP + RFC 9207 `iss`) |
 | `fapi2-mtls-rp` | `configs/fapi2-mtls-rp.json` | FAPI 2.0 Security Profile RP, mTLS variant (`self_signed_tls_client_auth` + certificate-bound tokens) |
 | `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP (JARM signed authorization responses) |

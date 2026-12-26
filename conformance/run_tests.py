@@ -1659,7 +1659,7 @@ class Harness(StrEnum):
 # harness runs them.
 FASTAPI_PLAN_PREFIX = "fastapi-"
 # ``--resolve-plans`` default for the Python harness. ``make conformance-test``
-# hardcodes the same three plans for py and does not call ``--resolve-plans``.
+# hardcodes the same four plans for py and does not call ``--resolve-plans``.
 DEFAULT_PY_PLANS = ("basic-rp", "config-rp", "form-post-basic-rp", "refresh-token-rp")
 
 

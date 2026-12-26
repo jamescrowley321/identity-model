@@ -24,6 +24,7 @@ from run_tests import drive_rp_authorize, load_manifest
 from py_identity_model import (
     DiscoveryDocumentResponse,
     RefreshNonce,
+    RefreshTokenResponse,
 )
 from py_identity_model.exceptions import (
     IdTokenRefreshContinuityError,
@@ -200,6 +201,58 @@ def test_refused_refresh_is_recorded(validate_spy: list[dict]) -> None:
         "refresh: Token refresh failed with status code: 400"
     )
     assert validate_spy == []
+
+
+@respx.mock
+def test_refresh_without_an_access_token_fails_loudly(
+    validate_spy: list[dict],
+) -> None:
+    # RFC 6749 §5.1: a successful token response REQUIRES access_token. The
+    # library's refresh_token enforces it; the harness records its error.
+    respx.post(TOKEN_ENDPOINT).mock(
+        return_value=httpx.Response(
+            200, json={"token_type": "Bearer", "id_token": "refreshed.id.token"}
+        )
+    )
+    session = _session()
+    result = harness_app._refresh_tokens(
+        session,
+        _disco(),
+        {"refresh_token": "rt-1"},
+        ORIGINAL_CLAIMS,
+        harness_app._get_http_client(),
+    )
+    assert getattr(result, "status_code", None) == httpx.codes.BAD_REQUEST
+    assert session.result["error"] == (
+        "refresh: Token response is missing required fields per RFC 6749 "
+        "Section 5.1: access_token"
+    )
+    assert validate_spy == []
+
+
+@pytest.mark.parametrize("mtls", [False, True], ids=["shared-client", "mtls"])
+def test_refresh_uses_the_session_client(
+    monkeypatch: pytest.MonkeyPatch, mtls: bool
+) -> None:
+    shared = harness_app._get_http_client()
+    seen: list[object] = []
+
+    def _refresh(request: object, *, http_client: object) -> object:
+        seen.append(http_client)
+        return RefreshTokenResponse(
+            is_successful=False, error="stopped after the client was chosen"
+        )
+
+    monkeypatch.setattr(harness_app, "refresh_token", _refresh)
+    harness_app._refresh_tokens(
+        _session(mtls=mtls),
+        _disco(),
+        {"refresh_token": "rt-1"},
+        ORIGINAL_CLAIMS,
+        shared,
+    )
+    assert seen == [harness_app._client_for_session(_session(mtls=mtls), shared)]
+    assert seen == [None if mtls else shared]
 
 
 def test_refresh_config_names_the_suite_plan() -> None:

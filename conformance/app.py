@@ -1782,8 +1782,8 @@ def _refresh_tokens(
     """Refresh the session's tokens (RFC 6749 §6) and validate the result.
 
     A refreshed ID Token is validated by the library like the original, with
-    ``original_claims`` so it must keep the original ``iss``, ``sub`` and
-    ``aud`` (OIDC Core §12.2), and with ``RefreshNonce`` so a present
+    ``original_claims`` so it must keep the original ``iss``, ``sub``, ``aud``
+    and ``auth_time`` (OIDC Core §12.2), and with ``RefreshNonce`` so a present
     ``nonce`` must equal the original. §12.2 lets a refresh response omit the
     ID Token; the original claims then stand. Returns the refreshed access
     token and the ID Token claims, or the rejection page.
@@ -1800,7 +1800,7 @@ def _refresh_tokens(
             refresh_token=refresh_token_value,
             client_secret=session.client_secret or None,
         ),
-        http_client=http_client,
+        http_client=_client_for_session(session, http_client),
     )
     if not response.is_successful or response.token is None:
         return _reject_refresh(session, str(response.error))
@@ -1820,7 +1820,7 @@ def _refresh_tokens(
             return _reject_id_token(session, exc, "refreshed id_token")
         logger.info(
             "ACCEPTED: refreshed id_token validated by py-identity-model "
-            "(ID-Token profile + OIDC Core §12.2 iss/sub/aud/iat continuity)"
+            "(ID-Token profile + OIDC Core §12.2 iss/sub/aud/iat/auth_time continuity)"
         )
     return refreshed.get("access_token"), claims
 

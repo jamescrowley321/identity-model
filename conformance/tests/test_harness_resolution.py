@@ -174,7 +174,7 @@ def test_parse_plan_list(spec, plans):
     assert parse_plan_list(spec) == plans
 
 
-def test_python_default_plans_are_the_basic_trio():
+def test_python_default_plans_are_the_local_four():
     assert resolve_plans(Harness.PY, "") == list(DEFAULT_PY_PLANS)
     assert list(DEFAULT_PY_PLANS) == [
         "basic-rp",
