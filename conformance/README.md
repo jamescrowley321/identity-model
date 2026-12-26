@@ -155,8 +155,7 @@ other jobs' plans.
 | `conformance-harness (go\|rust)` | `conformance-<harness>-results` | `<harness>-<plan>-latest.json` (not committed) |
 
 `conformance/results/hosted/` belongs to `conformance-hosted.yml`; no job of
-the local workflow uploads it. `tools/tests/test_conformance_evidence_owner.py`
-pins this table against the workflow and the committed files.
+the local workflow uploads it.
 
 ### Refresh token coverage
 
@@ -178,8 +177,7 @@ what the two negative modules wait for.
 
 The suite's logout plans live under `openid/client/logout/plan/`. Two of them
 cover what the library implements, and both block CI. `release.yml`'s `release`
-job needs this workflow, so they gate every release too
-(`tools/tests/test_logout_conformance_gate.py` pins that wiring):
+job needs this workflow, so they gate every release too:
 
 | Suite plan | Harness plan | Covers |
 |---|---|---|
