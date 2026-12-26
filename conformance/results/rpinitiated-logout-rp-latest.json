@@ -1,27 +1,28 @@
 {
   "plan": "rpinitiated-logout-rp",
-  "plan_id": "mCmHj4kvphERU",
+  "harness": "py",
+  "plan_id": "Z3fS7wf4nFVU8",
   "suite_url": "https://localhost.emobix.co.uk:8443",
   "results": [
     {
       "test": "oidcc-client-test-rp-init-logout",
       "status": "PASSED",
-      "test_id": "Yx08jzJUhpTpgR9",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Yx08jzJUhpTpgR9",
+      "test_id": "VHZoWvuBceCkS9p",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=VHZoWvuBceCkS9p",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-rp-init-logout-other-state",
       "status": "PASSED",
-      "test_id": "bQxp7yH1hDEKawK",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=bQxp7yH1hDEKawK",
+      "test_id": "cdwtSTTmpZQ6PjJ",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=cdwtSTTmpZQ6PjJ",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-rp-init-logout-no-state",
       "status": "PASSED",
-      "test_id": "ya8lZlDcbXQvACW",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=ya8lZlDcbXQvACW",
+      "test_id": "U6mqf2aO6z3jRPT",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=U6mqf2aO6z3jRPT",
       "detail": ""
     }
   ],

@@ -1,104 +1,105 @@
 {
   "plan": "fastapi-basic-rp",
-  "plan_id": "t9v4OfqmhrR0w",
+  "harness": "py",
+  "plan_id": "hIoBFZYNGviCa",
   "suite_url": "https://localhost.emobix.co.uk:8443",
   "results": [
     {
       "test": "oidcc-client-test",
       "status": "PASSED",
-      "test_id": "TXTFpjBtMphqw9q",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=TXTFpjBtMphqw9q",
+      "test_id": "uqZnNg5OolD5ANU",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=uqZnNg5OolD5ANU",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-invalid-iss",
       "status": "PASSED",
-      "test_id": "uQ2A67J5EN9W4fm",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=uQ2A67J5EN9W4fm",
+      "test_id": "dLfEpsirCGiTCgt",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=dLfEpsirCGiTCgt",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-missing-sub",
       "status": "PASSED",
-      "test_id": "qIkbptIVpeRb8Nj",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=qIkbptIVpeRb8Nj",
+      "test_id": "sE2A8FCif8fo9hT",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=sE2A8FCif8fo9hT",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-invalid-aud",
       "status": "PASSED",
-      "test_id": "mjcKpVL1D9ybpvc",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=mjcKpVL1D9ybpvc",
+      "test_id": "8c54MlRzB3DvDrO",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=8c54MlRzB3DvDrO",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-missing-iat",
       "status": "PASSED",
-      "test_id": "uNSjRSy4XzCwFdO",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=uNSjRSy4XzCwFdO",
+      "test_id": "1bpwHYrAMxg0W91",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=1bpwHYrAMxg0W91",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-kid-absent-single-jwks",
       "status": "PASSED",
-      "test_id": "MWM56SVPbNmrzM0",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=MWM56SVPbNmrzM0",
+      "test_id": "ESQo66xGqkqMqHE",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=ESQo66xGqkqMqHE",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-kid-absent-multiple-jwks",
       "status": "PASSED",
-      "test_id": "TwKCBaJl1jmQYLP",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=TwKCBaJl1jmQYLP",
+      "test_id": "3XDk9j6eRcUYckH",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=3XDk9j6eRcUYckH",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-idtoken-sig-rs256",
       "status": "PASSED",
-      "test_id": "FyjPOJChn5sglmE",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=FyjPOJChn5sglmE",
+      "test_id": "fX21cG7Hv1VHOWO",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=fX21cG7Hv1VHOWO",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-idtoken-sig-none",
       "status": "SKIPPED",
-      "test_id": "5HG8Q6fcvPdFAdh",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=5HG8Q6fcvPdFAdh",
+      "test_id": "gk30mMPxJrOqtbi",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=gk30mMPxJrOqtbi",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-invalid-sig-rs256",
       "status": "PASSED",
-      "test_id": "OIDXODa5uJAyAyB",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=OIDXODa5uJAyAyB",
+      "test_id": "RJkZJenizLUUD3p",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=RJkZJenizLUUD3p",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-userinfo-invalid-sub",
       "status": "PASSED",
-      "test_id": "ngJNDY9BCOH1iwE",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=ngJNDY9BCOH1iwE",
+      "test_id": "Q2vpdtdyPY5pRw7",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Q2vpdtdyPY5pRw7",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-nonce-invalid",
       "status": "PASSED",
-      "test_id": "c2P1a5L3rk9EUq2",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=c2P1a5L3rk9EUq2",
+      "test_id": "CbFB1vJyruVdvX3",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=CbFB1vJyruVdvX3",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-scope-userinfo-claims",
       "status": "PASSED",
-      "test_id": "K8e73c2yjfp677T",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=K8e73c2yjfp677T",
+      "test_id": "W1wUTOlLfUC0ufu",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=W1wUTOlLfUC0ufu",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-client-secret-basic",
       "status": "PASSED",
-      "test_id": "60Ct3h7h7Uzhbr9",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=60Ct3h7h7Uzhbr9",
+      "test_id": "eP6wDdQQnelR7Jr",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=eP6wDdQQnelR7Jr",
       "detail": ""
     }
   ],
