@@ -127,6 +127,34 @@ basic, config and form-post plans (`conformance` job), the three FAPI 2.0 plans
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
 (`conformance-fastapi` job).
 
+### Committed evidence
+
+`conformance/results/<plan>-latest.json` is the last local run of each plan,
+committed. It records each module's status and detail. Its `log_url`s and
+`suite_url` point at the local suite that produced it
+(`https://localhost.emobix.co.uk:8443`), which is torn down after the run, so
+they cannot be opened. A run's resolvable evidence is its CI artifact (and, for
+the basic job, the suite's HTML report zip).
+
+Every file has one owner: the job that writes it is the only job that uploads
+it. Each job deletes the committed `*-latest.json` files before it runs a plan
+(the go/rust harness job deletes its own `<harness>-*` files), so a plan that
+never writes its file fails rather than uploading a stale pass, and each upload
+step names its files explicitly. A glob would also match the committed files of
+other jobs' plans.
+
+| Job (`conformance.yml`) | Artifact | Files |
+|---|---|---|
+| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp` (`-latest.json` and `-report.zip`) |
+| `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-message-signing-rp` |
+| `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
+| `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
+| `conformance-harness (go\|rust)` | `conformance-<harness>-results` | `<harness>-<plan>-latest.json` (not committed) |
+
+`conformance/results/hosted/` belongs to `conformance-hosted.yml`; no job of
+the local workflow uploads it. `tools/tests/test_conformance_evidence_owner.py`
+pins this table against the workflow and the committed files.
+
 ### Logout coverage
 
 The suite's logout plans live under `openid/client/logout/plan/`. Two of them
