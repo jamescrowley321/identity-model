@@ -126,11 +126,33 @@ class TestCheckRefreshContinuity:
     def test_accepts_a_continuous_token(self, refreshed):
         check_refresh_continuity(refreshed, _original())
 
-    def test_auth_time_unchecked_when_original_has_none(self):
-        # §12.2 binds a refreshed ``auth_time`` to the original authentication's
-        # time; an original token without ``auth_time`` leaves nothing to compare.
+    @pytest.mark.parametrize(
+        "auth_time",
+        [None, _ORIGINAL_IAT, _ORIGINAL_IAT - 3600, float(_ORIGINAL_IAT)],
+        ids=["absent", "at-original-iat", "before-original-iat", "float"],
+    )
+    def test_auth_time_bounded_by_original_iat_when_original_has_none(self, auth_time):
+        # §12.2: a present ``auth_time`` MUST be the original authentication's
+        # time, which cannot be later than the original token's ``iat``. With
+        # no original ``auth_time`` to compare, that bound is what is provable.
         check_refresh_continuity(
-            _refreshed(auth_time=_ORIGINAL_IAT + 600), _original(auth_time=None)
+            _refreshed(auth_time=auth_time), _original(auth_time=None)
+        )
+
+    @pytest.mark.parametrize(
+        "auth_time",
+        [_ORIGINAL_IAT + 1, _ORIGINAL_IAT + 600, "1699999000", True, math.nan],
+        ids=["one-second-after", "after", "string", "bool", "nan"],
+    )
+    def test_rejects_auth_time_after_original_iat_when_original_has_none(
+        self, auth_time
+    ):
+        with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
+            check_refresh_continuity(
+                _refreshed(auth_time=auth_time), _original(auth_time=None)
+            )
+        assert _shape(exc_info.value) == _continuity_error(
+            RefreshContinuityClaim.AUTH_TIME
         )
 
     @pytest.mark.parametrize(
@@ -296,6 +318,24 @@ class TestValidateIdTokenClaimsWithOriginal:
                 now=_NOW,
                 max_age=60,
                 original_claims=_original(),
+            )
+        assert _shape(exc_info.value) == _continuity_error(
+            RefreshContinuityClaim.AUTH_TIME
+        )
+
+    def test_new_auth_time_cannot_satisfy_max_age_when_original_has_none(self):
+        # The original carried no ``auth_time``; a refreshed one claiming a
+        # login after the original was issued is rejected before ``max_age``.
+        refreshed = _refreshed(iat=int(_NOW), auth_time=int(_NOW))
+        with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
+            validate_id_token_claims(
+                refreshed,
+                "RS256",
+                client_id=_CLIENT_ID,
+                nonce=None,
+                now=_NOW,
+                max_age=60,
+                original_claims=_original(auth_time=None),
             )
         assert _shape(exc_info.value) == _continuity_error(
             RefreshContinuityClaim.AUTH_TIME

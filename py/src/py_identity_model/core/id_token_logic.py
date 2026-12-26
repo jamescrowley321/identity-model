@@ -503,10 +503,12 @@ def check_refresh_continuity(
     and its ``iat`` MUST represent the time the new token was issued, so it
     cannot be earlier than the original's (the same second is accepted).
     If the refreshed token carries ``auth_time``, it MUST represent the time
-    of the original authentication, so it must equal the original's
-    ``auth_time``; a refreshed token without ``auth_time`` passes, and so does
-    one whose original carried none (there is nothing to compare). This keeps a
-    refresh from presenting itself as a new login to a ``max_age`` check.
+    of the original authentication: it must be a NumericDate equal to the
+    original's ``auth_time`` or, when the original carried none, no later than
+    the original's ``iat`` (that authentication happened before the original
+    token was issued). A refreshed token without ``auth_time`` passes. This
+    keeps a refresh from presenting itself as a new login to a ``max_age``
+    check.
     ``aud`` is compared as a set, whether either token carries a string or an
     array. Rules run in that order: ``iss``, ``sub``, ``aud``, ``iat``,
     ``auth_time``.
@@ -546,12 +548,17 @@ def check_refresh_continuity(
     if iat < original_iat:
         raise IdTokenRefreshContinuityError(RefreshContinuityClaim.IAT)
     auth_time = claims.get("auth_time")
+    if auth_time is None:
+        return
     original_auth_time = original_claims.get("auth_time")
-    if (
-        auth_time is not None
-        and original_auth_time is not None
-        and (not _is_numeric_date(auth_time) or auth_time != original_auth_time)
-    ):
+    if not _is_numeric_date(auth_time):
+        raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
+    if original_auth_time is not None:
+        if auth_time != original_auth_time:
+            raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
+    # The original authentication happened no later than the original token
+    # was issued, so a later ``auth_time`` cannot be that authentication's.
+    elif auth_time > original_iat:
         raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
 
 
@@ -638,7 +645,9 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
             claims of the ID Token from the original authentication. When
             provided, the refreshed token MUST keep its ``iss``, ``sub`` and
             ``aud``, its ``iat`` MUST NOT be earlier, and a present
-            ``auth_time`` MUST be the original's (§12.2; see
+            ``auth_time`` MUST be the original authentication's time: equal
+            to the original's ``auth_time``, or no later than the original's
+            ``iat`` when it has none (§12.2; see
             :func:`check_refresh_continuity`). Checked after ``sub`` and
             before the audience and ``max_age`` rules.
 

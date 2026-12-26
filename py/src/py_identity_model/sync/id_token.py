@@ -120,8 +120,11 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
         original_claims: For an ID Token returned by a token refresh, the
             validated claims of the ID Token from the original authentication
             (what this function returned for it). The refreshed token MUST
-            then keep the original ``iss``, ``sub`` and ``aud``, and its
-            ``iat`` MUST NOT be earlier than the original's (§12.2). Pair it
+            then keep the original ``iss``, ``sub`` and ``aud``, its
+            ``iat`` MUST NOT be earlier than the original's, and a present
+            ``auth_time`` MUST be the original authentication's: equal to the
+            original's ``auth_time``, or no later than the original's ``iat``
+            when it has none (§12.2). Checked before ``max_age``. Pair it
             with ``nonce=RefreshNonce(original_nonce)``, or ``None`` if the
             original authentication sent no nonce.
 
@@ -142,8 +145,9 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
             issuer list with a blank entry, ``nonce=""``, or
             ``original_claims`` that are not an ID Token's claims.
         IdTokenRefreshContinuityError: If ``original_claims`` is provided and
-            the refreshed token's ``iss``, ``sub``, ``aud`` or ``iat`` breaks
-            §12.2 continuity with it; ``claim`` names the rule.
+            the refreshed token's ``iss``, ``sub``, ``aud``, ``iat`` or
+            ``auth_time`` breaks §12.2 continuity with it; ``claim`` names
+            the rule.
     """
     token_validation_config = unset_empty_client_id(token_validation_config)
     require_issuer_without_discovery(token_validation_config)
