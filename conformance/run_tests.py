@@ -1659,7 +1659,9 @@ class Harness(StrEnum):
 # harness runs them.
 FASTAPI_PLAN_PREFIX = "fastapi-"
 # ``--resolve-plans`` default for the Python harness. ``make conformance-test``
-# hardcodes the same four plans for py and does not call ``--resolve-plans``.
+# does not call ``--resolve-plans``: it hardcodes these four plans for py on the
+# local suite, and only basic-rp, config-rp and form-post-basic-rp when HOSTED
+# is set (refresh-token-rp is local-suite only).
 DEFAULT_PY_PLANS = ("basic-rp", "config-rp", "form-post-basic-rp", "refresh-token-rp")
 
 
