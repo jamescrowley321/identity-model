@@ -57,7 +57,9 @@ def _runner_plan(run: str) -> str | None:
     if _RUNNER not in argv:
         return None
     assert "--plan" in argv, f"run_tests.py step without --plan: {run!r}"
-    return argv[argv.index("--plan") + 1]
+    value_at = argv.index("--plan") + 1
+    assert value_at < len(argv), f"run_tests.py step with an empty --plan: {run!r}"
+    return argv[value_at]
 
 
 def _blocking_runner_argv(plan: str) -> list[str]:
@@ -110,8 +112,11 @@ def test_logout_plan_runs_in_a_blocking_ci_step(plan: str) -> None:
     # A failing plan exits non-zero; nothing may turn that into a pass.
     assert "continue-on-error" not in job
     assert "continue-on-error" not in step
-    # The job runs for every event that triggers the workflow.
+    # The job runs for every event that triggers the workflow. A `needs` would
+    # skip it whenever a needed job is skipped or fails, and a skipped job does
+    # not fail the run, so the logout job depends on nothing.
     assert "if" not in job
+    assert not _needs(job)
     # The step runs the runner and only the runner, under the default shell
     # (bash -e), so its exit status is the plan's.
     assert _argv(step["run"]) == _blocking_runner_argv(plan)
@@ -145,6 +150,11 @@ def test_release_waits_on_the_conformance_workflow() -> None:
 def test_runner_plan_ignores_steps_that_do_not_run_the_runner() -> None:
     # An unrelated step's shell need not be shlex-parseable.
     assert _runner_plan("echo don't # unbalanced quote") is None
+
+
+def test_runner_plan_rejects_a_plan_flag_without_a_value() -> None:
+    with pytest.raises(AssertionError, match="empty --plan"):
+        _runner_plan(f"python {_RUNNER} --plan")
 
 
 def test_steps_running_skips_reusable_workflow_caller_jobs() -> None:
