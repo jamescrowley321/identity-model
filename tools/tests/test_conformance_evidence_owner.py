@@ -125,6 +125,10 @@ def _may_ship_results(path: str) -> bool:
     """Whether an upload path can match a file under ``conformance/results``."""
     if path.startswith("!"):
         return False
+    # Fail closed on a path this check cannot resolve statically: a `..` hop or
+    # an expression other than the harness name can point anywhere.
+    if ".." in Path(path).parts or "${{" in path.replace(_MATRIX_HARNESS, ""):
+        return True
     path = path.removeprefix("./").rstrip("/")
     # An ancestor directory ships everything under it, results included.
     if path in {"", ".", "conformance"} or path.startswith(_RESULTS):
@@ -253,6 +257,23 @@ def test_job_deletes_committed_evidence_before_its_first_plan(job_name: str) -> 
     # in place for the upload to pick up.
     assert "if" not in clears[0]
     assert "continue-on-error" not in clears[0]
+    _assert_runs_at_repo_root(job_name, clears[0])
+
+
+def _assert_runs_at_repo_root(job_name: str, step: dict) -> None:
+    """A delete's relative glob only matches when it runs at the repo root.
+
+    Under ``working-directory: conformance`` (on the step, the job's or the
+    workflow's ``defaults.run``) ``rm -f conformance/results/...`` matches
+    nothing, the committed passes survive and the upload ships them. A
+    ``shell`` override can likewise change how the line runs.
+    """
+    workflow = _workflow()
+    job = workflow["jobs"][job_name]
+    assert "working-directory" not in step, (job_name, step.get("name"))
+    assert "shell" not in step, (job_name, step.get("name"))
+    assert "defaults" not in job, job_name
+    assert "defaults" not in workflow
 
 
 def test_no_step_but_the_delete_names_every_plans_evidence() -> None:
@@ -290,6 +311,7 @@ def test_harness_job_deletes_its_evidence_before_running() -> None:
     lines = [line.strip() for line in runs[0]["run"].strip().splitlines()]
     assert lines[0] == f'rm -f {_RESULTS}/"$HARNESS"-*-latest.json'
     assert lines[1].startswith('make conformance-test HARNESS="$HARNESS"')
+    _assert_runs_at_repo_root(_HARNESS_JOB, runs[0])
     assert job["env"]["HARNESS"] == _MATRIX_HARNESS
 
 
