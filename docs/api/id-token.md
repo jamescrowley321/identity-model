@@ -42,8 +42,11 @@ the standard JWT validation (signature via discovery/JWKS, `iss`, `aud`,
 - **Refresh continuity** — for an ID Token returned by a token refresh, pass
   `original_claims=`, the claims `validate_id_token` returned for the ID Token
   of the original authentication. The refreshed token must keep the original
-  `iss`, `sub` and `aud` (compared as a set), and its `iat` must not be earlier
-  than the original's (§12.2). A broken rule raises
+  `iss`, `sub` and `aud` (compared as a set), its `iat` must not be earlier
+  than the original's, and if it carries `auth_time`, that must equal the
+  original's, so a refresh cannot pass a `max_age` check as a new login
+  (§12.2; checked only when the original has `auth_time`). `azp` is not
+  compared: §12.2 sets no base rule for it. A broken rule raises
   `IdTokenRefreshContinuityError`, whose `claim` (a `RefreshContinuityClaim`)
   names it; `original_claims` that are not an ID Token's claims raise
   `ConfigurationException` before the token is read.

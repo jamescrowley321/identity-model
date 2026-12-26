@@ -9,6 +9,7 @@ typed :class:`IdTokenRefreshContinuityError` naming the claim that broke.
 
 from __future__ import annotations
 
+import math
 import time
 
 import pytest
@@ -79,11 +80,15 @@ def _continuity_error(claim: RefreshContinuityClaim) -> tuple:
         RefreshContinuityClaim.SUB: TokenValidationErrorKind.SUBJECT,
         RefreshContinuityClaim.AUD: TokenValidationErrorKind.AUDIENCE,
         RefreshContinuityClaim.IAT: TokenValidationErrorKind.ISSUED_AT,
+        RefreshContinuityClaim.AUTH_TIME: TokenValidationErrorKind.AUTH_TIME,
     }[claim]
     message = (
         "Refreshed ID token 'iat' is earlier than the original ID token's 'iat' "
         "(OIDC Core §12.2)"
         if claim is RefreshContinuityClaim.IAT
+        else "Refreshed ID token 'auth_time' is not the time of the original "
+        "authentication (OIDC Core §12.2)"
+        if claim is RefreshContinuityClaim.AUTH_TIME
         else f"Refreshed ID token '{claim.value}' differs from the original "
         "ID token's (OIDC Core §12.2)"
     )
@@ -108,11 +113,25 @@ class TestCheckRefreshContinuity:
             _refreshed(iat=_ORIGINAL_IAT),
             _refreshed(aud=[_CLIENT_ID]),
             _refreshed(auth_time=None),
+            _refreshed(auth_time=float(_ORIGINAL_IAT)),
         ],
-        ids=["later-iat", "same-second-iat", "aud-as-list", "no-auth-time"],
+        ids=[
+            "later-iat",
+            "same-second-iat",
+            "aud-as-list",
+            "no-auth-time",
+            "auth-time-as-float",
+        ],
     )
     def test_accepts_a_continuous_token(self, refreshed):
         check_refresh_continuity(refreshed, _original())
+
+    def test_auth_time_unchecked_when_original_has_none(self):
+        # §12.2 binds a refreshed ``auth_time`` to the original authentication's
+        # time; an original token without ``auth_time`` leaves nothing to compare.
+        check_refresh_continuity(
+            _refreshed(auth_time=_ORIGINAL_IAT + 600), _original(auth_time=None)
+        )
 
     @pytest.mark.parametrize(
         ("refreshed", "claim"),
@@ -127,6 +146,16 @@ class TestCheckRefreshContinuity:
             (_refreshed(iat=_ORIGINAL_IAT - 1), RefreshContinuityClaim.IAT),
             (_refreshed(iat="1699999999"), RefreshContinuityClaim.IAT),
             (_refreshed(iat=True), RefreshContinuityClaim.IAT),
+            (_refreshed(iat=math.nan), RefreshContinuityClaim.IAT),
+            (_refreshed(iat=math.inf), RefreshContinuityClaim.IAT),
+            (
+                _refreshed(auth_time=_ORIGINAL_IAT + 600),
+                RefreshContinuityClaim.AUTH_TIME,
+            ),
+            (_refreshed(auth_time=_ORIGINAL_IAT - 1), RefreshContinuityClaim.AUTH_TIME),
+            (_refreshed(auth_time="1699999000"), RefreshContinuityClaim.AUTH_TIME),
+            (_refreshed(auth_time=True), RefreshContinuityClaim.AUTH_TIME),
+            (_refreshed(auth_time=math.nan), RefreshContinuityClaim.AUTH_TIME),
         ],
         ids=[
             "iss-differs",
@@ -139,6 +168,13 @@ class TestCheckRefreshContinuity:
             "iat-before-original",
             "iat-string",
             "iat-bool",
+            "iat-nan",
+            "iat-inf",
+            "auth-time-reset-to-now",
+            "auth-time-earlier",
+            "auth-time-string",
+            "auth-time-bool",
+            "auth-time-nan",
         ],
     )
     def test_rejects_with_the_broken_claim(self, refreshed, claim):
@@ -175,6 +211,11 @@ class TestCheckRefreshContinuity:
             _original(iat=None),
             _original(iat=True),
             _original(iat="1699999000"),
+            _original(iat=math.nan),
+            _original(iat=math.inf),
+            _original(auth_time="1699999000"),
+            _original(auth_time=True),
+            _original(auth_time=math.nan),
         ],
         ids=[
             "no-iss",
@@ -187,6 +228,11 @@ class TestCheckRefreshContinuity:
             "no-iat",
             "bool-iat",
             "string-iat",
+            "nan-iat",
+            "inf-iat",
+            "string-auth-time",
+            "bool-auth-time",
+            "nan-auth-time",
         ],
     )
     def test_original_claims_must_be_a_validated_id_token(self, original):
@@ -195,7 +241,8 @@ class TestCheckRefreshContinuity:
         assert exc_info.value.message == (
             "original_claims must be the validated claims of the original ID "
             "Token: non-empty string 'iss' and 'sub', a non-empty string or list "
-            "of strings 'aud', and a numeric 'iat'"
+            "of strings 'aud', a numeric 'iat', and a numeric 'auth_time' if "
+            "present"
         )
 
     @pytest.mark.parametrize("original", ["claims", ["iss"], 7])
@@ -235,6 +282,24 @@ class TestValidateIdTokenClaimsWithOriginal:
         with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
             self._validate(_refreshed(sub="user-11"), _original())
         assert _shape(exc_info.value) == _continuity_error(RefreshContinuityClaim.SUB)
+
+    def test_auth_time_reset_cannot_satisfy_max_age(self):
+        # A refreshed token whose ``auth_time`` claims a fresh login would pass
+        # the max_age freshness check; §12.2 continuity rejects it first.
+        refreshed = _refreshed(iat=int(_NOW), auth_time=int(_NOW))
+        with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
+            validate_id_token_claims(
+                refreshed,
+                "RS256",
+                client_id=_CLIENT_ID,
+                nonce=None,
+                now=_NOW,
+                max_age=60,
+                original_claims=_original(),
+            )
+        assert _shape(exc_info.value) == _continuity_error(
+            RefreshContinuityClaim.AUTH_TIME
+        )
 
     def test_without_original_no_continuity_rule_runs(self):
         self._validate(_refreshed(sub="user-11"), None)

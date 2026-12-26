@@ -22,8 +22,8 @@ rules that make an ID Token an ID Token:
   the original (§12.2).
 * Refresh continuity, when the caller passes the original ID Token's claims
   as ``original_claims``: the refreshed token keeps the original ``iss``,
-  ``sub`` and ``aud``, and its ``iat`` is not earlier than the original's
-  (§12.2).
+  ``sub`` and ``aud``, its ``iat`` is not earlier than the original's, and a
+  present ``auth_time`` is the original's (§12.2).
 * ``auth_time`` freshness against ``max_age`` (§3.1.3.7 step 12).
 * ``at_hash`` / ``c_hash`` token/code binding for the hybrid and
   authorization-code flows (§3.3.2.11).
@@ -41,6 +41,7 @@ from collections.abc import Mapping
 import dataclasses
 import hashlib
 import hmac
+import math
 import time
 from typing import TYPE_CHECKING, TypeGuard
 
@@ -444,7 +445,7 @@ def _check_nonce(claims: dict, nonce: str | RefreshNonce | None) -> None:
 _ORIGINAL_CLAIMS_MESSAGE = (
     "original_claims must be the validated claims of the original ID Token: "
     "non-empty string 'iss' and 'sub', a non-empty string or list of strings "
-    "'aud', and a numeric 'iat'"
+    "'aud', a numeric 'iat', and a numeric 'auth_time' if present"
 )
 
 
@@ -459,8 +460,14 @@ def _audience_set(aud: object) -> frozenset[str] | None:
 
 
 def _is_numeric_date(value: object) -> TypeGuard[int | float]:
-    # ``bool`` is a subclass of ``int`` — exclude it explicitly.
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    # ``bool`` is a subclass of ``int`` — exclude it explicitly. NaN and the
+    # infinities are not NumericDate values (RFC 7519 §2) and would make every
+    # comparison below meaningless.
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def require_original_claims(original_claims: object) -> None:
@@ -478,6 +485,10 @@ def require_original_claims(original_claims: object) -> None:
         and original_claims.get("sub")
         and _audience_set(original_claims.get("aud")) is not None
         and _is_numeric_date(original_claims.get("iat"))
+        and (
+            original_claims.get("auth_time") is None
+            or _is_numeric_date(original_claims.get("auth_time"))
+        )
     ):
         raise ConfigurationException(_ORIGINAL_CLAIMS_MESSAGE)
 
@@ -491,8 +502,17 @@ def check_refresh_continuity(
     ``sub`` and ``aud`` as the ID Token issued at the original authentication,
     and its ``iat`` MUST represent the time the new token was issued, so it
     cannot be earlier than the original's (the same second is accepted).
+    If the refreshed token carries ``auth_time``, it MUST represent the time
+    of the original authentication, so it must equal the original's
+    ``auth_time``; a refreshed token without ``auth_time`` passes, and so does
+    one whose original carried none (there is nothing to compare). This keeps a
+    refresh from presenting itself as a new login to a ``max_age`` check.
     ``aud`` is compared as a set, whether either token carries a string or an
-    array. Rules run in that order: ``iss``, ``sub``, ``aud``, ``iat``.
+    array. Rules run in that order: ``iss``, ``sub``, ``aud``, ``iat``,
+    ``auth_time``.
+
+    ``azp`` is not compared: §12.2 makes no base requirement on it (it allows
+    extensions to specify one).
 
     This checks continuity only. Validate ``claims`` as an ID Token too
     (signature, ``iss``, ``aud``, ``exp``, the profile rules): pass
@@ -507,7 +527,8 @@ def check_refresh_continuity(
     Raises:
         ConfigurationException: If ``original_claims`` is not a mapping with
             non-empty string ``iss`` and ``sub``, a non-empty string or list
-            of strings ``aud``, and a numeric ``iat``.
+            of strings ``aud``, a numeric ``iat``, and a numeric
+            ``auth_time`` if it has one.
         IdTokenRefreshContinuityError: If a continuity rule fails; its
             ``claim`` names the rule.
     """
@@ -524,6 +545,14 @@ def check_refresh_continuity(
         raise IdTokenRefreshContinuityError(RefreshContinuityClaim.IAT)
     if iat < original_iat:
         raise IdTokenRefreshContinuityError(RefreshContinuityClaim.IAT)
+    auth_time = claims.get("auth_time")
+    original_auth_time = original_claims.get("auth_time")
+    if (
+        auth_time is not None
+        and original_auth_time is not None
+        and (not _is_numeric_date(auth_time) or auth_time != original_auth_time)
+    ):
+        raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
 
 
 def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knobs
@@ -608,9 +637,10 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
         original_claims: For an ID Token returned by a refresh, the validated
             claims of the ID Token from the original authentication. When
             provided, the refreshed token MUST keep its ``iss``, ``sub`` and
-            ``aud``, and its ``iat`` MUST NOT be earlier (§12.2; see
+            ``aud``, its ``iat`` MUST NOT be earlier, and a present
+            ``auth_time`` MUST be the original's (§12.2; see
             :func:`check_refresh_continuity`). Checked after ``sub`` and
-            before the audience rules.
+            before the audience and ``max_age`` rules.
 
     Raises:
         AzpRequiresClientIdError: If ``validate_azp`` is set without a
@@ -646,7 +676,9 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
             token_part="payload",
         )
 
-    # §12.2 — a refreshed token keeps the original ``iss``/``sub``/``aud``.
+    # §12.2 — a refreshed token keeps the original ``iss``/``sub``/``aud``
+    # and ``auth_time``; run before ``max_age`` so a reset ``auth_time``
+    # cannot pass the freshness check.
     if original_claims is not None:
         check_refresh_continuity(claims, original_claims)
 

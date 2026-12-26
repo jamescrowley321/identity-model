@@ -72,6 +72,7 @@ class TokenValidationErrorKind(Enum):
     NONCE = "nonce_mismatch"
     AT_HASH = "invalid_at_hash"
     C_HASH = "invalid_c_hash"
+    AUTH_TIME = "invalid_auth_time"
 
 
 class TokenValidationException(ValidationException):
@@ -364,6 +365,10 @@ class RefreshContinuityClaim(Enum):
     IAT = "iat"
     """Issued at: MUST represent the time the new ID Token is issued, so it
     cannot be earlier than the original's."""
+    AUTH_TIME = "auth_time"
+    """Authentication time: if the refreshed ID Token carries ``auth_time``,
+    it MUST represent the time of the original authentication, so it equals
+    the original's. Checked only when both tokens carry it."""
 
 
 _CONTINUITY_KIND = {
@@ -371,6 +376,7 @@ _CONTINUITY_KIND = {
     RefreshContinuityClaim.SUB: TokenValidationErrorKind.SUBJECT,
     RefreshContinuityClaim.AUD: TokenValidationErrorKind.AUDIENCE,
     RefreshContinuityClaim.IAT: TokenValidationErrorKind.ISSUED_AT,
+    RefreshContinuityClaim.AUTH_TIME: TokenValidationErrorKind.AUTH_TIME,
 }
 
 
@@ -387,6 +393,9 @@ class IdTokenRefreshContinuityError(IdTokenValidationException):
             "Refreshed ID token 'iat' is earlier than the original ID token's "
             "'iat' (OIDC Core §12.2)"
             if claim is RefreshContinuityClaim.IAT
+            else "Refreshed ID token 'auth_time' is not the time of the original "
+            "authentication (OIDC Core §12.2)"
+            if claim is RefreshContinuityClaim.AUTH_TIME
             else f"Refreshed ID token '{claim.value}' differs from the original "
             "ID token's (OIDC Core §12.2)"
         )
