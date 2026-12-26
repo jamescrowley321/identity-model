@@ -45,6 +45,9 @@ _NOW = 1_700_000_000.0
 _ORIGINAL_IAT = 1_699_999_000
 
 
+_TOO_BIG_FOR_FLOAT = 10**400
+"""A JSON integer no float can hold: not a NumericDate (RFC 7519 §2)."""
+
 _ABSENT = object()
 """An override that leaves the claim out; ``None`` is a JSON ``null`` claim."""
 
@@ -183,6 +186,11 @@ class TestCheckRefreshContinuity:
             (_refreshed(auth_time=True), RefreshContinuityClaim.AUTH_TIME),
             (_refreshed(auth_time=math.nan), RefreshContinuityClaim.AUTH_TIME),
             (_refreshed(auth_time=None), RefreshContinuityClaim.AUTH_TIME),
+            (_refreshed(iat=_TOO_BIG_FOR_FLOAT), RefreshContinuityClaim.IAT),
+            (
+                _refreshed(auth_time=_TOO_BIG_FOR_FLOAT),
+                RefreshContinuityClaim.AUTH_TIME,
+            ),
         ],
         ids=[
             "iss-differs",
@@ -203,6 +211,8 @@ class TestCheckRefreshContinuity:
             "auth-time-bool",
             "auth-time-nan",
             "auth-time-null",
+            "iat-too-big-for-float",
+            "auth-time-too-big-for-float",
         ],
     )
     def test_rejects_with_the_broken_claim(self, refreshed, claim):
@@ -245,6 +255,8 @@ class TestCheckRefreshContinuity:
             _original(auth_time=True),
             _original(auth_time=math.nan),
             _original(auth_time=None),
+            _original(iat=_TOO_BIG_FOR_FLOAT),
+            _original(auth_time=_TOO_BIG_FOR_FLOAT),
         ],
         ids=[
             "no-iss",
@@ -263,6 +275,8 @@ class TestCheckRefreshContinuity:
             "bool-auth-time",
             "nan-auth-time",
             "null-auth-time",
+            "too-big-iat",
+            "too-big-auth-time",
         ],
     )
     def test_original_claims_must_be_a_validated_id_token(self, original):
@@ -347,6 +361,28 @@ class TestValidateIdTokenClaimsWithOriginal:
             )
         assert _shape(exc_info.value) == _continuity_error(
             RefreshContinuityClaim.AUTH_TIME
+        )
+
+    @pytest.mark.parametrize(
+        "auth_time",
+        [math.nan, math.inf, _TOO_BIG_FOR_FLOAT],
+        ids=["nan", "inf", "too-big-for-float"],
+    )
+    def test_max_age_rejects_an_auth_time_that_is_not_a_numeric_date(self, auth_time):
+        # §3.1.3.7 step 12: a NaN would compare False and pass the freshness
+        # check; an int no float holds would raise OverflowError.
+        with pytest.raises(IdTokenValidationException) as exc_info:
+            validate_id_token_claims(
+                _refreshed(auth_time=auth_time),
+                "RS256",
+                client_id=_CLIENT_ID,
+                nonce=None,
+                now=_NOW,
+                max_age=60,
+            )
+        assert (type(exc_info.value), exc_info.value.message) == (
+            IdTokenValidationException,
+            "ID token missing required numeric 'auth_time' claim for max_age check",
         )
 
     def test_without_original_no_continuity_rule_runs(self):

@@ -462,12 +462,14 @@ def _audience_set(aud: object) -> frozenset[str] | None:
 def _is_numeric_date(value: object) -> TypeGuard[int | float]:
     # ``bool`` is a subclass of ``int`` — exclude it explicitly. NaN and the
     # infinities are not NumericDate values (RFC 7519 §2) and would make every
-    # comparison below meaningless.
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    # comparison below meaningless. An ``int`` too large for a float is not
+    # one either: ``math.isfinite`` would raise ``OverflowError`` on it.
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def require_original_claims(original_claims: object) -> None:
@@ -705,8 +707,9 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
     # §3.1.3.7 step 12 — ``auth_time`` freshness (only when ``max_age`` passed).
     if max_age is not None:
         auth_time = claims.get("auth_time")
-        # ``bool`` is a subclass of ``int`` — exclude it explicitly.
-        if isinstance(auth_time, bool) or not isinstance(auth_time, (int, float)):
+        # A NaN or infinite ``auth_time`` would make the comparison below
+        # pass whatever its age; only a NumericDate is checked.
+        if not _is_numeric_date(auth_time):
             raise IdTokenValidationException(
                 "ID token missing required numeric 'auth_time' claim for max_age check",
                 token_part="payload",
