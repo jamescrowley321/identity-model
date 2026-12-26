@@ -45,7 +45,8 @@ the standard JWT validation (signature via discovery/JWKS, `iss`, `aud`,
   `iss`, `sub` and `aud` (compared as a set), its `iat` must not be earlier
   than the original's, and if it carries `auth_time`, that must be the time
   of the original authentication: equal to the original's `auth_time`, or,
-  when the original has none, no later than the original's `iat`. A refresh
+  when the original has none, no later than the original's `iat` (a present
+  `"auth_time": null` fails). A refresh
   therefore cannot pass a `max_age` check as a new login (§12.2). `azp` is not
   compared: §12.2 sets no base rule for it. A broken rule raises
   `IdTokenRefreshContinuityError`, whose `claim` (a `RefreshContinuityClaim`)

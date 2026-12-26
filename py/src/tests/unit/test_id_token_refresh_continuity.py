@@ -45,6 +45,10 @@ _NOW = 1_700_000_000.0
 _ORIGINAL_IAT = 1_699_999_000
 
 
+_ABSENT = object()
+"""An override that leaves the claim out; ``None`` is a JSON ``null`` claim."""
+
+
 def _original(**overrides) -> dict:
     """The claims of the ID Token from the original authentication."""
     claims = {
@@ -56,7 +60,7 @@ def _original(**overrides) -> dict:
         "auth_time": _ORIGINAL_IAT,
     }
     claims.update(overrides)
-    return {k: v for k, v in claims.items() if v is not None}
+    return {k: v for k, v in claims.items() if v is not _ABSENT}
 
 
 def _refreshed(**overrides) -> dict:
@@ -70,7 +74,7 @@ def _refreshed(**overrides) -> dict:
         "auth_time": _ORIGINAL_IAT,
     }
     claims.update(overrides)
-    return claims
+    return {k: v for k, v in claims.items() if v is not _ABSENT}
 
 
 def _continuity_error(claim: RefreshContinuityClaim) -> tuple:
@@ -112,7 +116,7 @@ class TestCheckRefreshContinuity:
             _refreshed(),
             _refreshed(iat=_ORIGINAL_IAT),
             _refreshed(aud=[_CLIENT_ID]),
-            _refreshed(auth_time=None),
+            _refreshed(auth_time=_ABSENT),
             _refreshed(auth_time=float(_ORIGINAL_IAT)),
         ],
         ids=[
@@ -128,7 +132,7 @@ class TestCheckRefreshContinuity:
 
     @pytest.mark.parametrize(
         "auth_time",
-        [None, _ORIGINAL_IAT, _ORIGINAL_IAT - 3600, float(_ORIGINAL_IAT)],
+        [_ABSENT, _ORIGINAL_IAT, _ORIGINAL_IAT - 3600, float(_ORIGINAL_IAT)],
         ids=["absent", "at-original-iat", "before-original-iat", "float"],
     )
     def test_auth_time_bounded_by_original_iat_when_original_has_none(self, auth_time):
@@ -136,20 +140,20 @@ class TestCheckRefreshContinuity:
         # time, which cannot be later than the original token's ``iat``. With
         # no original ``auth_time`` to compare, that bound is what is provable.
         check_refresh_continuity(
-            _refreshed(auth_time=auth_time), _original(auth_time=None)
+            _refreshed(auth_time=auth_time), _original(auth_time=_ABSENT)
         )
 
     @pytest.mark.parametrize(
         "auth_time",
-        [_ORIGINAL_IAT + 1, _ORIGINAL_IAT + 600, "1699999000", True, math.nan],
-        ids=["one-second-after", "after", "string", "bool", "nan"],
+        [_ORIGINAL_IAT + 1, _ORIGINAL_IAT + 600, "1699999000", True, math.nan, None],
+        ids=["one-second-after", "after", "string", "bool", "nan", "null"],
     )
     def test_rejects_auth_time_after_original_iat_when_original_has_none(
         self, auth_time
     ):
         with pytest.raises(IdTokenRefreshContinuityError) as exc_info:
             check_refresh_continuity(
-                _refreshed(auth_time=auth_time), _original(auth_time=None)
+                _refreshed(auth_time=auth_time), _original(auth_time=_ABSENT)
             )
         assert _shape(exc_info.value) == _continuity_error(
             RefreshContinuityClaim.AUTH_TIME
@@ -178,6 +182,7 @@ class TestCheckRefreshContinuity:
             (_refreshed(auth_time="1699999000"), RefreshContinuityClaim.AUTH_TIME),
             (_refreshed(auth_time=True), RefreshContinuityClaim.AUTH_TIME),
             (_refreshed(auth_time=math.nan), RefreshContinuityClaim.AUTH_TIME),
+            (_refreshed(auth_time=None), RefreshContinuityClaim.AUTH_TIME),
         ],
         ids=[
             "iss-differs",
@@ -197,6 +202,7 @@ class TestCheckRefreshContinuity:
             "auth-time-string",
             "auth-time-bool",
             "auth-time-nan",
+            "auth-time-null",
         ],
     )
     def test_rejects_with_the_broken_claim(self, refreshed, claim):
@@ -223,14 +229,14 @@ class TestCheckRefreshContinuity:
     @pytest.mark.parametrize(
         "original",
         [
-            _original(iss=None),
+            _original(iss=_ABSENT),
             _original(iss=""),
-            _original(sub=None),
+            _original(sub=_ABSENT),
             _original(sub=""),
-            _original(aud=None),
+            _original(aud=_ABSENT),
             _original(aud=[]),
             _original(aud=[_CLIENT_ID, 7]),
-            _original(iat=None),
+            _original(iat=_ABSENT),
             _original(iat=True),
             _original(iat="1699999000"),
             _original(iat=math.nan),
@@ -238,6 +244,7 @@ class TestCheckRefreshContinuity:
             _original(auth_time="1699999000"),
             _original(auth_time=True),
             _original(auth_time=math.nan),
+            _original(auth_time=None),
         ],
         ids=[
             "no-iss",
@@ -255,6 +262,7 @@ class TestCheckRefreshContinuity:
             "string-auth-time",
             "bool-auth-time",
             "nan-auth-time",
+            "null-auth-time",
         ],
     )
     def test_original_claims_must_be_a_validated_id_token(self, original):
@@ -335,7 +343,7 @@ class TestValidateIdTokenClaimsWithOriginal:
                 nonce=None,
                 now=_NOW,
                 max_age=60,
-                original_claims=_original(auth_time=None),
+                original_claims=_original(auth_time=_ABSENT),
             )
         assert _shape(exc_info.value) == _continuity_error(
             RefreshContinuityClaim.AUTH_TIME
@@ -354,7 +362,7 @@ class TestValidateIdTokenClaimsWithOriginal:
     def test_bad_original_fails_before_any_claim_is_read(self):
         # A missing ``exp`` would otherwise raise IdTokenMissingClaimError.
         with pytest.raises(ConfigurationException):
-            self._validate(_refreshed(exp=None), _original(sub=None))
+            self._validate(_refreshed(exp=None), _original(sub=_ABSENT))
 
 
 def _manual_config(key_dict: dict) -> TokenValidationConfig:

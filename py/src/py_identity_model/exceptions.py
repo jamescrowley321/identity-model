@@ -367,8 +367,11 @@ class RefreshContinuityClaim(Enum):
     cannot be earlier than the original's."""
     AUTH_TIME = "auth_time"
     """Authentication time: if the refreshed ID Token carries ``auth_time``,
-    it MUST represent the time of the original authentication, so it equals
-    the original's. Checked only when both tokens carry it."""
+    it MUST represent the time of the original authentication: a NumericDate
+    equal to the original's ``auth_time`` or, when the original carried none,
+    no later than the original's ``iat``. A refreshed token that leaves the
+    claim out is not checked; a present non-NumericDate value (``null``
+    included) fails."""
 
 
 _CONTINUITY_KIND = {

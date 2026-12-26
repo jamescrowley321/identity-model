@@ -486,8 +486,8 @@ def require_original_claims(original_claims: object) -> None:
         and _audience_set(original_claims.get("aud")) is not None
         and _is_numeric_date(original_claims.get("iat"))
         and (
-            original_claims.get("auth_time") is None
-            or _is_numeric_date(original_claims.get("auth_time"))
+            "auth_time" not in original_claims
+            or _is_numeric_date(original_claims["auth_time"])
         )
     ):
         raise ConfigurationException(_ORIGINAL_CLAIMS_MESSAGE)
@@ -506,7 +506,8 @@ def check_refresh_continuity(
     of the original authentication: it must be a NumericDate equal to the
     original's ``auth_time`` or, when the original carried none, no later than
     the original's ``iat`` (that authentication happened before the original
-    token was issued). A refreshed token without ``auth_time`` passes. This
+    token was issued). A refreshed token that leaves ``auth_time`` out passes;
+    a present one that is not a NumericDate (``null`` included) fails. This
     keeps a refresh from presenting itself as a new login to a ``max_age``
     check.
     ``aud`` is compared as a set, whether either token carries a string or an
@@ -547,14 +548,15 @@ def check_refresh_continuity(
         raise IdTokenRefreshContinuityError(RefreshContinuityClaim.IAT)
     if iat < original_iat:
         raise IdTokenRefreshContinuityError(RefreshContinuityClaim.IAT)
-    auth_time = claims.get("auth_time")
-    if auth_time is None:
+    # A present ``auth_time`` (even a JSON ``null``) must be a NumericDate;
+    # only a token that leaves the claim out passes without the rule.
+    if "auth_time" not in claims:
         return
-    original_auth_time = original_claims.get("auth_time")
+    auth_time = claims["auth_time"]
     if not _is_numeric_date(auth_time):
         raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
-    if original_auth_time is not None:
-        if auth_time != original_auth_time:
+    if "auth_time" in original_claims:
+        if auth_time != original_claims["auth_time"]:
             raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
     # The original authentication happened no later than the original token
     # was issued, so a later ``auth_time`` cannot be that authentication's.
