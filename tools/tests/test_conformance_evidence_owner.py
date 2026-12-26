@@ -17,6 +17,7 @@ import fnmatch
 from pathlib import Path
 import re
 import shlex
+import subprocess
 
 import pytest
 import yaml
@@ -28,6 +29,11 @@ _README = _REPO_ROOT / "conformance" / "README.md"
 _RESULTS = "conformance/results"
 _RUNNER = "conformance/run_tests.py"
 _UPLOAD_ACTION = "actions/upload-artifact@"
+# The one directory an upload may name: a directory ships every file under it,
+# so `conformance/results/` would ship the committed evidence and `hosted/`.
+_LOGS_DIR = f"{_RESULTS}/logs/"
+# Shell operators that end one command and start the next.
+_SHELL_PUNCTUATION = ";&|()\n"
 _CLEAR_COMMITTED = f"rm -f {_RESULTS}/*-latest.json"
 _CATCH_ALL = f"{_RESULTS}/*-latest.json"
 _HARNESS_JOB = "conformance-harness"
@@ -58,30 +64,44 @@ def _workflow() -> dict:
     return yaml.safe_load(_WORKFLOW.read_text())
 
 
-def _argv(run: str) -> list[str]:
-    return shlex.split(run.replace("\\\n", " "))
+def _commands(run: str) -> list[list[str]]:
+    """The argv of every command in a step's ``run``, split on shell operators."""
+    lexer = shlex.shlex(
+        run.replace("\\\n", " "), posix=True, punctuation_chars=_SHELL_PUNCTUATION
+    )
+    lexer.whitespace = " \t"
+    lexer.whitespace_split = True
+    commands: list[list[str]] = [[]]
+    for token in lexer:
+        if set(token) <= set(_SHELL_PUNCTUATION):
+            commands.append([])
+        else:
+            commands[-1].append(token)
+    return [argv for argv in commands if argv]
 
 
-def _runner_output(step: dict) -> str | None:
-    """The ``--output`` of a step's ``run_tests.py`` invocation, if any."""
+def _runner_outputs(step: dict) -> list[str]:
+    """The ``--output`` of every ``run_tests.py`` invocation in a step."""
     run = step.get("run", "")
     if _RUNNER not in run:
-        return None
-    argv = _argv(run)
-    if _RUNNER not in argv:
-        return None
-    assert "--output" in argv, f"run_tests.py step without --output: {run!r}"
-    value_at = argv.index("--output") + 1
-    assert value_at < len(argv), f"run_tests.py step with an empty --output: {run!r}"
-    return argv[value_at]
+        return []
+    invocations = [argv for argv in _commands(run) if _RUNNER in argv]
+    # A runner named inside a quoted string or a substitution would not be
+    # counted as a writer: refuse the shape instead of under-counting it.
+    assert len(invocations) == run.count(_RUNNER), (
+        f"run_tests.py named outside a plain command: {run!r}"
+    )
+    outputs = []
+    for argv in invocations:
+        assert "--output" in argv, f"run_tests.py invocation without --output: {run!r}"
+        value_at = argv.index("--output") + 1
+        assert value_at < len(argv), f"run_tests.py with an empty --output: {run!r}"
+        outputs.append(argv[value_at])
+    return outputs
 
 
 def _outputs(job: dict) -> list[str]:
-    return [
-        out
-        for step in job.get("steps", [])
-        if (out := _runner_output(step)) is not None
-    ]
+    return [out for step in job.get("steps", []) for out in _runner_outputs(step)]
 
 
 def _upload_steps(job: dict) -> list[dict]:
@@ -100,15 +120,25 @@ def _upload_paths(job: dict) -> list[str]:
 
 
 def _evidence_paths(job: dict) -> list[str]:
-    """Uploaded paths that are files, not the ``logs/`` directory."""
+    """Uploaded paths that are files, not directories."""
     return [path for path in _upload_paths(job) if not path.endswith("/")]
 
 
+def _directory_paths(job: dict) -> list[str]:
+    return [path for path in _upload_paths(job) if path.endswith("/")]
+
+
 def _committed_evidence() -> set[str]:
-    return {
-        path.relative_to(_REPO_ROOT).as_posix()
-        for path in (_REPO_ROOT / _RESULTS).glob("*-latest.json")
-    }
+    """Tracked evidence only: a local harness run leaves untracked outputs."""
+    listed = subprocess.run(
+        ["git", "ls-files", "--", f"{_RESULTS}/*-latest.json"],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    # The pathspec glob crosses `/`; hosted/ belongs to conformance-hosted.yml.
+    return {path for path in listed if Path(path).parent.as_posix() == _RESULTS}
 
 
 def _evidence(plan: str) -> str:
@@ -164,14 +194,13 @@ def test_job_uploads_only_the_evidence_it_wrote(job_name: str) -> None:
     # Explicit names, no glob: a glob also matches the committed files of
     # every plan whose name fits it, whether or not this job ran that plan.
     assert sorted(_evidence_paths(job)) == sorted(wrote + reports)
+    assert _directory_paths(job) == [_LOGS_DIR]
 
 
 @pytest.mark.parametrize("job_name", sorted(set(_OWNERS.values())))
 def test_job_deletes_committed_evidence_before_its_first_plan(job_name: str) -> None:
     steps = _workflow()["jobs"][job_name]["steps"]
-    first_plan = next(
-        at for at, step in enumerate(steps) if _runner_output(step) is not None
-    )
+    first_plan = next(at for at, step in enumerate(steps) if _runner_outputs(step))
     clears = [
         step
         for step in steps[:first_plan]
@@ -201,6 +230,7 @@ def test_harness_job_uploads_only_its_own_prefixed_evidence() -> None:
     assert _outputs(job) == []
     assert len(_upload_steps(job)) == 1
     assert _evidence_paths(job) == [_HARNESS_EVIDENCE]
+    assert _directory_paths(job) == [_LOGS_DIR]
 
     others = {
         out for name, other in workflow["jobs"].items() for out in _outputs(other)
