@@ -7,7 +7,9 @@ Test infrastructure for running the [OpenID Foundation conformance suite](https:
 
 ## Architecture
 
-- **Conformance suite** — OIDF Java server + MongoDB + nginx (TLS termination)
+- **Conformance suite** — OIDF Java server + MongoDB + nginx (TLS termination),
+  pinned in `docker-compose.yml` to the release
+  `registry.gitlab.com/openid/conformance-suite:release-v5.3.6`
 - **RP harness** — Thin FastAPI app using py-identity-model's sync API
 - **Package RP harness** (`app_fastapi.py`, port 8889) — drives the real
   `fastapi_identity_model.build_oidc_router` through the same plans, one
@@ -287,7 +289,7 @@ validation, key rotation, scope handling, and userinfo.
 
 The Config RP certification plan contains exactly **6 tests**. This is the complete profile
 for our variant configuration, as defined by the conformance suite source
-([`OIDCCClientConfigTestPlan.java`](https://gitlab.com/openid/conformance-suite/-/blob/master/src/main/java/net/openid/conformance/openid/client/OIDCCClientConfigTestPlan.java))
+([`OIDCCClientConfigTestPlan.java`](https://gitlab.com/openid/conformance-suite/-/blob/release-v5.3.6/src/main/java/net/openid/conformance/openid/client/OIDCCClientConfigTestPlan.java))
 and the [OpenID Connect Conformance Profiles v3.0](https://openid.net/wordpress-content/uploads/2018/06/OpenID-Connect-Conformance-Profiles.pdf).
 
 #### Variant configuration
