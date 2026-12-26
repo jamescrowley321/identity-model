@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections import Counter
 import fnmatch
 from pathlib import Path
+import posixpath
 import re
 import shlex
 import subprocess
@@ -118,13 +119,40 @@ def _upload_paths(job: dict) -> list[str]:
     paths = []
     for step in _upload_steps(job):
         paths += [line.strip() for line in step["with"]["path"].splitlines()]
-    return [path for path in paths if path]
+    return [_normalize(path) for path in paths if path]
+
+
+def _normalize(path: str) -> str:
+    """One spelling per upload pattern, as @actions/glob resolves it.
+
+    `conformance//results/`, `./conformance/./results/` and `conformance/results`
+    name the same directory; a leading run of `!` negates when odd. The
+    trailing `/` directory marker is kept. A `..` hop is left unresolved, so
+    `_may_ship_results` fails closed on it.
+    """
+    body = path.lstrip("!")
+    negated = (len(path) - len(body)) % 2 == 1
+    if body and ".." not in body.split("/"):
+        is_dir = body.endswith("/")
+        body = posixpath.normpath(body)
+        # POSIX keeps a leading `//`; the glob treats it as `/`.
+        if body.startswith("//"):
+            body = "/" + body.lstrip("/")
+        if is_dir and not body.endswith("/"):
+            body += "/"
+    return ("!" if negated else "") + body
 
 
 def _may_ship_results(path: str) -> bool:
-    """Whether an upload path can match a file under ``conformance/results``."""
+    """Whether an upload path can match a file under ``conformance/results``.
+
+    An exclusion counts too, unless it only drops logs: `!<own evidence>`
+    stops a job shipping a file it wrote.
+    """
+    path = _normalize(path)
     if path.startswith("!"):
-        return False
+        excluded = path[1:]
+        return _may_ship_results(excluded) and not excluded.startswith(_LOGS_DIR)
     # Fail closed on a path this check cannot resolve statically: a `..` hop or
     # an expression other than the harness name can point anywhere.
     if ".." in Path(path).parts or "${{" in path.replace(_MATRIX_HARNESS, ""):
@@ -253,6 +281,18 @@ def test_every_job_uploads_only_the_evidence_it_wrote() -> None:
         # An absolute or home-relative path resolves outside the checkout check.
         "/home/runner/work/identity-model/identity-model/conformance/results/fapi2-rp-latest.json",
         "~/work/conformance/results/basic-rp-latest.json",
+        # Spellings @actions/glob resolves to the results directory.
+        "conformance//results/basic-rp-latest.json",
+        "conformance/./results/",
+        "./conformance/./results/",
+        ".//conformance/results/fapi2-rp-latest.json",
+        "conformance/results/.",
+        # An exclusion that stops a job shipping a file it wrote.
+        "!conformance/results/basic-rp-latest.json",
+        "!./conformance//results/",
+        "!!!conformance/results/fapi2-rp-latest.json",
+        # A double negation is an include.
+        "!!conformance/results/basic-rp-latest.json",
     ],
 )
 def test_upload_path_that_reaches_results_is_seen(path: str) -> None:
@@ -261,7 +301,12 @@ def test_upload_path_that_reaches_results_is_seen(path: str) -> None:
 
 @pytest.mark.parametrize(
     "path",
-    ["!conformance/results/logs/x", "py/coverage.xml", "conformance/*.log"],
+    [
+        "!conformance/results/logs/x",
+        "!./conformance//results/logs/",
+        "py/coverage.xml",
+        "conformance/*.log",
+    ],
 )
 def test_upload_path_outside_results_is_not_flagged(path: str) -> None:
     assert _may_ship_results(path) is False
