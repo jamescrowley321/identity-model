@@ -37,6 +37,7 @@ from starlette.concurrency import run_in_threadpool
 from py_identity_model import (
     AuthorizationCodeTokenRequest,
     AuthorizeCallbackResponse,
+    AuthorizeCallbackValidationResult,
     ClientAuthMethod,
     ClientRegistrationRequest,
     DiscoveryDocumentRequest,
@@ -1550,9 +1551,15 @@ def _handle_callback(request_url: str) -> HTMLResponse | JSONResponse:
     # Route this flow's logs to the test that started it (recovered via state).
     _set_active_test(session.profile, session.test_name)
 
-    # Validate state
+    # Validate state. An OP error response (RFC 6749 §4.1.2.1) is reported by
+    # the library as ERROR_RESPONSE before any state comparison; the flow was
+    # already matched by its state above, so it falls through to the OP-error
+    # branch and is recorded under the OP's error code.
     state_result = validate_authorize_callback_state(cb_response, session.state)
-    if not state_result.is_valid:
+    if (
+        not state_result.is_valid
+        and state_result.result is not AuthorizeCallbackValidationResult.ERROR_RESPONSE
+    ):
         session.result["status"] = "error"
         session.result["error"] = f"state_validation: {state_result.result.value}"
         logger.error("REJECTED: state validation failed: %s", state_result.result.value)
