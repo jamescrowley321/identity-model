@@ -463,8 +463,9 @@ HARNESS_COMPOSE = $(CONFORMANCE_COMPOSE) -f conformance/docker-compose.$(HARNESS
 .PHONY: conformance-test
 conformance-test: $(if $(filter py,$(HARNESS)),$(if $(HOSTED),,conformance-up)) ## Run conformance tests (HARNESS=py|go|rust, default py; HOSTED=1 for hosted suite)
 ifeq ($(HARNESS),py)
-	@if [ -n "$$PLANS" ]; then echo "PLANS is for HARNESS=go|rust; the py harness runs basic-rp config-rp form-post-basic-rp (Dynamic/logout: make conformance-test-dynamic-logout)"; exit 1; fi
+	@if [ -n "$$PLANS" ]; then echo "PLANS is for HARNESS=go|rust; the py harness runs basic-rp config-rp form-post-basic-rp, plus refresh-token-rp on the local suite only (Dynamic/logout: make conformance-test-dynamic-logout)"; exit 1; fi
 ifdef HOSTED
+	@# refresh-token-rp is local-suite only: its hosted run is not wired yet.
 	$(UVCONF) python conformance/run_tests.py --plan basic-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/basic-rp-latest.json --export-zip conformance/results/hosted/basic-rp-export.zip --rp-logs-zip conformance/results/hosted/basic-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
 	$(UVCONF) python conformance/run_tests.py --plan config-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/config-rp-latest.json --export-zip conformance/results/hosted/config-rp-export.zip --rp-logs-zip conformance/results/hosted/config-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
 	$(UVCONF) python conformance/run_tests.py --plan form-post-basic-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/form-post-basic-rp-latest.json --export-zip conformance/results/hosted/form-post-basic-rp-export.zip --rp-logs-zip conformance/results/hosted/form-post-basic-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
@@ -473,6 +474,7 @@ else
 	$(UVCONF) python conformance/run_tests.py --plan basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/basic-rp-latest.json --verbose
 	$(UVCONF) python conformance/run_tests.py --plan config-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/config-rp-latest.json --verbose
 	$(UVCONF) python conformance/run_tests.py --plan form-post-basic-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/form-post-basic-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan refresh-token-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/refresh-token-rp-latest.json --verbose
 	@echo "Conformance tests complete. Results in conformance/results/"
 endif
 else

@@ -110,6 +110,7 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `basic-rp` | `configs/basic-rp.json` | Basic RP certification (code flow, client_secret_basic) |
 | `config-rp` | `configs/config-rp.json` | Config RP certification (discovery-based config) |
 | `form-post-basic-rp` | `configs/form-post-basic-rp.json` | Basic RP with `form_post` response mode |
+| `refresh-token-rp` | `configs/refresh-token-rp.json` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
 | `fapi2-rp` | `configs/fapi2-rp.json` | FAPI 2.0 Security Profile RP (PAR + PKCE S256 + private_key_jwt + DPoP + RFC 9207 `iss`) |
 | `fapi2-mtls-rp` | `configs/fapi2-mtls-rp.json` | FAPI 2.0 Security Profile RP, mTLS variant (`self_signed_tls_client_auth` + certificate-bound tokens) |
 | `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP (JARM signed authorization responses) |
@@ -121,7 +122,7 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `backchannel-logout-rp` | `configs/backchannel-logout-rp.json` | Back-Channel Logout RP |
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
-basic, config and form-post plans (`conformance` job), the three FAPI 2.0 plans
+basic, config, form-post and refresh-token plans (`conformance` job), the three FAPI 2.0 plans
 (`conformance-fapi2` job), the dynamic and two logout plans
 (`conformance-dynamic-logout` job, locally `make
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
@@ -147,7 +148,7 @@ other jobs' plans.
 
 | Job (`conformance.yml`) | Artifact | Files |
 |---|---|---|
-| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp` (`-latest.json` and `-report.zip`) |
+| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp` (`-latest.json` and `-report.zip`) |
 | `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-message-signing-rp` |
 | `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
 | `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
@@ -155,6 +156,22 @@ other jobs' plans.
 
 `conformance/results/hosted/` belongs to `conformance-hosted.yml`; no job of
 the local workflow uploads it.
+
+### Refresh token coverage
+
+`refresh-token-rp` runs `oidcc-client-refreshtoken-test-plan` (code flow,
+static client, `client_secret_basic`). The harness exchanges the code,
+validates the ID Token, refreshes (RFC 6749 §6), and validates the refreshed
+ID Token with `validate_id_token(..., nonce=RefreshNonce(original),
+original_claims=<original claims>)` before it calls UserInfo with the
+refreshed access token. A rejected refresh means no UserInfo call, which is
+what the two negative modules wait for.
+
+| Module | Expect | Reason | Why |
+|---|---|---|---|
+| `oidcc-client-test-refresh-token` | accept | — | §12.2 continuity holds; UserInfo runs with the refreshed token |
+| `oidcc-client-test-refresh-token-invalid-issuer` | reject | `invalid_issuer` | The suite appends `1` to `iss`. The §3.1.3.7 step 2 issuer check rejects it before the §12.2 continuity check runs |
+| `oidcc-client-test-refresh-token-invalid-sub` | reject | `invalid_subject` | The suite appends `1` to `sub`; `IdTokenRefreshContinuityError` (`RefreshContinuityClaim.SUB`, §12.2) |
 
 ### Logout coverage
 

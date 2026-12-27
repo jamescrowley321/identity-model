@@ -59,6 +59,7 @@ from py_identity_model.exceptions import (
     FailedResponseAccessError,
     IdTokenMissingClaimError,
     IdTokenNonceError,
+    IdTokenRefreshContinuityError,
     IdTokenRequiredClaim,
     InvalidArgumentError,
     InvalidArgumentKind,
@@ -71,6 +72,7 @@ from py_identity_model.exceptions import (
     ProtocolParameterError,
     ProtocolParameterErrorReason,
     PyIdentityModelException,
+    RefreshContinuityClaim,
     RequestObjectError,
     RequestObjectErrorKind,
     SignatureVerificationException,
@@ -115,6 +117,7 @@ _SAMPLES: dict[type[BaseException], Callable[[Any], BaseException]] = {
     UntrustedAudienceException: lambda cls: cls("untrusted", ["other-client"]),
     IdTokenMissingClaimError: lambda cls: cls(IdTokenRequiredClaim.IAT),
     IdTokenNonceError: lambda cls: cls("nonce mismatch"),
+    IdTokenRefreshContinuityError: lambda cls: cls(RefreshContinuityClaim.SUB),
     CertificateBindingError: lambda cls: cls(CertificateBindingErrorKind.MISMATCH),
     AccessTokenTypeError: lambda cls: cls(AccessTokenTypeErrorKind.DPOP_PROOF),
     NetworkException: lambda cls: cls(

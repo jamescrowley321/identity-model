@@ -1,0 +1,38 @@
+{
+  "plan": "refresh-token-rp",
+  "harness": "py",
+  "plan_id": "NQgPNQGaB2yKj",
+  "suite_url": "https://localhost.emobix.co.uk:8443",
+  "results": [
+    {
+      "test": "oidcc-client-test-refresh-token",
+      "status": "PASSED",
+      "test_id": "Z4GG0KKRhnOiEmN",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Z4GG0KKRhnOiEmN",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-refresh-token-invalid-issuer",
+      "status": "PASSED",
+      "test_id": "9utFtd6LlL3fvMa",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=9utFtd6LlL3fvMa",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-refresh-token-invalid-sub",
+      "status": "PASSED",
+      "test_id": "1WyZuBya65GWgBs",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=1WyZuBya65GWgBs",
+      "detail": ""
+    }
+  ],
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "warning": 0,
+    "failed": 0,
+    "review": 0,
+    "skipped": 0
+  },
+  "all_passed": true
+}

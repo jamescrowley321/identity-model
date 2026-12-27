@@ -20,6 +20,10 @@ rules that make an ID Token an ID Token:
   ``nonce`` is then rejected. ``RefreshNonce(original)`` marks an ID Token
   from a refresh, whose ``nonce`` may be absent but, if present, must equal
   the original (§12.2).
+* Refresh continuity, when the caller passes the original ID Token's claims
+  as ``original_claims``: the refreshed token keeps the original ``iss``,
+  ``sub`` and ``aud``, its ``iat`` is not earlier than the original's, and a
+  present ``auth_time`` is the original's (§12.2).
 * ``auth_time`` freshness against ``max_age`` (§3.1.3.7 step 12).
 * ``at_hash`` / ``c_hash`` token/code binding for the hybrid and
   authorization-code flows (§3.3.2.11).
@@ -33,19 +37,23 @@ layer, not here.
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 import dataclasses
 import hashlib
 import hmac
+import math
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 from ..exceptions import (
     AzpRequiresClientIdError,
     ConfigurationException,
     IdTokenMissingClaimError,
     IdTokenNonceError,
+    IdTokenRefreshContinuityError,
     IdTokenRequiredClaim,
     IdTokenValidationException,
+    RefreshContinuityClaim,
     TokenValidationErrorKind,
     UntrustedAudienceException,
 )
@@ -434,6 +442,130 @@ def _check_nonce(claims: dict, nonce: str | RefreshNonce | None) -> None:
         )
 
 
+_ORIGINAL_CLAIMS_MESSAGE = (
+    "original_claims must be the validated claims of the original ID Token: "
+    "non-empty string 'iss' and 'sub', a non-empty string or list of strings "
+    "'aud', a numeric 'iat', and a numeric 'auth_time' if present"
+)
+
+
+def _audience_set(aud: object) -> frozenset[str] | None:
+    """``aud`` as a set of strings (§2: a string or an array of strings), or
+    ``None`` when it is neither or is empty."""
+    if isinstance(aud, str):
+        return frozenset({aud}) if aud else None
+    if isinstance(aud, list) and aud and all(isinstance(a, str) for a in aud):
+        return frozenset(aud)
+    return None
+
+
+def _is_numeric_date(value: object) -> TypeGuard[int | float]:
+    # ``bool`` is a subclass of ``int`` — exclude it explicitly. NaN and the
+    # infinities are not NumericDate values (RFC 7519 §2) and would make every
+    # comparison below meaningless. An ``int`` too large for a float is not
+    # one either: ``math.isfinite`` would raise ``OverflowError`` on it.
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def require_original_claims(original_claims: object) -> None:
+    """Reject ``original_claims`` that are not an original ID Token's claims.
+
+    Raised before any claim of the refreshed token is read, so a caller that
+    passes the wrong value learns it as a :class:`ConfigurationException`
+    rather than as a continuity failure.
+    """
+    if not (
+        isinstance(original_claims, Mapping)
+        and isinstance(original_claims.get("iss"), str)
+        and original_claims.get("iss")
+        and isinstance(original_claims.get("sub"), str)
+        and original_claims.get("sub")
+        and _audience_set(original_claims.get("aud")) is not None
+        and _is_numeric_date(original_claims.get("iat"))
+        and (
+            "auth_time" not in original_claims
+            or _is_numeric_date(original_claims["auth_time"])
+        )
+    ):
+        raise ConfigurationException(_ORIGINAL_CLAIMS_MESSAGE)
+
+
+def check_refresh_continuity(
+    claims: Mapping[str, object], original_claims: Mapping[str, object]
+) -> None:
+    """Check a refreshed ID Token against the original one (OIDC Core §12.2).
+
+    §12.2: an ID Token returned by a refresh MUST have the same ``iss``,
+    ``sub`` and ``aud`` as the ID Token issued at the original authentication,
+    and its ``iat`` MUST represent the time the new token was issued, so it
+    cannot be earlier than the original's (the same second is accepted).
+    If the refreshed token carries ``auth_time``, it MUST represent the time
+    of the original authentication: it must be a NumericDate equal to the
+    original's ``auth_time`` or, when the original carried none, no later than
+    the original's ``iat`` (that authentication happened before the original
+    token was issued). A refreshed token that leaves ``auth_time`` out passes;
+    a present one that is not a NumericDate (``null`` included) fails. This
+    keeps a refresh from presenting itself as a new login to a ``max_age``
+    check.
+    ``aud`` is compared as a set, whether either token carries a string or an
+    array. Rules run in that order: ``iss``, ``sub``, ``aud``, ``iat``,
+    ``auth_time``.
+
+    ``azp`` is not compared: §12.2 makes no base requirement on it (it allows
+    extensions to specify one).
+
+    This checks continuity only. Validate ``claims`` as an ID Token too
+    (signature, ``iss``, ``aud``, ``exp``, the profile rules): pass
+    ``original_claims=`` to ``validate_id_token``, which does both. The
+    §12.2 ``nonce`` rule is :class:`RefreshNonce`.
+
+    Args:
+        claims: The claims of the ID Token returned by the refresh.
+        original_claims: The validated claims of the ID Token from the
+            original authentication.
+
+    Raises:
+        ConfigurationException: If ``original_claims`` is not a mapping with
+            non-empty string ``iss`` and ``sub``, a non-empty string or list
+            of strings ``aud``, a numeric ``iat``, and a numeric
+            ``auth_time`` if it has one.
+        IdTokenRefreshContinuityError: If a continuity rule fails; its
+            ``claim`` names the rule.
+    """
+    require_original_claims(original_claims)
+    for claim in (RefreshContinuityClaim.ISS, RefreshContinuityClaim.SUB):
+        value = claims.get(claim.value)
+        if not isinstance(value, str) or value != original_claims[claim.value]:
+            raise IdTokenRefreshContinuityError(claim)
+    if _audience_set(claims.get("aud")) != _audience_set(original_claims["aud"]):
+        raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUD)
+    iat = claims.get("iat")
+    original_iat = original_claims["iat"]
+    if not (_is_numeric_date(iat) and _is_numeric_date(original_iat)):
+        raise IdTokenRefreshContinuityError(RefreshContinuityClaim.IAT)
+    if iat < original_iat:
+        raise IdTokenRefreshContinuityError(RefreshContinuityClaim.IAT)
+    # A present ``auth_time`` (even a JSON ``null``) must be a NumericDate;
+    # only a token that leaves the claim out passes without the rule.
+    if "auth_time" not in claims:
+        return
+    auth_time = claims["auth_time"]
+    if not _is_numeric_date(auth_time):
+        raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
+    if "auth_time" in original_claims:
+        if auth_time != original_claims["auth_time"]:
+            raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
+    # The original authentication happened no later than the original token
+    # was issued, so a later ``auth_time`` cannot be that authentication's.
+    elif auth_time > original_iat:
+        raise IdTokenRefreshContinuityError(RefreshContinuityClaim.AUTH_TIME)
+
+
 def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knobs
     claims: dict,
     header_alg: str | None,
@@ -449,6 +581,7 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
     max_age: int | None = None,
     leeway: float = 0.0,
     now: float | None = None,
+    original_claims: Mapping[str, object] | None = None,
 ) -> None:
     """Validate the ID-Token-specific claim rules (OIDC Core §3.1.3.7 / §3.3.2.11).
 
@@ -512,6 +645,15 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
         leeway: Clock-skew tolerance (seconds) applied to the ``max_age`` check.
         now: Current POSIX time (seconds), injected for deterministic tests.
             Defaults to :func:`time.time` when omitted.
+        original_claims: For an ID Token returned by a refresh, the validated
+            claims of the ID Token from the original authentication. When
+            provided, the refreshed token MUST keep its ``iss``, ``sub`` and
+            ``aud``, its ``iat`` MUST NOT be earlier, and a present
+            ``auth_time`` MUST be the original authentication's time: equal
+            to the original's ``auth_time``, or no later than the original's
+            ``iat`` when it has none (§12.2; see
+            :func:`check_refresh_continuity`). Checked after ``sub`` and
+            before the audience and ``max_age`` rules.
 
     Raises:
         AzpRequiresClientIdError: If ``validate_azp`` is set without a
@@ -521,6 +663,8 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
         UntrustedAudienceException: If ``aud`` carries a value that is neither
             ``client_id`` nor in ``trusted_audiences`` (§3.1.3.7 step 3).
         IdTokenMissingClaimError: If ``exp`` or ``iat`` is absent (§2).
+        IdTokenRefreshContinuityError: If ``original_claims`` is provided and
+            the token breaks §12.2 continuity with it.
         IdTokenValidationException: If ``aud`` is absent, ``null`` or holds
             only empty strings (§2), or any other ID-Token profile rule is
             violated.
@@ -528,6 +672,8 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
     # §3.1.3.7 step 5 needs a client_id to compare ``azp`` with.
     check_azp_config(client_id, validate_azp)
     require_nonce_argument(nonce)
+    if original_claims is not None:
+        require_original_claims(original_claims)
 
     # §2 — ``exp`` and ``iat`` are REQUIRED. Standard JWT validation checks
     # their values only when present.
@@ -543,6 +689,12 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
             token_part="payload",
         )
 
+    # §12.2 — a refreshed token keeps the original ``iss``/``sub``/``aud``
+    # and ``auth_time``; run before ``max_age`` so a reset ``auth_time``
+    # cannot pass the freshness check.
+    if original_claims is not None:
+        check_refresh_continuity(claims, original_claims)
+
     # §3.1.3.7 step 3 — reject audiences the client does not trust.
     _reject_untrusted_audiences(claims, client_id, trusted_audiences)
 
@@ -555,8 +707,9 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
     # §3.1.3.7 step 12 — ``auth_time`` freshness (only when ``max_age`` passed).
     if max_age is not None:
         auth_time = claims.get("auth_time")
-        # ``bool`` is a subclass of ``int`` — exclude it explicitly.
-        if isinstance(auth_time, bool) or not isinstance(auth_time, (int, float)):
+        # A NaN or infinite ``auth_time`` would make the comparison below
+        # pass whatever its age; only a NumericDate is checked.
+        if not _is_numeric_date(auth_time):
             raise IdTokenValidationException(
                 "ID token missing required numeric 'auth_time' claim for max_age check",
                 token_part="payload",
@@ -592,8 +745,10 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
 __all__ = [
     "RefreshNonce",
     "check_azp_config",
+    "check_refresh_continuity",
     "find_untrusted_audiences",
     "require_issuer_without_discovery",
     "require_nonce_argument",
+    "require_original_claims",
     "validate_id_token_claims",
 ]

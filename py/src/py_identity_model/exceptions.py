@@ -72,6 +72,7 @@ class TokenValidationErrorKind(Enum):
     NONCE = "nonce_mismatch"
     AT_HASH = "invalid_at_hash"
     C_HASH = "invalid_c_hash"
+    AUTH_TIME = "invalid_auth_time"
 
 
 class TokenValidationException(ValidationException):
@@ -349,6 +350,64 @@ class IdTokenNonceError(IdTokenValidationException):
 
     def __init__(self, message: str) -> None:
         super().__init__(message, token_part="payload")
+
+
+class RefreshContinuityClaim(Enum):
+    """An ID Token claim OpenID Connect Core 1.0 §12.2 requires a refreshed
+    ID Token to carry over from the ID Token of the original authentication."""
+
+    ISS = "iss"
+    """Issuer: MUST be the same as in the original ID Token."""
+    SUB = "sub"
+    """Subject: MUST be the same as in the original ID Token."""
+    AUD = "aud"
+    """Audience: MUST be the same as in the original ID Token."""
+    IAT = "iat"
+    """Issued at: MUST represent the time the new ID Token is issued, so it
+    cannot be earlier than the original's."""
+    AUTH_TIME = "auth_time"
+    """Authentication time: if the refreshed ID Token carries ``auth_time``,
+    it MUST represent the time of the original authentication: a NumericDate
+    equal to the original's ``auth_time`` or, when the original carried none,
+    no later than the original's ``iat``. A refreshed token that leaves the
+    claim out is not checked; a present non-NumericDate value (``null``
+    included) fails."""
+
+
+_CONTINUITY_KIND = {
+    RefreshContinuityClaim.ISS: TokenValidationErrorKind.ISSUER,
+    RefreshContinuityClaim.SUB: TokenValidationErrorKind.SUBJECT,
+    RefreshContinuityClaim.AUD: TokenValidationErrorKind.AUDIENCE,
+    RefreshContinuityClaim.IAT: TokenValidationErrorKind.ISSUED_AT,
+    RefreshContinuityClaim.AUTH_TIME: TokenValidationErrorKind.AUTH_TIME,
+}
+
+
+class IdTokenRefreshContinuityError(IdTokenValidationException):
+    """Raised when an ID Token returned by a refresh breaks continuity with
+    the ID Token of the original authentication (OpenID Connect Core 1.0
+    §12.2). ``claim`` says which rule failed; ``details["claim"]`` carries its
+    name, and ``validation_kind`` the matching :class:`TokenValidationErrorKind`.
+    """
+
+    def __init__(self, claim: RefreshContinuityClaim) -> None:
+        self.claim = claim
+        message = (
+            "Refreshed ID token 'iat' is earlier than the original ID token's "
+            "'iat' (OIDC Core §12.2)"
+            if claim is RefreshContinuityClaim.IAT
+            else "Refreshed ID token 'auth_time' is not the time of the original "
+            "authentication (OIDC Core §12.2)"
+            if claim is RefreshContinuityClaim.AUTH_TIME
+            else f"Refreshed ID token '{claim.value}' differs from the original "
+            "ID token's (OIDC Core §12.2)"
+        )
+        super().__init__(
+            message,
+            token_part="payload",
+            details={"claim": claim.value},
+            validation_kind=_CONTINUITY_KIND[claim],
+        )
 
 
 class LogoutStateValidationException(ValidationException):

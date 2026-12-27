@@ -38,6 +38,7 @@ OIDF_RP_PLANS = [
     "dynamic-rp",
     "rpinitiated-logout-rp",
     "backchannel-logout-rp",
+    "refresh-token-rp",
 ]
 HARNESS_PLANS = harness_plans()
 PLAN_CONFIG = {
@@ -173,9 +174,14 @@ def test_parse_plan_list(spec, plans):
     assert parse_plan_list(spec) == plans
 
 
-def test_python_default_plans_are_the_basic_trio():
+def test_python_default_plans_are_the_local_four():
     assert resolve_plans(Harness.PY, "") == list(DEFAULT_PY_PLANS)
-    assert list(DEFAULT_PY_PLANS) == ["basic-rp", "config-rp", "form-post-basic-rp"]
+    assert list(DEFAULT_PY_PLANS) == [
+        "basic-rp",
+        "config-rp",
+        "form-post-basic-rp",
+        "refresh-token-rp",
+    ]
 
 
 def test_python_runs_any_named_harness_plan():
