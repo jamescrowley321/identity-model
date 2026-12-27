@@ -282,6 +282,33 @@
       }
     },
     {
+      "name": "check_token_kind",
+      "python": "TokenValidationConfig.check_token_kind",
+      "required": "optional",
+      "default": true,
+      "missing": "A typ header that names another kind of JWT, and a Logout Token's events claim, are refused.",
+      "spec": [
+        {
+          "ref": "RFC 8725 §3.12",
+          "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.12"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "The typ check has no switch, and events is not looked at.",
+        "issues": [
+          1371
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "The typ check has no switch, and events is not looked at.",
+        "issues": [
+          1371
+        ]
+      }
+    },
+    {
       "name": "required claims",
       "python": "TokenValidationConfig.options['require']",
       "required": "optional",

@@ -1419,9 +1419,37 @@ accepted as an access token. 5.0 rejects a `typ` of `token-introspection+jwt`,
 `TokenValidationException` whose `kind` names the type: resource servers "MUST
 therefore check the typ JWT header value of received JWT-encoded access
 tokens" (RFC 9701 §8.1). Access tokens with `typ` `at+jwt` or `JWT`, or with
-no `typ`, are accepted as before, and `validate_id_token` and
-`validate_logout_token` are unchanged. The FastAPI middleware answers these
+no `typ`, are accepted as before. The FastAPI middleware answers these
 tokens with `401`.
+
+### Each validator refuses the other kinds of token ([#1371](https://github.com/jamescrowley321/identity-model/issues/1371))
+
+One issuer signs ID Tokens, Logout Tokens and access tokens with the same keys,
+and RFC 8725 §3.12 says their validation rules "MUST be written such that they
+are mutually exclusive". In 4.x they were not. In 5.0, sync and async:
+
+| Function | Now also refuses | Exception |
+|---|---|---|
+| `validate_id_token` | A `typ` of `at+jwt`, `logout+jwt` or another kind in the section above, and any Logout Token (recognised by its `events` claim) | `IdTokenValidationException` |
+| `validate_logout_token` | The same `typ` values, except `logout+jwt` | `LogoutTokenValidationException` |
+| `validate_token` | A Logout Token whose `typ` does not say it is one | `TokenValidationException` |
+
+Each has the `validation_kind` `TokenValidationErrorKind.TOKEN_TYPE`, and
+`AccessTokenTypeError` now has it too. ID Tokens and Logout Tokens with `typ`
+`JWT`, an unknown `typ` or none are accepted as before.
+
+No code change is needed when each function gets its own kind of token. If you
+passed an access token to `validate_id_token`, call `validate_token`. If your
+provider sends a wrong `typ`, turn the checks off for that provider:
+
+```python
+config = TokenValidationConfig(
+    perform_disco=True,
+    audience=CLIENT_ID,
+    issuer=ISSUER,
+    check_token_kind=False,  # a token of another kind is then accepted
+)
+```
 
 ### Access tokens require `exp` and `iat` ([#1127](https://github.com/jamescrowley321/identity-model/issues/1127))
 

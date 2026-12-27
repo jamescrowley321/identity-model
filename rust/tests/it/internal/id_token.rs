@@ -1,6 +1,6 @@
 //! Rust executor for the shared ID-Token profile spec vectors.
 //!
-//! Drives every vector in `spec/vectors/id-token.json` (every case, `IDT-001`..`IDT-019`)
+//! Drives every vector in `spec/vectors/id-token.json` (every case, `IDT-001`..`IDT-022`)
 //! through the pure [`rs_identity_model::validate_id_token_claims`] — the same
 //! language-neutral vector set the Python
 //! (`py/src/tests/unit/test_id_token_internal.py`) and Go runners execute —
@@ -75,6 +75,11 @@ struct Input {
     /// `None`, exercising the `alg_required` fail-closed path.
     #[serde(default)]
     header_alg: Option<String>,
+    /// The JOSE-header `typ`; absent means none. The validator does not take it
+    /// yet (#1371).
+    #[allow(dead_code)]
+    #[serde(default)]
+    header_typ: Option<String>,
     #[serde(default)]
     client_id: Option<String>,
     /// Additional audiences the client trusts besides its `client_id`
@@ -122,6 +127,23 @@ struct Expect {
     #[serde(default)]
     claim: String,
 }
+
+/// Reject vectors, by label, that `validate_id_token_claims` does not meet yet:
+/// another kind of JWT is accepted as an ID Token (RFC 8725 §3.12, #1371). Each
+/// still runs and must still be accepted, so the test fails once the gap closes
+/// and the vector must then be claimed with its reason.
+const KNOWN_GAPS: &[&str] = &[
+    "IDT-021 (logout token without an explicit typ)",
+    "IDT-021 (logout token presented as a refreshed ID Token)",
+    "IDT-022 (access token)",
+    "IDT-022 (access token, media type form)",
+    "IDT-022 (logout token)",
+    "IDT-022 (introspection response)",
+    "IDT-022 (security event token)",
+    "IDT-022 (DPoP proof)",
+    "IDT-022 (request object)",
+    "IDT-022 (client assertion)",
+];
 
 // ── Canonical-reason mapping ────────────────────────────────────────────────
 
@@ -265,6 +287,12 @@ fn spec_id_token_internal() {
             );
 
             match vector.expect.outcome.as_str() {
+                "reject" if KNOWN_GAPS.contains(&label.as_str()) => {
+                    assert!(
+                        result.is_ok(),
+                        "{label}: known gap now rejects with {result:?}: claim the vector"
+                    );
+                }
                 "accept" => {
                     result.unwrap_or_else(|e| panic!("{label}: expected accept, got: {e}"));
                 }

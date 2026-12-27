@@ -31,9 +31,11 @@ from ..exceptions import (
     DiscoveryMissingFieldsError,
     DiscoveryParseError,
     DiscoveryValidationError,
+    IdTokenValidationException,
     InvalidIssuerException,
     JwksException,
     JwksValidationError,
+    LogoutTokenValidationException,
     PyIdentityModelException,
     SignatureVerificationException,
     TokenValidationErrorKind,
@@ -41,6 +43,7 @@ from ..exceptions import (
 )
 from ..logging_config import logger
 from ..logging_utils import redact_token
+from ..oidc_constants import Events
 
 
 _DISCOVERY_FAILURE_TYPES: dict[DiscoveryErrorKind, type[PyIdentityModelException]] = {
@@ -338,6 +341,103 @@ def _require_discovery_issuer_listed(
 
 _MEDIA_TYPE_PREFIX = "application/"
 
+# RFC 9068 §2.1: the typ of a JWT access token.
+_ACCESS_TOKEN_TYPE = "at+jwt"  # a media type, not a secret
+
+# The typ values that name a JWT which is not an ID Token.
+_NOT_ID_TOKEN_TYPES = frozenset(
+    {_ACCESS_TOKEN_TYPE, *(kind.value for kind in AccessTokenTypeErrorKind)}
+)
+# The same for a Logout Token, whose own typ is logout+jwt (Back-Channel
+# Logout 1.0 §2.4).
+_NOT_LOGOUT_TOKEN_TYPES = _NOT_ID_TOKEN_TYPES - {AccessTokenTypeErrorKind.LOGOUT.value}
+
+
+def _unverified_media_type(jwt: str) -> str | None:
+    """The ``typ`` header, lowercased and without ``application/``.
+
+    ``typ`` is a media type, compared case-insensitively, whose
+    ``application/`` prefix may be left out (RFC 7515 §4.1.9). ``None`` when it
+    is absent, is not a string, or the header cannot be read: such a header
+    fails when the token is decoded. The value is unverified, so it may only be
+    used to refuse a token.
+    """
+    try:
+        typ = get_unverified_header(jwt).get("typ")
+    except PyJWTError:
+        return None
+    if not isinstance(typ, str):
+        return None
+    return typ.lower().removeprefix(_MEDIA_TYPE_PREFIX)
+
+
+def reject_non_id_token_type(jwt: str) -> None:
+    """Reject a JWT whose ``typ`` header names a kind other than an ID Token.
+
+    RFC 8725 §3.12: the validation rules for the kinds of JWT one issuer signs
+    "MUST be written such that they are mutually exclusive". OIDC Core defines
+    no ``typ`` for an ID Token, so ``JWT``, any unknown value and none pass.
+
+    Raises:
+        IdTokenValidationException: If ``typ`` names another JWT kind.
+    """
+    media_type = _unverified_media_type(jwt)
+    if media_type in _NOT_ID_TOKEN_TYPES:
+        raise IdTokenValidationException(
+            f"JWT typ '{media_type}' is not an ID Token (RFC 8725 §3.12)",
+            token_part="header",
+            details={"typ": media_type},
+            validation_kind=TokenValidationErrorKind.TOKEN_TYPE,
+        )
+
+
+def reject_non_logout_token_type(jwt: str) -> None:
+    """Reject a JWT whose ``typ`` header names a kind other than a Logout Token.
+
+    RFC 8725 §3.12, as for :func:`reject_non_id_token_type`. ``logout+jwt`` is
+    only RECOMMENDED (Back-Channel Logout 1.0 §2.4), and requiring it "will
+    break most existing deployments" (§4.1), so ``JWT``, any unknown value and
+    none pass.
+
+    Raises:
+        LogoutTokenValidationException: If ``typ`` names another JWT kind.
+    """
+    media_type = _unverified_media_type(jwt)
+    if media_type in _NOT_LOGOUT_TOKEN_TYPES:
+        raise LogoutTokenValidationException(
+            f"JWT typ '{media_type}' is not a Logout Token (RFC 8725 §3.12)",
+            token_part="header",
+            details={"typ": media_type},
+            validation_kind=TokenValidationErrorKind.TOKEN_TYPE,
+        )
+
+
+def has_logout_event(claims: dict) -> bool:
+    """Whether ``events`` marks the claims as a Logout Token's.
+
+    Back-Channel Logout 1.0 §2.4: the back-channel logout member "declares that
+    the JWT is a Logout Token". It is how a Logout Token with no explicit
+    ``typ`` is recognised.
+    """
+    events = claims.get("events")
+    return isinstance(events, dict) and Events.BACK_CHANNEL_LOGOUT.value in events
+
+
+def reject_logout_token_as_access_token(claims: dict) -> None:
+    """Reject a Logout Token presented as an access token (RFC 8725 §3.12).
+
+    Raises:
+        TokenValidationException: If ``events`` has the back-channel logout
+            member.
+    """
+    if has_logout_event(claims):
+        raise TokenValidationException(
+            "JWT with the back-channel logout event is a Logout Token, "
+            "not an access token (RFC 8725 §3.12)",
+            token_part="payload",
+            validation_kind=TokenValidationErrorKind.TOKEN_TYPE,
+        )
+
 
 def reject_non_access_token_type(jwt: str) -> None:
     """Reject a JWT whose ``typ`` header names a kind other than an access token.
@@ -352,13 +452,7 @@ def reject_non_access_token_type(jwt: str) -> None:
     Raises:
         AccessTokenTypeError: If ``typ`` names another JWT kind.
     """
-    try:
-        typ = get_unverified_header(jwt).get("typ")
-    except PyJWTError:
-        return
-    if not isinstance(typ, str):
-        return
-    media_type = typ.lower().removeprefix(_MEDIA_TYPE_PREFIX)
+    media_type = _unverified_media_type(jwt)
     try:
         kind = AccessTokenTypeErrorKind(media_type)
     except ValueError:

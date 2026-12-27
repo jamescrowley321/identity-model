@@ -70,8 +70,20 @@ const idTokenMissingClaim = "missing_claim"
 // that idtoken.ValidateClaims does not meet yet, with the issue tracking each.
 // A listed vector must still be accepted: once the validator rejects it the
 // runner fails, so the gap is removed and the vector claimed with its reason.
-// ValidateClaims meets every vector today.
-var idTokenKnownGaps = map[string]string{}
+var idTokenKnownGaps = map[string]string{
+	"IDT-021 (logout token without an explicit typ)":           idTokenKindGap,
+	"IDT-021 (logout token presented as a refreshed ID Token)": idTokenKindGap,
+	"IDT-022 (access token)":                                   idTokenKindGap,
+	"IDT-022 (access token, media type form)":                  idTokenKindGap,
+	"IDT-022 (logout token)":                                   idTokenKindGap,
+	"IDT-022 (introspection response)":                         idTokenKindGap,
+	"IDT-022 (security event token)":                           idTokenKindGap,
+	"IDT-022 (DPoP proof)":                                     idTokenKindGap,
+	"IDT-022 (request object)":                                 idTokenKindGap,
+	"IDT-022 (client assertion)":                               idTokenKindGap,
+}
+
+const idTokenKindGap = "another kind of JWT is accepted as an ID Token (RFC 8725 §3.12): #1371"
 
 func runIDTokenVector(t *testing.T, id string, idx int, v IDTokenVector) {
 	t.Helper()

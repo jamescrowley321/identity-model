@@ -48,7 +48,10 @@ type IDTokenInput struct {
 	Claims map[string]any `json:"claims"`
 	// HeaderAlg is a JSON string or null (null → nil → missing alg).
 	HeaderAlg *string `json:"header_alg"`
-	ClientID  string  `json:"client_id,omitempty"`
+	// HeaderTyp is the JOSE-header typ; absent means none. ValidateClaims does
+	// not take it yet (#1371).
+	HeaderTyp string `json:"header_typ,omitempty"`
+	ClientID  string `json:"client_id,omitempty"`
 	// TrustedAudiences lists the additional audiences the client trusts
 	// (§3.1.3.7 step 3). nil (absent) means none; an empty list is supplied
 	// as-is and still trusts nothing beyond the client_id.

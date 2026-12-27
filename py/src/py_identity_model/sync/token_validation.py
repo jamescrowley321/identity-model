@@ -50,6 +50,7 @@ from ..core.token_validation_logic import (
     keep_signature_verdict_on_failed_refresh,
     log_validation_start,
     log_validation_success,
+    reject_logout_token_as_access_token,
     reject_non_access_token_type,
     validate_claims,
     validate_config_for_manual_validation,
@@ -516,14 +517,16 @@ def validate_token(
         TokenValidationException: If token validation fails, including
             ``DPoPValidationError`` / ``CertificateBindingError`` when the
             sender constraint does not hold, and ``AccessTokenTypeError``
-            when the ``typ`` header names another JWT kind (RFC 9701 §8.1)
+            when the ``typ`` header names another JWT kind (RFC 9701 §8.1).
+            A Logout Token is refused by its ``events`` claim too
         ConfigurationException: If configuration is invalid
         RuntimeError: If *http_client* has been closed
     """
     # Fail on a bad config or a missing presentation before any network I/O.
     validate_token_config(token_validation_config)
     require_presentation(token_validation_config, presentation)
-    reject_non_access_token_type(jwt)
+    if token_validation_config.check_token_kind:
+        reject_non_access_token_type(jwt)
     claims, pending = _validate_jwt_without_binding(
         jwt,
         token_validation_config,
@@ -532,6 +535,8 @@ def validate_token(
         cache=cache,
         access_token=True,
     )
+    if token_validation_config.check_token_kind:
+        reject_logout_token_as_access_token(claims)
     check_token_binding(claims, jwt, token_validation_config, presentation)
     pending.commit()
     return claims
