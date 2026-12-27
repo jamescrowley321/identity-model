@@ -27,7 +27,9 @@ from py_identity_model.aio.token_validation import (
 )
 from py_identity_model.core.client_secret_key import client_secret_validation_config
 from py_identity_model.core.models import TokenValidationConfig
+from py_identity_model.core.validators import TOKEN_ISSUERS_WITHOUT_DISCOVERY_MESSAGE
 from py_identity_model.exceptions import (
+    ConfigurationException,
     InvalidArgumentError,
     InvalidArgumentKind,
     InvalidIssuerException,
@@ -152,10 +154,12 @@ class TestClientSecretKey:
             ("", InvalidArgumentKind.MISSING),
             (None, InvalidArgumentKind.INVALID_TYPE),
             (b"s" * 32, InvalidArgumentKind.INVALID_TYPE),
+            # A lone surrogate has no UTF-8 octets, so it cannot be a key.
+            ("\ud800" * 32, InvalidArgumentKind.INVALID_VALUE),
         ],
-        ids=["empty", "none", "bytes"],
+        ids=["empty", "none", "bytes", "lone-surrogates"],
     )
-    def test_secret_must_be_a_non_empty_string(self, secret: object, kind):
+    def test_secret_must_be_a_non_empty_utf8_string(self, secret: object, kind):
         with pytest.raises(InvalidArgumentError) as exc_info:
             ClientSecretKey(secret, "HS256")  # type: ignore[arg-type]
         assert (exc_info.value.argument, exc_info.value.kind) == ("client_secret", kind)
@@ -356,6 +360,36 @@ class TestValidateIdTokenWithClientSecret:
                 client_secret_key=ClientSecretKey(_SECRET_256, "HS256"),
             )
 
+    @pytest.mark.parametrize("perform_disco", [True, False])
+    @respx.mock
+    def test_a_raw_secret_is_refused_before_any_request(self, perform_disco: bool):
+        _mock_discovery_only()
+        with pytest.raises(InvalidArgumentError) as exc_info:
+            validate_id_token(
+                _mac_token(_SECRET_256),
+                replace(_config(), perform_disco=perform_disco),
+                issuer=ISSUER,
+                nonce=None,
+                client_secret_key=_SECRET_256,  # type: ignore[arg-type]
+            )
+        assert (exc_info.value.argument, exc_info.value.kind) == (
+            "client_secret_key",
+            InvalidArgumentKind.INVALID_TYPE,
+        )
+        assert _SECRET_256 not in str(exc_info.value)
+        assert not respx.calls.called
+
+    def test_manual_mode_refuses_token_issuers(self):
+        # The same configuration error a manual config with a ``key`` raises.
+        with pytest.raises(ConfigurationException) as exc_info:
+            validate_id_token(
+                _mac_token(_SECRET_256),
+                replace(_config(token_issuers=[ISSUER]), perform_disco=False),
+                nonce=None,
+                client_secret_key=ClientSecretKey(_SECRET_256, "HS256"),
+            )
+        assert exc_info.value.message == TOKEN_ISSUERS_WITHOUT_DISCOVERY_MESSAGE
+
 
 class TestAsyncValidateIdTokenWithClientSecret:
     @pytest.fixture(autouse=True)
@@ -438,3 +472,37 @@ class TestAsyncValidateIdTokenWithClientSecret:
                 nonce=None,
                 client_secret_key=key,
             )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("perform_disco", [True, False])
+    @respx.mock
+    async def test_a_raw_secret_is_refused_before_any_request(
+        self, perform_disco: bool
+    ):
+        _mock_discovery_only()
+        with pytest.raises(InvalidArgumentError) as exc_info:
+            await aio_validate_id_token(
+                _mac_token(_SECRET_256),
+                replace(_config(), perform_disco=perform_disco),
+                issuer=ISSUER,
+                nonce=None,
+                client_secret_key=_SECRET_256,  # type: ignore[arg-type]
+            )
+        assert (exc_info.value.argument, exc_info.value.kind) == (
+            "client_secret_key",
+            InvalidArgumentKind.INVALID_TYPE,
+        )
+        assert _SECRET_256 not in str(exc_info.value)
+        assert not respx.calls.called
+
+    @pytest.mark.asyncio
+    async def test_manual_mode_refuses_token_issuers(self):
+        # The same configuration error a manual config with a ``key`` raises.
+        with pytest.raises(ConfigurationException) as exc_info:
+            await aio_validate_id_token(
+                _mac_token(_SECRET_256),
+                replace(_config(token_issuers=[ISSUER]), perform_disco=False),
+                nonce=None,
+                client_secret_key=ClientSecretKey(_SECRET_256, "HS256"),
+            )
+        assert exc_info.value.message == TOKEN_ISSUERS_WITHOUT_DISCOVERY_MESSAGE

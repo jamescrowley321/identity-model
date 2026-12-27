@@ -130,7 +130,8 @@ claims = validate_id_token(
   `WeakClientSecretError` when the `ClientSecretKey` is built.
 - `client_secret_key` cannot be combined with `TokenValidationConfig.key`, or
   with an `algorithms` list that leaves out the registered algorithm: both
-  raise `InvalidArgumentError` before any request.
+  raise `InvalidArgumentError` before any request. So does passing the raw
+  secret instead of a `ClientSecretKey`.
 - Every other ID Token check runs as usual.
 
 ## Other languages

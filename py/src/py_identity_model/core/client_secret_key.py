@@ -47,7 +47,7 @@ class ClientSecretKey:
 
     Raises:
         InvalidArgumentError: If ``algorithm`` is not HS256/384/512, or
-            ``client_secret`` is not a non-empty string.
+            ``client_secret`` is not a non-empty string with a UTF-8 form.
         WeakClientSecretError: If the secret is shorter than the algorithm's
             hash output (RFC 7518 §3.2).
     """
@@ -80,6 +80,14 @@ class ClientSecretKey:
                 InvalidArgumentKind.MISSING,
                 "client_secret must not be empty",
             )
+        # Tested, not caught: a UnicodeEncodeError carries the secret, and
+        # raising while handling one would chain it to our error.
+        if any("\ud800" <= char <= "\udfff" for char in self.client_secret):
+            raise InvalidArgumentError(
+                "client_secret",
+                InvalidArgumentKind.INVALID_VALUE,
+                "client_secret must be encodable as UTF-8",
+            )
         bits = len(self.client_secret.encode("utf-8")) * 8
         if bits < min_bits:
             raise WeakClientSecretError(self.algorithm, bits, min_bits)
@@ -100,9 +108,18 @@ def require_client_secret_key_fits(
     """Refuse a config that contradicts *client_secret_key*, before any I/O.
 
     Raises:
-        InvalidArgumentError: ``CONFLICT`` if the config already carries a
-            ``key``, or lists ``algorithms`` without the registered one.
+        InvalidArgumentError: ``INVALID_TYPE`` if *client_secret_key* is not a
+            :class:`ClientSecretKey`; ``CONFLICT`` if the config already
+            carries a ``key``, or lists ``algorithms`` without the registered
+            one.
     """
+    if not isinstance(client_secret_key, ClientSecretKey):
+        # Most likely the raw secret, so the message never shows the value.
+        raise InvalidArgumentError(
+            "client_secret_key",
+            InvalidArgumentKind.INVALID_TYPE,
+            "client_secret_key must be a ClientSecretKey",
+        )
     if token_validation_config.key:
         raise InvalidArgumentError(
             "client_secret_key",
@@ -129,12 +146,12 @@ def client_secret_validation_config(
     The key is the secret's ``oct`` JWK and the algorithm list is the
     registered algorithm alone. *issuer* is the issuer ``iss`` must equal: the
     discovery document's in discovery mode, else the configured one.
-    ``token_issuers`` is dropped: an ID Token's ``iss`` is the OP's issuer
-    (§3.1.3.7 step 2).
+    In discovery mode ``token_issuers`` is dropped: an ID Token's ``iss`` is
+    the OP's issuer (§3.1.3.7 step 2). Without discovery it is kept, so
+    ``validate_token_config`` refuses it as it does for any manual config.
 
     Raises:
-        InvalidArgumentError: ``CONFLICT`` if the config already carries a
-            ``key``, or lists ``algorithms`` without the registered one.
+        InvalidArgumentError: As :func:`require_client_secret_key_fits`.
     """
     require_client_secret_key_fits(token_validation_config, client_secret_key)
     return dataclasses.replace(
@@ -143,7 +160,11 @@ def client_secret_validation_config(
         key=client_secret_key.jwk(),
         algorithms=[client_secret_key.algorithm],
         issuer=issuer,
-        token_issuers=None,
+        token_issuers=(
+            None
+            if token_validation_config.perform_disco
+            else token_validation_config.token_issuers
+        ),
     )
 
 

@@ -162,7 +162,8 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
             the rule.
         InvalidArgumentError: ``CONFLICT`` if ``client_secret_key`` is set
             with ``token_validation_config.key``, or with ``algorithms`` that
-            do not list its algorithm. Raised before any I/O.
+            do not list its algorithm; ``INVALID_TYPE`` if it is not a
+            :class:`ClientSecretKey`. Raised before any I/O.
     """
     token_validation_config = unset_empty_client_id(token_validation_config)
     require_issuer_without_discovery(token_validation_config)
