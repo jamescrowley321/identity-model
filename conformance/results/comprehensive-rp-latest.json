@@ -1,34 +1,41 @@
 {
   "plan": "comprehensive-rp",
   "harness": "py",
-  "plan_id": "7ZdIwuKN89Uvu",
+  "plan_id": "mEfslboizJRsV",
   "suite_url": "https://localhost.emobix.co.uk:8443",
   "results": [
     {
       "test": "oidcc-client-test-missing-aud",
       "status": "PASSED",
-      "test_id": "LUbBYAGuO6fom2a",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=LUbBYAGuO6fom2a",
+      "test_id": "Ctybeu59UamGV8K",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Ctybeu59UamGV8K",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-userinfo-bearer-header",
       "status": "PASSED",
-      "test_id": "zoW5VgQCWryQkJ2",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=zoW5VgQCWryQkJ2",
+      "test_id": "DDjRLVa2V2IsSOl",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=DDjRLVa2V2IsSOl",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-invalid-sig-hs256",
+      "status": "PASSED",
+      "test_id": "IGl4CLNMus012aJ",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=IGl4CLNMus012aJ",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-invalid-sig-es256",
       "status": "PASSED",
-      "test_id": "KbL6FqbidVZmm2u",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=KbL6FqbidVZmm2u",
+      "test_id": "8obcF0H0exxYSCM",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=8obcF0H0exxYSCM",
       "detail": ""
     }
   ],
   "summary": {
-    "total": 3,
-    "passed": 3,
+    "total": 4,
+    "passed": 4,
     "warning": 0,
     "failed": 0,
     "review": 0,

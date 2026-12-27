@@ -11,10 +11,14 @@
   "modules": [
     "oidcc-client-test-missing-aud",
     "oidcc-client-test-invalid-sig-es256",
-    "oidcc-client-test-userinfo-bearer-header"
+    "oidcc-client-test-userinfo-bearer-header",
+    "oidcc-client-test-invalid-sig-hs256"
   ],
+  "module_id_token_signed_response_alg": {
+    "oidcc-client-test-invalid-sig-hs256": "HS256"
+  },
   "client": {
     "client_id": "conformance-rp",
-    "client_secret": "conformance-rp-secret"
+    "client_secret": "conformance-rp-secret-of-at-least-256-bits"
   }
 }
