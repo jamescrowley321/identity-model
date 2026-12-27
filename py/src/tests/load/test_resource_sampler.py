@@ -10,6 +10,7 @@ so it runs in the coverage-gated suite (psutil is a ``dev`` dependency).
 from __future__ import annotations
 
 import os
+import time
 
 import pytest
 
@@ -29,6 +30,31 @@ from .runner import (
 pytestmark = pytest.mark.unit
 
 _MB = 1024 * 1024
+
+# Upper bound on how long a live-sampling test keeps its workload running while
+# it waits for the sampler thread's first live reading. The first reading is
+# taken as soon as the thread is scheduled, so this only bounds how long a
+# broken sampler takes to fail; it is generous so a loaded runner cannot fail
+# a correct one (#1288).
+_FIRST_SAMPLE_TIMEOUT_SECONDS = 30.0
+
+
+def _work_until_first_live_sample(sampler: ResourceSampler) -> None:
+    """Keep this process busy until ``sampler`` holds at least one live reading.
+
+    A fixed workload races the sampler thread: on a loaded machine the thread
+    may not be scheduled before the ``with`` block exits, and ``__exit__`` only
+    joins for a few intervals. Waiting for the reading itself makes the test
+    assert what it guards (a live process gets sampled) and not how fast the
+    scheduler is.
+    """
+    deadline = time.monotonic() + _FIRST_SAMPLE_TIMEOUT_SECONDS
+    while not any(rss > 0 for rss, _ in sampler._samples):
+        assert time.monotonic() < deadline, (
+            f"sampler took no live sample within {_FIRST_SAMPLE_TIMEOUT_SECONDS:.0f}s"
+        )
+        _ = [i * i for i in range(10_000)]
+        time.sleep(0.001)
 
 
 def test_resource_sample_growth_and_sampled_properties():
@@ -102,7 +128,7 @@ def test_sample_process_tree_dead_pid_is_zero():
 def test_sampler_context_manager_captures_live_process():
     """The context manager samples the running process and reports a trend."""
     with ResourceSampler(os.getpid(), interval=0.02) as sampler:
-        _ = [i * i for i in range(200_000)]
+        _work_until_first_live_sample(sampler)
     result = sampler.result
     assert result.sampled is True
     assert result.num_samples >= 1
@@ -127,6 +153,7 @@ def test_maybe_sampler_with_pid_yields_live_sampler():
     """A pid produces a live sampler whose result is populated on exit."""
     with _maybe_sampler(os.getpid()) as sampler:
         assert isinstance(sampler, ResourceSampler)
+        _work_until_first_live_sample(sampler)
     assert sampler.result.sampled is True
 
 

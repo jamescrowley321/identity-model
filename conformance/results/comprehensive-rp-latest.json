@@ -1,0 +1,38 @@
+{
+  "plan": "comprehensive-rp",
+  "harness": "py",
+  "plan_id": "7ZdIwuKN89Uvu",
+  "suite_url": "https://localhost.emobix.co.uk:8443",
+  "results": [
+    {
+      "test": "oidcc-client-test-missing-aud",
+      "status": "PASSED",
+      "test_id": "LUbBYAGuO6fom2a",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=LUbBYAGuO6fom2a",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-userinfo-bearer-header",
+      "status": "PASSED",
+      "test_id": "zoW5VgQCWryQkJ2",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=zoW5VgQCWryQkJ2",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-invalid-sig-es256",
+      "status": "PASSED",
+      "test_id": "KbL6FqbidVZmm2u",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=KbL6FqbidVZmm2u",
+      "detail": ""
+    }
+  ],
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "warning": 0,
+    "failed": 0,
+    "review": 0,
+    "skipped": 0
+  },
+  "all_passed": true
+}

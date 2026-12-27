@@ -32,7 +32,7 @@ The split is scope-based, not path-based: an unscoped ``fix:`` that touches
 only ``go/`` still bumps the core. Scoping cross-track commits (``(fastapi)``,
 ``(go)``, ``(rust)``, ``(spec)``, ``(infra)``, ``(node)``, ``(conformance)``,
 ``(tools)``, ``(ci)``) is therefore
-load-bearing — see CLAUDE.md "Workspace Packages". The release workflow also
+load-bearing — see AGENTS.md "Workspace Packages". The release workflow also
 path-guards on those directories as a second line of defence.
 """
 

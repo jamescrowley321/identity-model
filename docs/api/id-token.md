@@ -39,6 +39,19 @@ the standard JWT validation (signature via discovery/JWKS, `iss`, `aud`,
   returned by a token refresh, pass `RefreshNonce(original)`: the `nonce` may
   be absent, and if present must equal the original authentication's nonce
   (§12.2). A nonce rejection raises `IdTokenNonceError`.
+- **Refresh continuity** — for an ID Token returned by a token refresh, pass
+  `original_claims=`, the claims `validate_id_token` returned for the ID Token
+  of the original authentication. The refreshed token must keep the original
+  `iss`, `sub` and `aud` (compared as a set), its `iat` must not be earlier
+  than the original's, and if it carries `auth_time`, that must be the time
+  of the original authentication: equal to the original's `auth_time`, or,
+  when the original has none, no later than the original's `iat` (a present
+  `"auth_time": null` fails). A refresh
+  therefore cannot pass a `max_age` check as a new login (§12.2). `azp` is not
+  compared: §12.2 sets no base rule for it. A broken rule raises
+  `IdTokenRefreshContinuityError`, whose `claim` (a `RefreshContinuityClaim`)
+  names it; `original_claims` that are not an ID Token's claims raise
+  `ConfigurationException` before the token is read.
 - **`auth_time` / `max_age`** — when you pass `max_age=`, `auth_time` must be
   present and recent enough (`now - auth_time <= max_age + leeway`).
 - **`at_hash` / `c_hash`** — when you pass `access_token=` / `code=`, the
@@ -112,6 +125,8 @@ as a pure function over an already-validated claim set:
 
 ::: py_identity_model.core.id_token_logic.RefreshNonce
 
+::: py_identity_model.core.id_token_logic.check_refresh_continuity
+
 ## Exceptions
 
 ::: py_identity_model.exceptions.IdTokenValidationException
@@ -123,3 +138,7 @@ as a pure function over an already-validated claim set:
 ::: py_identity_model.exceptions.IdTokenNonceError
 
 ::: py_identity_model.exceptions.IdTokenRequiredClaim
+
+::: py_identity_model.exceptions.IdTokenRefreshContinuityError
+
+::: py_identity_model.exceptions.RefreshContinuityClaim

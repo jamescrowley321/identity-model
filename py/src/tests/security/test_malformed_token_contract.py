@@ -24,6 +24,9 @@ from py_identity_model.core.parsers import (
 from py_identity_model.exceptions import MalformedTokenException
 
 
+pytestmark = pytest.mark.unit
+
+
 def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 

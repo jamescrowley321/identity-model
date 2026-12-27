@@ -16,6 +16,9 @@ from py_identity_model.core.token_validation_logic import build_resolved_config
 from py_identity_model.exceptions import TokenValidationException
 
 
+pytestmark = pytest.mark.unit
+
+
 class TestResolvedAlgOutsideAllowlist:
     def test_rejected_with_full_contract(self):
         original = TokenValidationConfig(

@@ -283,6 +283,12 @@ def get_async_http_client() -> httpx.AsyncClient:
     Inside a running event loop this is that loop's client: each loop gets
     its own connection pool (#1285). With no running loop, one client.
 
+    Inside a running event loop, each loop gets its own client: httpx pooled
+    connections belong to the loop that opened them, so a client must not be
+    shared across loops (#1285). Repeated calls on the same loop return the
+    same client. Called with no running loop, it returns one process-wide
+    client, as before.
+
     Returns:
         httpx.AsyncClient: Connection-pooled client built from ``HTTPConfig()``
 

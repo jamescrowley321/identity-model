@@ -231,6 +231,12 @@ ignore = [
     # argv, no shell: same rationale as test_ssl_config.py above.
     "S603",
 ]
+# The round-trip tests unpickle bytes they pickled themselves a line earlier:
+# no untrusted input reaches pickle.loads.
+"src/tests/unit/test_exception_pickling.py" = [
+    "S101",    # pytest assertions
+    "S301",
+]
 "src/tests/harness/**/*.py" = [
     "S101",    # pytest assertions
     "PLR0913", # minter / mock-OP APIs are intentionally parameter-rich (mint, sign, mint_access_token)

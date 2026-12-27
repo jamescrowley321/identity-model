@@ -18,6 +18,7 @@ from ..core.id_token_logic import (
     check_azp_config,
     require_issuer_without_discovery,
     require_nonce_argument,
+    require_original_claims,
     unset_empty_client_id,
     validate_id_token_claims,
 )
@@ -26,7 +27,7 @@ from .token_validation import _validate_jwt_without_binding
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from ..core.models import TokenValidationConfig
     from .managed_client import AsyncHTTPClient
@@ -48,6 +49,7 @@ async def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§
     access_token_issued_with_id_token: bool = True,
     code_issued_with_id_token: bool = True,
     max_age: int | None = None,
+    original_claims: Mapping[str, object] | None = None,
 ) -> dict:
     """Validate an OpenID Connect ID Token (async) (OIDC Core §3.1.3.7 / §3.3.2.11).
 
@@ -116,6 +118,16 @@ async def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§
             (§3.3.2.11). Defaults to ``True``.
         max_age: The ``max_age`` the RP requested. When provided, ``auth_time``
             MUST be present and recent enough (§3.1.3.7 step 12).
+        original_claims: For an ID Token returned by a token refresh, the
+            validated claims of the ID Token from the original authentication
+            (what this function returned for it). The refreshed token MUST
+            then keep the original ``iss``, ``sub`` and ``aud``, its
+            ``iat`` MUST NOT be earlier than the original's, and a present
+            ``auth_time`` MUST be the original authentication's: equal to the
+            original's ``auth_time``, or no later than the original's ``iat``
+            when it has none (§12.2). Checked before ``max_age``. Pair it
+            with ``nonce=RefreshNonce(original_nonce)``, or ``None`` if the
+            original authentication sent no nonce.
 
     Returns:
         dict: The decoded and validated ID Token claims.
@@ -131,11 +143,18 @@ async def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§
             ``token_validation_config.audience``. Raised before any I/O.
         ConfigurationException: If the configuration is invalid, including
             ``perform_disco=False`` with no ``issuer`` (§3.1.3.7 step 2), an
-            issuer list with a blank entry, or ``nonce=""``.
+            issuer list with a blank entry, ``nonce=""``, or
+            ``original_claims`` that are not an ID Token's claims.
+        IdTokenRefreshContinuityError: If ``original_claims`` is provided and
+            the refreshed token's ``iss``, ``sub``, ``aud``, ``iat`` or
+            ``auth_time`` breaks §12.2 continuity with it; ``claim`` names
+            the rule.
     """
     token_validation_config = unset_empty_client_id(token_validation_config)
     require_issuer_without_discovery(token_validation_config)
     require_nonce_argument(nonce)
+    if original_claims is not None:
+        require_original_claims(original_claims)
     check_azp_config(token_validation_config.audience, validate_azp)
     claims, pending = await _validate_jwt_without_binding(
         id_token,
@@ -157,6 +176,7 @@ async def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§
         access_token_issued_with_id_token=access_token_issued_with_id_token,
         code_issued_with_id_token=code_issued_with_id_token,
         max_age=max_age,
+        original_claims=original_claims,
         leeway=token_validation_config.leeway or 0.0,
         now=time.time(),
     )

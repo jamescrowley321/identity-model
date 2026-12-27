@@ -25,6 +25,9 @@ from py_identity_model.exceptions import (
 )
 
 
+pytestmark = pytest.mark.unit
+
+
 def test_key_that_does_not_fit_alg_full_contract(caplog):
     with (
         caplog.at_level(logging.ERROR, logger="py_identity_model"),

@@ -859,5 +859,47 @@
         "logout_token_validation"
       ]
     }
+  },
+  "refresh-token-rp": {
+    "oidcc-client-test-refresh-token": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-refresh-token-invalid-issuer": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_issuer"
+      ]
+    },
+    "oidcc-client-test-refresh-token-invalid-sub": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_subject"
+      ]
+    }
+  },
+  "comprehensive-rp": {
+    "oidcc-client-test-missing-aud": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_audience"
+      ]
+    },
+    "oidcc-client-test-invalid-sig-es256": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_signature"
+      ]
+    },
+    "oidcc-client-test-userinfo-bearer-header": {
+      "expect": "accept"
+    }
+  },
+  "comprehensive-form-post-rp": {
+    "oidcc-client-test-form-post-error": {
+      "expect": "reject",
+      "reasons": [
+        "login_required"
+      ]
+    }
   }
 }

@@ -35,6 +35,9 @@ from py_identity_model.exceptions import (
 )
 
 
+pytestmark = pytest.mark.unit
+
+
 _LEGIT = "https://api.descope.com/v1/apps/LEGIT"
 _ATTACKER = "https://api.descope.com/v1/apps/ATTACKER"
 _LEEWAY_SENTINEL = 42.0

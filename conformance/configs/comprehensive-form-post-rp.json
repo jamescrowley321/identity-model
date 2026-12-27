@@ -1,0 +1,20 @@
+{
+  "plan_name": "oidcc-client-test-plan",
+  "variant": {
+    "client_registration": "static_client",
+    "client_auth_type": "client_secret_basic",
+    "response_type": "code",
+    "response_mode": "form_post",
+    "request_type": "plain_http_request"
+  },
+  "alias": "py-identity-model-comprehensive-form-post-rp",
+  "modules": [
+    "oidcc-client-test-form-post-error"
+  ],
+  "prompt": "none",
+  "max_age": 0,
+  "client": {
+    "client_id": "conformance-rp",
+    "client_secret": "conformance-rp-secret"
+  }
+}

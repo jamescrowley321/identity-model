@@ -7,7 +7,9 @@ Test infrastructure for running the [OpenID Foundation conformance suite](https:
 
 ## Architecture
 
-- **Conformance suite** — OIDF Java server + MongoDB + nginx (TLS termination)
+- **Conformance suite** — OIDF Java server + MongoDB + nginx (TLS termination),
+  pinned in `docker-compose.yml` to the release
+  `registry.gitlab.com/openid/conformance-suite:release-v5.3.6`
 - **RP harness** — Thin FastAPI app using py-identity-model's sync API
 - **Package RP harness** (`app_fastapi.py`, port 8889) — drives the real
   `fastapi_identity_model.build_oidc_router` through the same plans, one
@@ -22,10 +24,13 @@ make conformance-build    # Build containers
 make conformance-up       # Start the suite + RP harness
 make conformance-down     # Tear down
 
-# Run conformance tests:
-cd conformance
-python run_tests.py --plan basic-rp
-python run_tests.py --plan config-rp
+# Run conformance tests (from the repo root, in the harness's locked env):
+make conformance-test
+# or one plan at a time:
+uv run --frozen --project conformance python conformance/run_tests.py --plan basic-rp
+
+# The harness's own unit tests (conformance/tests):
+make conformance-test-harness
 ```
 
 ### Several worktrees at once
@@ -48,6 +53,39 @@ the host and the RP container. The ports can also be set one by one
 `IM_CONF_RP_FASTAPI_PORT`). `conformance-up` exits with an error naming the
 owning compose project when one of these ports is published by another
 project's container.
+
+## Dependencies
+
+`conformance/` is a uv project with its **own lockfile**, `conformance/uv.lock`.
+Every install path uses it with `--frozen`: both Dockerfiles
+(`uv sync --frozen --no-dev`), the `conformance.yml` and `conformance-hosted.yml`
+workflows, and the `make conformance-*` targets. There is no `requirements.txt`.
+
+- **Runtime** (`[project] dependencies`) — what the RP apps and `run_tests.py`
+  import: fastapi, uvicorn, httpx, python-multipart, cryptography, plus floors on
+  transitive idna, anyio and certifi that keep fixed advisories fixed.
+- **`fastapi-rp` group** — `fastapi-identity-model`, installed only by
+  `Dockerfile.fastapi`, so the plain RP image stays free of it.
+- **`dev` group** — the harness tests' extras (pytest, respx, PyJWT, playwright)
+  and `fastapi-rp`. Installed by `uv run`/`uv sync` by default; the images and
+  CI runs of the suite pass `--no-dev`.
+- **The code under test** — `py-identity-model` and `fastapi-identity-model` are
+  path sources (`../py`, `../py/packages/fastapi-identity-model`), so the
+  harness always tests the libraries in this tree, never a PyPI release.
+
+**Why its own lock and not a member of the `py/` workspace.** The Docker build
+context is the repo root, and `uv sync --frozen` against a workspace lock needs
+every member's `pyproject.toml` present — `py/`, `fastapi-identity-model`, and
+both `py/examples/*` apps — so each image would have to copy those just to
+install. With its own lock, an image copies `conformance/pyproject.toml` and
+`conformance/uv.lock` for the dependency layer, then only the package sources
+it actually tests. It also keeps the harness's web-server stack (uvicorn,
+python-multipart, playwright) out of the published library's resolution, the
+same reason `conformance/tests` is kept out of `py/src/tests`. Dependabot has a
+`uv` entry for `/conformance`, and osv-scanner reads `conformance/uv.lock`.
+
+To change a dependency, edit `conformance/pyproject.toml` and run
+`uv lock --project conformance`; commit both files.
 
 ## SSL Certificate Sharing
 
@@ -72,6 +110,9 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `basic-rp` | `configs/basic-rp.json` | Basic RP certification (code flow, client_secret_basic) |
 | `config-rp` | `configs/config-rp.json` | Config RP certification (discovery-based config) |
 | `form-post-basic-rp` | `configs/form-post-basic-rp.json` | Basic RP with `form_post` response mode |
+| `refresh-token-rp` | `configs/refresh-token-rp.json` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
+| `comprehensive-rp` | `configs/comprehensive-rp.json` | Comprehensive RP (`oidcc-client-test-plan`, not certifiable), code flow + `client_secret_basic`, limited to the modules no certification plan runs (see below) |
+| `comprehensive-form-post-rp` | `configs/comprehensive-form-post-rp.json` | Comprehensive RP, `form_post` response mode: the `login_required` error response |
 | `fapi2-rp` | `configs/fapi2-rp.json` | FAPI 2.0 Security Profile RP (PAR + PKCE S256 + private_key_jwt + DPoP + RFC 9207 `iss`) |
 | `fapi2-mtls-rp` | `configs/fapi2-mtls-rp.json` | FAPI 2.0 Security Profile RP, mTLS variant (`self_signed_tls_client_auth` + certificate-bound tokens) |
 | `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP (JARM signed authorization responses) |
@@ -83,11 +124,111 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `backchannel-logout-rp` | `configs/backchannel-logout-rp.json` | Back-Channel Logout RP |
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
-basic, config and form-post plans (`conformance` job), the three FAPI 2.0 plans
+basic, config, form-post, refresh-token and the two comprehensive plans (`conformance` job), the three FAPI 2.0 plans
 (`conformance-fapi2` job), the dynamic and two logout plans
 (`conformance-dynamic-logout` job, locally `make
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
 (`conformance-fastapi` job).
+
+### Committed evidence
+
+`conformance/results/<plan>-latest.json` is the last local run of each plan,
+committed. It records each module's status and detail. Its `log_url`s and
+`suite_url` point at the local suite that produced it
+(`https://localhost.emobix.co.uk:8443`), which is torn down after the run, so
+they cannot be opened. The JSON files in a run's CI artifact carry the same
+dead `log_url`s: what a CI artifact holds that can be read on its own is each
+module's status and detail, the server and RP logs under `logs/`, and, for the
+basic job, the suite's HTML report zip.
+
+Every file has one owner: the job that writes it is the only job that uploads
+it. Each job deletes the committed `*-latest.json` files before it runs a plan
+(the go/rust harness job deletes its own `<harness>-*` files), so a plan that
+never writes its file fails rather than uploading a stale pass, and each upload
+step names its files explicitly. A glob would also match the committed files of
+other jobs' plans.
+
+| Job (`conformance.yml`) | Artifact | Files |
+|---|---|---|
+| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp` (`-latest.json` and `-report.zip`) |
+| `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-message-signing-rp` |
+| `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
+| `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
+| `conformance-harness (go\|rust)` | `conformance-<harness>-results` | `<harness>-<plan>-latest.json` (not committed) |
+
+`conformance/results/hosted/` belongs to `conformance-hosted.yml`; no job of
+the local workflow uploads it.
+
+### Refresh token coverage
+
+`refresh-token-rp` runs `oidcc-client-refreshtoken-test-plan` (code flow,
+static client, `client_secret_basic`). The harness exchanges the code,
+validates the ID Token, refreshes (RFC 6749 §6), and validates the refreshed
+ID Token with `validate_id_token(..., nonce=RefreshNonce(original),
+original_claims=<original claims>)` before it calls UserInfo with the
+refreshed access token. A rejected refresh means no UserInfo call, which is
+what the two negative modules wait for.
+
+| Module | Expect | Reason | Why |
+|---|---|---|---|
+| `oidcc-client-test-refresh-token` | accept | — | §12.2 continuity holds; UserInfo runs with the refreshed token |
+| `oidcc-client-test-refresh-token-invalid-issuer` | reject | `invalid_issuer` | The suite appends `1` to `iss`. The §3.1.3.7 step 2 issuer check rejects it before the §12.2 continuity check runs |
+| `oidcc-client-test-refresh-token-invalid-sub` | reject | `invalid_subject` | The suite appends `1` to `sub`; `IdTokenRefreshContinuityError` (`RefreshContinuityClaim.SUB`, §12.2) |
+
+### Comprehensive plan coverage
+
+`oidcc-client-test-plan` holds 39 modules, most of them also in the Basic,
+Config and Dynamic plans. A plan config may name the modules it runs in a
+`modules` list: the runner keeps exactly those, and fails the run when a
+listed module is not in the plan for the config's variant. The manifest lists
+the same modules. The plan's variant decides which modules apply, so the
+form_post module has its own config.
+
+A config may also set `prompt` (a string: space-delimited OIDC Core §3.1.2.1
+values, `none` alone) and `max_age` (a non-negative integer). The RP sends them
+on the plain code-flow authorization request and validates the ID Token with
+that `max_age`, so the library requires a recent enough `auth_time`
+(§3.1.3.7 step 12). A refreshed ID Token is not held to `max_age`: it bounds the
+original authentication, and §12.2 lets a refreshed token omit `auth_time`. A
+value of the wrong type, either key on a logout plan, or either key on a flow
+that cannot carry it (request object, FAPI 2.0) fails the run.
+
+| Plan | Module | Expect | Reason | Why |
+|---|---|---|---|---|
+| `comprehensive-rp` | `oidcc-client-test-missing-aud` | reject | `invalid_audience` | The ID Token has no `aud`; OIDC Core §3.1.3.7 step 3 |
+| `comprehensive-rp` | `oidcc-client-test-invalid-sig-es256` | reject | `invalid_signature` | ES256 ID Token with a broken signature; §3.1.3.7 step 6 |
+| `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-header` | accept | — | UserInfo access token sent as `Authorization: Bearer` (RFC 6750 §2.1), not as a parameter |
+| `comprehensive-form-post-rp` | `oidcc-client-test-form-post-error` | reject | `login_required` | The RP sends `prompt=none` and `max_age=0` (§3.1.2.1); the OP posts back a `login_required` error (§3.1.2.6) |
+
+`oidcc-client-test-invalid-sig-hs256`, `oidcc-client-test-userinfo-bearer-body`
+and `oidcc-client-test-mtls-endpoint-aliases` are not run yet: each needs
+library or harness support that does not exist (a `client_secret` MAC key for
+HS256 ID Tokens, a form-body UserInfo token per RFC 6750 §2.2, and a non-FAPI
+mTLS client for RFC 8705 §5 aliases).
+
+### Logout coverage
+
+The suite's logout plans live under `openid/client/logout/plan/`. Two of them
+cover what the library implements, and both block CI. `release.yml`'s `release`
+job needs this workflow, so they gate every release too:
+
+| Suite plan | Harness plan | Covers |
+|---|---|---|
+| `oidcc-client-rp-initiated-logout-rp-basic` | `rpinitiated-logout-rp` | `build_end_session_url` and `validate_post_logout_state` (RP-Initiated Logout 1.0 §2, §3): a missing or altered `state` is refused |
+| `oidcc-client-back-channel-logout-rp-basic` | `backchannel-logout-rp` | `validate_logout_token` (Back-Channel Logout 1.0 §2.6): an unsigned or wrongly signed token, a wrong `iss`, `aud` or `events`, and a `nonce` are refused |
+
+The other logout plans are not run:
+
+- **Front-Channel Logout and Session Management** (every response type
+  variant), and the non-certifiable `oidcc-client-logout-test-plan`
+  ("Comprehensive"), which bundles their modules. The library has no
+  front-channel logout receiver or session management (`check_session_iframe`)
+  support; it only names their metadata fields.
+- **The Hybrid and Implicit variants** of the RP-initiated and back-channel
+  plans. The harness registers `response_types: ["code"]` only.
+- **fastapi-identity-model**. The router's `POST /logout` clears the local
+  session and never calls the provider's `end_session_endpoint`, and the
+  router has no back-channel receiver, so there is no `fastapi-*` logout plan.
 
 ### Dynamic and logout plans on the hosted suite
 
@@ -251,7 +392,7 @@ validation, key rotation, scope handling, and userinfo.
 
 The Config RP certification plan contains exactly **6 tests**. This is the complete profile
 for our variant configuration, as defined by the conformance suite source
-([`OIDCCClientConfigTestPlan.java`](https://gitlab.com/openid/conformance-suite/-/blob/master/src/main/java/net/openid/conformance/openid/client/OIDCCClientConfigTestPlan.java))
+([`OIDCCClientConfigTestPlan.java`](https://gitlab.com/openid/conformance-suite/-/blob/release-v5.3.6/src/main/java/net/openid/conformance/openid/client/OIDCCClientConfigTestPlan.java))
 and the [OpenID Connect Conformance Profiles v3.0](https://openid.net/wordpress-content/uploads/2018/06/OpenID-Connect-Conformance-Profiles.pdf).
 
 #### Variant configuration

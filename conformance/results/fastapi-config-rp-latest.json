@@ -1,48 +1,49 @@
 {
   "plan": "fastapi-config-rp",
-  "plan_id": "cgawNz8Brkoi4",
+  "harness": "py",
+  "plan_id": "atCgnoisindPG",
   "suite_url": "https://localhost.emobix.co.uk:8443",
   "results": [
     {
       "test": "oidcc-client-test-discovery-openid-config",
       "status": "PASSED",
-      "test_id": "6XmTeDgCGCWXcqL",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=6XmTeDgCGCWXcqL",
+      "test_id": "M2tdJepc24CBa5W",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=M2tdJepc24CBa5W",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-discovery-jwks-uri-keys",
       "status": "PASSED",
-      "test_id": "Wx6UJlNqUt7QMCJ",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Wx6UJlNqUt7QMCJ",
+      "test_id": "ChbUtvr5oiXZIFM",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=ChbUtvr5oiXZIFM",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-discovery-issuer-mismatch",
       "status": "PASSED",
-      "test_id": "AYXOvRBPoLY8h9O",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=AYXOvRBPoLY8h9O",
+      "test_id": "RmYzcRmaJeGVhZ9",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=RmYzcRmaJeGVhZ9",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-idtoken-sig-none",
       "status": "SKIPPED",
-      "test_id": "JGQQiMIlHn1RSf6",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=JGQQiMIlHn1RSf6",
+      "test_id": "OC1iIoYV0SlpEMd",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=OC1iIoYV0SlpEMd",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-signing-key-rotation-just-before-signing",
       "status": "PASSED",
-      "test_id": "nspkQrQ8pzmfwfa",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=nspkQrQ8pzmfwfa",
+      "test_id": "Cf6jcG1vjf7KLN5",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Cf6jcG1vjf7KLN5",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-signing-key-rotation",
       "status": "PASSED",
-      "test_id": "t5UdpBKWGbGQlOp",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=t5UdpBKWGbGQlOp",
+      "test_id": "8nyHpl6grXKlZBh",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=8nyHpl6grXKlZBh",
       "detail": ""
     }
   ],

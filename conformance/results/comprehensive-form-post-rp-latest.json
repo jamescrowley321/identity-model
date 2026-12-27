@@ -1,0 +1,24 @@
+{
+  "plan": "comprehensive-form-post-rp",
+  "harness": "py",
+  "plan_id": "EmIXnAkzzvP4e",
+  "suite_url": "https://localhost.emobix.co.uk:8443",
+  "results": [
+    {
+      "test": "oidcc-client-test-form-post-error",
+      "status": "PASSED",
+      "test_id": "26b1KdU29H3msGs",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=26b1KdU29H3msGs",
+      "detail": ""
+    }
+  ],
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "warning": 0,
+    "failed": 0,
+    "review": 0,
+    "skipped": 0
+  },
+  "all_passed": true
+}

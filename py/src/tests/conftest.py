@@ -12,6 +12,8 @@ from py_identity_model.aio.token_validation import (
 )
 from py_identity_model.sync.http_client import _reset_default_http_client
 
+from .ci_selection import UNSELECTED_TESTS, is_selected
+
 
 # Disable retry backoff for the library default clients for the whole test
 # session. The production retry decorator sleeps base_delay * 2**attempt
@@ -57,7 +59,7 @@ def env_file(request) -> str | None:
     return getattr(request.config, "_env_file", None)
 
 
-def pytest_collection_modifyitems(config, items):  # noqa: ARG001  # pytest hook spec requires `config` parameter name
+def pytest_collection_modifyitems(config, items):
     """Automatically mark tests based on their location."""
     for item in items:
         # Get the path relative to the tests directory
@@ -67,6 +69,18 @@ def pytest_collection_modifyitems(config, items):  # noqa: ARG001  # pytest hook
             item.add_marker(pytest.mark.unit)
         elif "tests/integration" in test_path:
             item.add_marker(pytest.mark.integration)
+
+    # Runs before `-m` deselects anything, so it sees every collected test.
+    # The result is asserted by a unit test rather than raised here: under
+    # xdist an error raised in a worker's collection surfaces as a crashed
+    # worker, not as the list of files to fix.
+    config.stash[UNSELECTED_TESTS] = [
+        item.nodeid
+        for item in items
+        if not is_selected(
+            item.path.as_posix(), {mark.name for mark in item.iter_markers()}
+        )
+    ]
 
 
 @pytest.fixture(autouse=True)

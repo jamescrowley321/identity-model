@@ -74,7 +74,7 @@ from ..core.fapi import (
     validate_fapi_client_config,
     validate_fapi_discovery,
 )
-from ..core.id_token_logic import RefreshNonce
+from ..core.id_token_logic import RefreshNonce, check_refresh_continuity
 from ..core.jar import build_jar_authorization_url, create_request_object
 from ..core.jarm import (
     extract_jarm_response_jwt,
@@ -311,6 +311,7 @@ __all__ = [
     "build_par_authorization_url",
     "certificate_thumbprint_from_file",
     "check_introspection_binding",
+    "check_refresh_continuity",
     "combine_claims_validators",
     "compute_ath",
     "compute_certificate_thumbprint",

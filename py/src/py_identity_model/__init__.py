@@ -11,7 +11,7 @@ from .core.config import (
     ConfigIssue,
     HTTPConfig,
 )
-from .core.id_token_logic import RefreshNonce
+from .core.id_token_logic import RefreshNonce, check_refresh_continuity
 from .core.jwt_signing import DEFAULT_ALLOWED_ALGORITHMS
 
 # Backward compatible sync exports (default)
@@ -38,6 +38,7 @@ from .exceptions import (
     FailedResponseAccessError,
     IdTokenMissingClaimError,
     IdTokenNonceError,
+    IdTokenRefreshContinuityError,
     IdTokenRequiredClaim,
     IdTokenValidationException,
     InvalidArgumentError,
@@ -58,6 +59,7 @@ from .exceptions import (
     ProtocolParameterError,
     ProtocolParameterErrorReason,
     PyIdentityModelException,
+    RefreshContinuityClaim,
     RequestObjectError,
     RequestObjectErrorKind,
     SignatureVerificationException,
@@ -312,6 +314,7 @@ __all__ = [
     "HTTPConfig",
     "IdTokenMissingClaimError",
     "IdTokenNonceError",
+    "IdTokenRefreshContinuityError",
     "IdTokenRequiredClaim",
     "IdTokenValidationException",
     "InMemoryDPoPReplayCache",
@@ -350,6 +353,7 @@ __all__ = [
     # Exceptions
     "PyIdentityModelException",
     # Refresh Token
+    "RefreshContinuityClaim",
     "RefreshNonce",
     "RefreshTokenRequest",
     "RefreshTokenResponse",
@@ -394,6 +398,7 @@ __all__ = [
     "build_par_authorization_url",
     "certificate_thumbprint_from_file",
     "check_introspection_binding",
+    "check_refresh_continuity",
     "clear_discovery_cache",
     "clear_jwks_cache",
     "combine_claims_validators",

@@ -71,6 +71,11 @@ class SignedIntrospectionRefused(Exception):
         super().__init__(detail)
         self.kind = kind
 
+    def __reduce__(self) -> tuple[object, ...]:
+        # ``args`` holds only the detail; the default would rebuild with
+        # ``cls(detail)`` and fail for want of ``kind``.
+        return type(self), (self.kind, *self.args), vars(self).copy()
+
 
 # Key-lookup failures: no key for the JWT, more than one, or one that can't
 # verify its alg. Anything else (discovery or JWKS fetch failing) is not a

@@ -1724,6 +1724,8 @@ refreshed = validate_id_token(
     issuer=ISSUER,
     # No nonce at the original login: None, so a nonce on refresh is rejected.
     nonce=RefreshNonce(original_nonce) if original_nonce else None,
+    # §12.2: the refreshed token keeps the original iss, sub, aud and auth_time.
+    original_claims=original_claims,
 )
 ```
 
