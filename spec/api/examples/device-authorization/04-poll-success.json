@@ -1,0 +1,37 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "device-authorization",
+  "name": "poll-success",
+  "summary": "The user approved.",
+  "shows": [
+    "The poll takes no DPoP key in 5.0, as today."
+  ],
+  "calls": [
+    {
+      "operation": "poll_device_token",
+      "given": "The server answers 200 with token_type Bearer.",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "tv-app",
+          "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS"
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "token": {
+            "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g"
+          },
+          "scope": null
+        }
+      }
+    }
+  ]
+}

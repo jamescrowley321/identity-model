@@ -119,7 +119,7 @@
           "$ref": "#/definitions/typeRef"
         },
         "steps": {
-          "description": "What the operation does, in order. The order is part of the contract: no language may reorder the steps or let a caller skip one.",
+          "description": "What the operation does, in order. The order is part of the contract: no language may reorder the steps. A step is skipped only where it names the setting that turns it off.",
           "type": "array",
           "items": {
             "$ref": "#/definitions/step"
@@ -152,7 +152,7 @@
           ]
         },
         "required": {
-          "description": "always: the call cannot be made without it. conditional: required when condition holds. optional: the default applies. A security choice the specification leaves to the application is never optional (design.md 4.10).",
+          "description": "always: the call cannot be made without it. conditional: required when condition holds. optional: the default applies. A setting that turns a check off is optional and defaults to the specification (design.md 4.10).",
           "enum": [
             "always",
             "conditional",

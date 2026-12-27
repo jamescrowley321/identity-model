@@ -4,7 +4,7 @@
   "name": "query-response-mode-with-an-id-token",
   "summary": "A hybrid request asks for the response in the query.",
   "shows": [
-    "A protocol MUST with no switch. Nothing is built."
+    "On by default; check_response_mode off builds it."
   ],
   "calls": [
     {

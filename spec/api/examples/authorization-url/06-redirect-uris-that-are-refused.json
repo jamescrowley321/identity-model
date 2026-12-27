@@ -2,7 +2,7 @@
   "$schema": "../../examples.schema.json",
   "capability": "authorization-url",
   "name": "redirect-uris-that-are-refused",
-  "summary": "Six redirect URIs that are not acceptable.",
+  "summary": "Four redirect URIs that are not acceptable, and one of them sent anyway.",
   "calls": [
     {
       "operation": "build_authorization_url",
@@ -73,32 +73,18 @@
       "inputs": {
         "authorization_endpoint": "https://op.example/authorize",
         "client_id": "rp-1",
-        "redirect_uri": "javascript:alert(document.cookie)",
-        "scope": "openid"
+        "redirect_uri": "/callback",
+        "scope": "openid",
+        "validate_uris": false
       },
       "outcome": {
-        "raised": {
-          "kind": "uri_scheme_not_allowed",
-          "at_step": 5,
-          "why": "Not https, not loopback http, and not a private-use scheme with a period. Today this passes."
-        }
-      }
-    },
-    {
-      "operation": "build_authorization_url",
-      "inputs": {
-        "authorization_endpoint": "https://op.example/authorize",
-        "client_id": "rp-1",
-        "redirect_uri": "http://rp.example/callback",
-        "scope": "openid"
-      },
-      "outcome": {
-        "raised": {
-          "kind": "uri_scheme_not_allowed",
-          "at_step": 5,
-          "why": "http to a host that is not loopback, without allow_http_redirect_uri."
+        "returned": {
+          "url": "https://op.example/authorize?client_id=rp-1&redirect_uri=%2Fcallback&scope=openid&response_type=code"
         }
       }
     }
+  ],
+  "shows": [
+    "validate_uris off is the caller's explicit way out."
   ]
 }

@@ -2,9 +2,9 @@
   "$schema": "../../examples.schema.json",
   "capability": "fapi-profile",
   "name": "bearer-answer-accepted",
-  "summary": "A DPoP client under the profile says a bearer token would be acceptable; another does not say.",
+  "summary": "A DPoP client under the profile says a bearer token would be acceptable.",
   "shows": [
-    "Both inputs fail the FapiClientConfig schema: the first on the const, the second on the rule that a DPoP binding requires if_bearer."
+    "The input fails the FapiClientConfig schema on the const. Leaving if_bearer out means reject, which passes."
   ],
   "inputs_valid": false,
   "calls": [
@@ -58,14 +58,15 @@
           },
           "binding": {
             "dpop_key": "<DPoP key, ES256>"
-          }
+          },
+          "check_iss": false
         }
       },
       "outcome": {
         "raised": {
-          "kind": "invalid_argument",
-          "at_step": 1,
-          "why": "The profile does not supply reject for the caller. A DPoP key with no if_bearer beside it is a configuration error for every client (design.md 4.10)."
+          "kind": "profile_violation",
+          "at_step": 6,
+          "why": "One violation: required_check_disabled, naming check_iss. A profile does not go together with a setting that turns off a check it requires."
         }
       }
     }

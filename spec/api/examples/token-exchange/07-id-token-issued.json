@@ -1,11 +1,10 @@
 {
   "$schema": "../../examples.schema.json",
   "capability": "token-exchange",
-  "name": "dpop-requested-id-token-issued",
-  "summary": "A client with a DPoP key and if_bearer reject asks for an ID Token. The server answers token_type N_A.",
+  "name": "id-token-issued",
+  "summary": "A client asks for an ID Token. The server answers token_type N_A.",
   "shows": [
-    "N_A means the issued token is not an access token, so there is nothing for DPoP to bind and the if_bearer check does not apply.",
-    "dpop_bound is false: the result still says what was issued."
+    "N_A means the issued token is not an access token (RFC 8693 section 2.2.1), and it is a token_type this call understands."
   ],
   "calls": [
     {
@@ -21,11 +20,7 @@
           "client_auth": {
             "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
             "method": "client_secret_basic"
-          },
-          "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
-          },
-          "if_bearer": "reject"
+          }
         }
       },
       "outcome": {
@@ -41,9 +36,7 @@
             "expires_in": 300
           },
           "issued_token_type": "urn:ietf:params:oauth:token-type:id_token",
-          "scope": null,
-          "dpop_bound": false,
-          "dpop_nonce": null
+          "scope": null
         }
       }
     }

@@ -59,7 +59,7 @@
     }
   ],
   "notes": [
-    "One GET to the UserInfo endpoint with an access token. expected_sub, the sub of the ID Token the access token came with, is required: OIDC Core section 5.3.2 says the two MUST match exactly and the response MUST NOT be used otherwise, so there is no way to call this without the comparison.",
+    "One GET to the UserInfo endpoint with an access token. expected_sub, the sub of the ID Token the access token came with, is required: OIDC Core section 5.3.2 says the two MUST match exactly and the response MUST NOT be used otherwise, so it is required unless the caller turns check_sub off.",
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
     "DEPARTS: missing_sub and sub_mismatch RAISE, with the same kind names (UserInfoValidationErrorKind). Today each is a failed response with that error_kind (core/userinfo_logic.py:106-150, core/response_processors.py:788-793). Owner decision 2026-12-24: security checks in protocol calls raise.",
@@ -78,7 +78,7 @@
     "DEPARTS: the result loses raw and unverified_jwt. Today a signed response is first parsed into raw and then always refused with the JWT on unverified_jwt, so raw is never readable. In 5.0 a signed response is verified into claims, and one that cannot be verified raises signed_response_unverifiable with the JWT on the raised error.",
     "DEPARTS: the result gains www_authenticate, the WWW-Authenticate challenge of a failed answer parsed into fields (scheme, realm, error, error_description, error_uri, scope, algs), and error and error_description are taken from it. Today the header is not read, so invalid_token and insufficient_scope cannot be told apart (identity-model#769, identity-model#1326). For this endpoint the OAuth error code is in that header, not in a JSON body (OIDC Core section 5.3.3, RFC 6750 section 3).",
     "DEPARTS: a 2xx body that is JSON but not an object is invalid_response. Today it is reported as missing_sub, and a body that is not JSON as an unclassified error with no kind.",
-    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. With the opt-in and a DPoP key, the proof's htu is the http loopback address. Today an http address is accepted and the access token is sent to it. OIDC Core section 5.3: 'Communication with the UserInfo Endpoint MUST utilize TLS.' Section 16.17 adds 'Implementations MUST support TLS.' (identity-model#1326).",
+    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its narrow exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries an http setting. With the opt-in and a DPoP key, the proof's htu is the http loopback address. Today an http address is accepted and the access token is sent to it. OIDC Core section 5.3: 'Communication with the UserInfo Endpoint MUST utilize TLS.' Section 16.17 adds 'Implementations MUST support TLS.' (identity-model#1326). require_https on the same configuration, on by default, turns the whole rule off (owner, 2026-12-27).",
     "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
     "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
     "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
@@ -92,8 +92,7 @@
       "type": "object",
       "required": [
         "address",
-        "token",
-        "expected_sub"
+        "token"
       ],
       "additionalProperties": false,
       "properties": {
@@ -112,7 +111,7 @@
         "expected_sub": {
           "type": "string",
           "minLength": 1,
-          "description": "The sub of the ID Token the access token was issued with."
+          "description": "The sub of the ID Token the access token was issued with. Required unless check_sub is off."
         },
         "binding": {
           "$ref": "common.json#/types/ClientBinding",
@@ -121,8 +120,42 @@
         "dpop_nonce": {
           "$ref": "common.json#/types/DPoPNonce",
           "description": "The last DPoP-Nonce this resource server sent, if the caller has one."
+        },
+        "check_sub": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require sub and compare it with expected_sub (OIDC Core section 5.3.2). Off: it is neither required nor compared, so a response about another user is not noticed."
+        },
+        "check_issuer": {
+          "type": "boolean",
+          "default": true,
+          "description": "Compare iss with the expected issuer. Off: iss is neither required nor compared. For a signed response only."
+        },
+        "check_audience": {
+          "type": "boolean",
+          "default": true,
+          "description": "Compare aud with the expected audience. Off: aud is neither required nor compared. For a signed response only."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "check_sub"
+            ],
+            "properties": {
+              "check_sub": {
+                "const": false
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "expected_sub"
+            ]
+          }
+        }
+      ]
     },
     "WwwAuthenticateChallenge": {
       "description": "One WWW-Authenticate challenge, parsed into its auth-params (RFC 6750 section 3; RFC 9449 section 7.1 for the DPoP scheme). When the header holds several challenges, the one whose scheme the request used.",
@@ -266,6 +299,9 @@
           ],
           "x-guarded": true,
           "description": "The claims, whose sub equals expected_sub. For a signed response, the verified claims of the JWT."
+        },
+        "skipped_checks": {
+          "$ref": "common.json#/types/SkippedChecks"
         }
       }
     }
@@ -343,7 +379,7 @@
       "returns": "#/types/UserInfoResponse",
       "steps": [
         {
-          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty token and a non-empty expected_sub; a binding that names a DPoP key, a certificate or both; issuer and client_id given together or not at all; cache passed (a value or an explicit null) when issuer is given.",
+          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty token, and a non-empty expected_sub unless request.check_sub is off; a binding that names a DPoP key, a certificate or both; issuer and client_id given together or not at all; cache passed (a value or an explicit null) when issuer is given. With require_https off, plain http is accepted at any host.",
           "raised": [
             "https_required",
             "invalid_argument"
@@ -471,7 +507,7 @@
           ]
         },
         {
-          "does": "Signed response: iss, if present, must equal issuer exactly; aud, if present, must contain client_id. The JWT's claims then stand in for the body in the steps below.",
+          "does": "Signed response: iss, if present, must equal issuer exactly; aud, if present, must contain client_id. The JWT's claims then stand in for the body in the steps below. With request.check_issuer or request.check_audience off, that claim is not compared.",
           "raised": [
             "invalid_issuer",
             "invalid_audience"
@@ -489,7 +525,7 @@
           ]
         },
         {
-          "does": "Plain or signed: sub must be present, a string, and not empty.",
+          "does": "Plain or signed: sub must be present, a string, and not empty. Not with request.check_sub off.",
           "raised": [
             "missing_sub"
           ],
@@ -500,7 +536,7 @@
           ]
         },
         {
-          "does": "Plain or signed: sub must equal expected_sub exactly.",
+          "does": "Plain or signed: sub must equal expected_sub exactly. Not with request.check_sub off.",
           "raised": [
             "sub_mismatch"
           ],

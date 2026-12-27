@@ -1,0 +1,68 @@
+{
+  "$schema": "../../examples.schema.json",
+  "capability": "token-endpoint",
+  "name": "code-verifier-that-is-too-short",
+  "summary": "A caller passes a code_verifier of 11 characters, and then turns the check off.",
+  "shows": [
+    "identity-model#1337: today it is sent as given."
+  ],
+  "calls": [
+    {
+      "operation": "request_authorization_code_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "redirect_uri": "https://rp.example/callback",
+          "code_verifier": "too-short-v",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          }
+        }
+      },
+      "outcome": {
+        "raised": {
+          "kind": "invalid_argument",
+          "at_step": 1,
+          "why": "RFC 7636 section 4.1: 43 to 128 characters of the unreserved set. Nothing is sent."
+        }
+      }
+    },
+    {
+      "operation": "request_authorization_code_token",
+      "inputs": {
+        "request": {
+          "address": "https://op.example/token",
+          "client_id": "rp-1",
+          "code": "SplxlOBeZQQYbYS6WxSbIA",
+          "redirect_uri": "https://rp.example/callback",
+          "code_verifier": "too-short-v",
+          "client_auth": {
+            "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
+            "method": "client_secret_basic"
+          },
+          "validate_code_verifier": false
+        }
+      },
+      "outcome": {
+        "returned": {
+          "is_successful": false,
+          "error": "invalid_grant",
+          "error_description": null,
+          "error_kind": "oauth_error",
+          "token": null,
+          "scope": null,
+          "dpop_bound": null,
+          "dpop_nonce": null,
+          "rejected_token": null,
+          "skipped_checks": [
+            "validate_code_verifier"
+          ]
+        }
+      },
+      "given": "The server answers 400 with error invalid_grant."
+    }
+  ]
+}

@@ -1,12 +1,11 @@
 {
   "$schema": "../../examples.schema.json",
   "capability": "resource-server-binding",
-  "name": "no-time-window-stated",
-  "summary": "The caller passes a replay cache and leaves the proof's time window out.",
+  "name": "default-time-window",
+  "summary": "The caller passes a replay cache and leaves the time window at its defaults; the proof is 61 seconds old.",
   "shows": [
-    "4.x filled in 60 seconds of age and 30 of leeway. RFC 9449 section 11.1 requires a limit and names no number, so in 5.0 the caller states both ends and the options schema rejects a value without them."
+    "max_age_seconds is 60 and max_future_seconds 30 unless stated. The future offset is not added to the age, so this proof is refused; 4.x accepted it until 90 seconds."
   ],
-  "inputs_valid": false,
   "calls": [
     {
       "operation": "verify_dpop_proof",
@@ -21,13 +20,13 @@
         "options": {
           "replay_cache": "<replay cache shared by the API's processes>"
         },
-        "now": 1798153204
+        "now": 1798153261
       },
       "outcome": {
         "raised": {
-          "kind": "invalid_argument",
-          "at_step": 1,
-          "why": "max_age_seconds and max_future_seconds are required and have no default. The proof is not looked at."
+          "kind": "iat_out_of_window",
+          "at_step": 10,
+          "why": "now - iat is 61, more than max_age_seconds."
         }
       }
     }

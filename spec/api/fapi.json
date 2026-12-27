@@ -56,8 +56,8 @@
     "DEPARTS: the binding is never derived from the client authentication. Today mTLS client authentication with no DPoP key passes the sender-constraint check, because the certificate is assumed to bind the token (core/fapi.py:621). In 5.0 an absent binding is sender_constraint_missing whatever client_auth is; a client that depends on its certificate says so with binding.certificate. Rule: design.md 4.3, never derived from one another.",
     "DEPARTS: the code mtls_with_dpop is removed. Security Profile section 5.3.3.1 item 1 says one or both; the text does not support it and only the profile raised it.",
     "DEPARTS, new code bearer_token_accepted: a DPoP binding with if_bearer accept is a violation. if_bearer is not part of the binding: it is the field beside it (common.json BearerTokenPolicy), an input of validate_fapi_client_config and a field of the flow's client configuration. A pushed authorization request has no token_type in its response and so no if_bearer, and validate_fapi_authorization_request never reports this code. Under FAPI 2.0 sender-constrained tokens are required, so the protection matters and RFC 9449 section 5 requires the response to be discarded (design-python-api.md 3.1). Today the profile sets require_dpop_token_type itself and the validators do not look.",
-    "DEPARTS: a client secret, basic or post, and client_secret_jwt (in 5.0 by the owner's decision of 2026-12-24) are reported as client_auth_method_not_allowed. Today a secret has no field on validate_fapi_client_config and an explicit client_auth_method is what is reported. Rule: section 5.3.3.1 item 2 allows only mTLS and private_key_jwt.",
-    "DEPARTS: validate_fapi_client_config and validate_fapi_authorization_request raise invalid_argument for a value that is not a valid configuration at all: an empty issuer, an mTLS client authentication certificate that differs from binding.certificate, or, for validate_fapi_client_config, a binding with a DPoP key and no if_bearer beside it (or an if_bearer with no DPoP key). Today they raise nothing. Rule: a caller mistake is raised; a security choice with no default is a configuration error when left out (design.md 4.10).",
+    "DEPARTS: a client secret, basic or post, is reported as client_auth_method_not_allowed. Today a secret has no field on validate_fapi_client_config and an explicit client_auth_method is what is reported. Rule: section 5.3.3.1 item 2 allows only mTLS and private_key_jwt.",
+    "DEPARTS: validate_fapi_client_config and validate_fapi_authorization_request raise invalid_argument for a value that is not a valid configuration at all: an empty issuer, an mTLS client authentication certificate that differs from binding.certificate, or, for validate_fapi_client_config, an if_bearer with no DPoP key. Today they raise nothing. Rule: a caller mistake is raised.",
     "DEPARTS: the allowed signing algorithms come from the algorithm policy; the constant FAPI2_ALLOWED_SIGNING_ALGORITHMS is no longer exported (design.md 4.5, identity-brain#191). No default changes.",
     "DEPARTS, new codes request_object_key_missing and response_mode_not_jarm, reported only by the profile with message_signing set, and pushed_request_disabled, reported only by the profile when the client's configuration turns pushing off (fapi-profile.json). No validator in this file reports them.",
     "DEPARTS: loopback, for a native application's http redirect URI, is exactly the IP literals 127.0.0.1 and [::1] (RFC 8252 section 7.3) and the name localhost (RFC 8252 section 8.3: NOT RECOMMENDED, not forbidden), with any port. Today any address the platform calls loopback counts, which includes the rest of 127.0.0.0/8 (core/fapi.py:273-279). The conformance harness's redirect, http://localhost:8888/callback with the native-app flag, is accepted before and after. authorization-url.json uses the same definition.",
@@ -65,12 +65,14 @@
     "assertion_audience_not_issuer compares PrivateKeyJwt.audience (common.json), the aud the client assertion will carry, with the server's issuer, when both are stated. An absent audience is not a FAPI violation: whether it may be absent is the rule of the call that sends the assertion (common.json: required in a protocol call, the configured issuer in a flow).",
     "DEPARTS in name only: today the assertion's audience is the field PrivateKeyJwt.issuer (core/models.py:731-738). In 5.0 it is PrivateKeyJwt.audience, and issuer is the assertion's iss and sub (common.json; owner, 2026-12-24).",
     "UNSURE: the server metadata and the authorization request are described here as local types that list the fields read, because the discovery and pushed-authorization capability files were not there to reference when this was written. They should become references to those files' types.",
-    "UNSURE: the algorithms input is added to the validators because each reads the fixed FAPI list today (design.md 4.5: every function that today reads a fixed list reads the policy instead). The brief asks for it where a call verifies or creates a signature, which these do not."
+    "UNSURE: the algorithms input is added to the validators because each reads the fixed FAPI list today (design.md 4.5: every function that today reads a fixed list reads the policy instead). The brief asks for it where a call verifies or creates a signature, which these do not.",
+    "NEW CODE required_check_disabled, reported only by the profile: a check FAPI 2.0 requires is turned off on the client configuration (fapi-profile.json)."
   ],
   "types": {
     "FAPIViolationCode": {
       "enum": [
         "pushed_request_disabled",
+        "required_check_disabled",
         "response_type_not_code",
         "pkce_challenge_missing",
         "pkce_method_not_s256",
@@ -485,7 +487,7 @@
           ]
         },
         {
-          "does": "Client authentication, from client_auth alone: none (client_auth_missing); a client secret or client_secret_jwt (client_auth_method_not_allowed); for private_key_jwt an allowed algorithm (algorithm_not_allowed) and a key of at least 2048 bits for RSA or Ed25519 for EdDSA (key_not_allowed).",
+          "does": "Client authentication, from client_auth alone: none (client_auth_missing); a client secret (client_auth_method_not_allowed); for private_key_jwt an allowed algorithm (algorithm_not_allowed) and a key of at least 2048 bits for RSA or Ed25519 for EdDSA (key_not_allowed).",
           "spec": [
             {
               "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",
@@ -575,16 +577,15 @@
         {
           "name": "if_bearer",
           "type": "common.json#/types/BearerTokenPolicy",
-          "required": "conditional",
-          "condition": "binding has a dpop_key",
-          "missing": "Raised: invalid_argument. There is no default. Given without a DPoP key in binding: invalid_argument too.",
-          "summary": "The field beside binding, not inside it. accept is reported as a violation.",
+          "required": "optional",
+          "summary": "The field beside binding, not inside it. accept is reported as a violation. Given without a DPoP key in binding: invalid_argument.",
           "spec": [
             {
               "ref": "RFC 9449 \u00a75",
               "url": "https://www.rfc-editor.org/rfc/rfc9449#section-5"
             }
-          ]
+          ],
+          "default": "reject"
         },
         {
           "name": "algorithms",
@@ -603,13 +604,13 @@
       "returns": "#/types/FAPIValidationResult",
       "steps": [
         {
-          "does": "Check the inputs: a non-empty issuer; if_bearer stated exactly when binding has a DPoP key, and not otherwise; the same certificate when client_auth is mTLS and binding carries one, since a connection presents one certificate.",
+          "does": "Check the inputs: a non-empty issuer; if_bearer only with a DPoP key in binding; the same certificate when client_auth is mTLS and binding carries one, since a connection presents one certificate.",
           "raised": [
             "invalid_argument"
           ]
         },
         {
-          "does": "Client authentication, from client_auth alone: null (client_auth_missing); a client secret or client_secret_jwt (client_auth_method_not_allowed); for private_key_jwt an allowed algorithm (algorithm_not_allowed) and a key of at least 2048 bits for RSA or Ed25519 for EdDSA (key_not_allowed). mTLS passes.",
+          "does": "Client authentication, from client_auth alone: null (client_auth_missing); a client secret (client_auth_method_not_allowed); for private_key_jwt an allowed algorithm (algorithm_not_allowed) and a key of at least 2048 bits for RSA or Ed25519 for EdDSA (key_not_allowed). mTLS passes.",
           "spec": [
             {
               "ref": "FAPI 2.0 Security Profile \u00a75.3.3.1",

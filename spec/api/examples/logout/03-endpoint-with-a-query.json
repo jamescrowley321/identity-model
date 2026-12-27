@@ -4,7 +4,8 @@
   "name": "endpoint-with-a-query",
   "summary": "The provider's end-session endpoint has a query of its own.",
   "shows": [
-    "The endpoint's query is kept and the extra parameter goes last."
+    "The endpoint's query is kept and the extra parameter goes last.",
+    "The second call: a fragment on the endpoint is dropped, so it cannot hide the query."
   ],
   "calls": [
     {
@@ -30,10 +31,8 @@
         "client_id": "rp-1"
       },
       "outcome": {
-        "raised": {
-          "kind": "invalid_argument",
-          "at_step": 5,
-          "why": "An endpoint with a fragment is refused, not trimmed. Today the fragment is dropped silently."
+        "returned": {
+          "url": "https://op.example/session/end?tenant=acme&client_id=rp-1"
         }
       }
     },
@@ -46,7 +45,7 @@
       "outcome": {
         "raised": {
           "kind": "invalid_argument",
-          "at_step": 5,
+          "at_step": 4,
           "why": "The endpoint's query already names client_id. Today a second one is appended."
         }
       }
@@ -60,7 +59,7 @@
       "outcome": {
         "raised": {
           "kind": "https_required",
-          "at_step": 5,
+          "at_step": 4,
           "why": "RP-Initiated Logout section 2.1: the end_session_endpoint MUST use the https scheme."
         }
       }
@@ -74,7 +73,7 @@
       "outcome": {
         "raised": {
           "kind": "https_required",
-          "at_step": 5,
+          "at_step": 4,
           "why": "Loopback, but the opt-in is off, as it is by default."
         }
       }

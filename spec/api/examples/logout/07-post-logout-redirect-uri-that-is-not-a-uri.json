@@ -17,7 +17,7 @@
       "outcome": {
         "raised": {
           "kind": "not_absolute_uri",
-          "at_step": 4,
+          "at_step": 3,
           "why": "A path is not an absolute URI."
         }
       }
@@ -32,7 +32,7 @@
       "outcome": {
         "raised": {
           "kind": "not_absolute_uri",
-          "at_step": 4,
+          "at_step": 3,
           "why": "A scheme with neither an authority nor a path."
         }
       }
@@ -47,7 +47,7 @@
       "outcome": {
         "raised": {
           "kind": "uri_has_fragment",
-          "at_step": 4,
+          "at_step": 3,
           "why": "The same check redirect_uri gets. See the UNSURE note."
         }
       }

@@ -53,7 +53,7 @@
     "Kept from today: no client_auth and no binding, because these endpoints are authorized by a bearer token (the initial access token or the registration access token); any 2xx is success; update drops registration_access_token, registration_client_uri, client_secret_expires_at and client_id_issued_at from the body (RFC 7592 section 2.2: the request MUST NOT include them); delete does not read the body.",
     "DEPARTS: update_client takes the client metadata object whole, as read_client returned it, in request.metadata, so read, change a member, update is one round trip (owner, 2026-12-24). Today the update request has the typed fields of the registration request plus extra_metadata, which is merged last. The call drops four server-issued members from the body: registration_access_token, registration_client_uri, client_secret_expires_at and client_id_issued_at (RFC 7592 section 2.2: the request MUST NOT include them). client_id and client_secret are kept: client_id must equal request.client_id, and a client_secret, if the metadata holds one, is sent as it is. The request has no typed metadata fields and no extra_metadata, so nothing can override anything.",
     "client_id_mismatch is today's ProtocolParameterErrorReason.CLIENT_ID_MISMATCH, a configuration error, raised.",
-    "DEPARTS: every address, the registration endpoint and the registration_client_uri, must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. Today an http address is accepted and the request, initial or registration access token included, is prepared for it (authorization request audit, identity-model#1325). RFC 7591 section 3: 'The client registration endpoint MUST be protected by a transport-layer security mechanism'. RFC 7592 section 5: 'the authorization server MUST require the use of a transport-layer security mechanism when sending requests to the endpoint.' Both sentences bind the server; the client's part is to refuse an address that cannot meet them.",
+    "DEPARTS: every address, the registration endpoint and the registration_client_uri, must be an absolute https URL; any other raises https_required before any request. The rule and its narrow exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries an http setting. Today an http address is accepted and the request, initial or registration access token included, is prepared for it (authorization request audit, identity-model#1325). RFC 7591 section 3: 'The client registration endpoint MUST be protected by a transport-layer security mechanism'. RFC 7592 section 5: 'the authorization server MUST require the use of a transport-layer security mechanism when sending requests to the endpoint.' Both sentences bind the server; the client's part is to refuse an address that cannot meet them. require_https on the same configuration, on by default, turns the whole rule off (owner, 2026-12-27).",
     "DEPARTS: jwks_uri together with a jwks raises invalid_argument, in register_client's extra_metadata and in update_client's metadata. Today both are sent. RFC 7591 section 2: 'The \"jwks_uri\" and \"jwks\" parameters MUST NOT both be present in the same request or response.' (identity-model#1325).",
     "DEPARTS: extra_metadata may not name a field the request has (redirect_uris, response_types, grant_types, application_type, contacts, client_name, logo_uri, client_uri, policy_uri, tos_uri, token_endpoint_auth_method, scope, jwks_uri); one that does raises invalid_argument. Today extra_metadata is merged last and silently replaces the typed field (identity-model#1325). This is register_client's rule; update_client has no extra_metadata.",
     "DEPARTS: an empty redirect_uris raises invalid_argument unless grant_types is stated and names neither authorization_code nor implicit. Today an empty list is sent. RFC 7591 section 2: 'clients using flows with redirection MUST register their redirection URI values', and of grant_types, 'If omitted, the default behavior is that the client will use only the \"authorization_code\" Grant Type.' (identity-model#1325).",
@@ -216,6 +216,11 @@
           "default": null,
           "x-secret": true,
           "description": "Sent as a bearer token when set, for a protected registration endpoint."
+        },
+        "validate_registration_metadata": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check the metadata against RFC 7591 section 2 before it is sent: not both jwks and jwks_uri, redirect_uris present for a grant that redirects, and each an absolute URI with no fragment. Off: it is sent as given."
         }
       }
     },
@@ -272,6 +277,11 @@
           "type": "object",
           "x-secret": true,
           "description": "The client metadata whole, as ClientRegistrationResponse.metadata from read_client, with the caller's changes. registration_access_token, registration_client_uri, client_secret_expires_at and client_id_issued_at in it are dropped by the call. A client_id in it must equal request.client_id. A client_secret in it is sent, which is why the object is marked secret."
+        },
+        "validate_registration_metadata": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check the metadata against RFC 7591 section 2 before it is sent: not both jwks and jwks_uri, redirect_uris present for a grant that redirects, and each an absolute URI with no fragment. Off: it is sent as given."
         }
       }
     },
@@ -400,6 +410,9 @@
           "x-guarded": true,
           "x-secret": true,
           "description": "The whole client configuration as the server returned it."
+        },
+        "skipped_checks": {
+          "$ref": "common.json#/types/SkippedChecks"
         }
       }
     },
@@ -443,6 +456,9 @@
             "null"
           ],
           "description": "The HTTP status of the answer, when there was one."
+        },
+        "skipped_checks": {
+          "$ref": "common.json#/types/SkippedChecks"
         }
       }
     }
@@ -470,7 +486,7 @@
       "returns": "#/types/ClientRegistrationResponse",
       "steps": [
         {
-          "does": "Check the inputs: the address is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; redirect_uris is not empty unless grant_types is stated and names neither authorization_code nor implicit; jwks_uri is not given together with a jwks in extra_metadata; extra_metadata names no field the request types have.",
+          "does": "Check the inputs: the address is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; Unless request.validate_registration_metadata is off: redirect_uris is not empty unless grant_types is stated and names neither authorization_code nor implicit; jwks_uri is not given together with a jwks in extra_metadata. Either way, extra_metadata names no field the request types have. With require_https off, plain http is accepted at any host.",
           "raised": [
             "https_required",
             "invalid_argument"
@@ -487,7 +503,7 @@
           ]
         },
         {
-          "does": "Each redirect URI must be an absolute URI with no fragment, not even an empty one.",
+          "does": "Each redirect URI must be an absolute URI with no fragment, not even an empty one. Not checked with request.validate_registration_metadata off.",
           "raised": [
             "not_absolute_uri",
             "uri_has_fragment"
@@ -564,7 +580,7 @@
       "returns": "#/types/ClientRegistrationResponse",
       "steps": [
         {
-          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty registration_access_token.",
+          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty registration_access_token. With require_https off, plain http is accepted at any host.",
           "raised": [
             "https_required",
             "invalid_argument"
@@ -637,7 +653,7 @@
       "returns": "#/types/ClientRegistrationResponse",
       "steps": [
         {
-          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty registration_access_token and client_id; metadata is an object; its redirect_uris is not empty unless its grant_types names neither authorization_code nor implicit; it does not hold both jwks_uri and jwks; a client_id in it must equal request.client_id.",
+          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty registration_access_token and client_id; metadata is an object; unless request.validate_registration_metadata is off, its redirect_uris is not empty unless its grant_types names neither authorization_code nor implicit; it does not hold both jwks_uri and jwks; a client_id in it must equal request.client_id. With require_https off, plain http is accepted at any host.",
           "raised": [
             "https_required",
             "invalid_argument",
@@ -659,7 +675,7 @@
           ]
         },
         {
-          "does": "Each member of metadata.redirect_uris must be an absolute URI with no fragment, not even an empty one.",
+          "does": "Each member of metadata.redirect_uris must be an absolute URI with no fragment, not even an empty one. Not checked with request.validate_registration_metadata off.",
           "raised": [
             "not_absolute_uri",
             "uri_has_fragment"
@@ -732,7 +748,7 @@
       "returns": "#/types/ClientDeleteResponse",
       "steps": [
         {
-          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty registration_access_token.",
+          "does": "Check the inputs: an address that is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; a non-empty registration_access_token. With require_https off, plain http is accepted at any host.",
           "raised": [
             "https_required",
             "invalid_argument"

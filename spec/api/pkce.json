@@ -28,12 +28,11 @@
     "The published vector: the S256 challenge of the RFC 7636 Appendix B verifier dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk is E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM.",
     "Kinds. Raised: invalid_argument only. It is today's kind (InvalidArgumentError), but these three functions raise a plain ValueError today.",
     "DEPARTS: a caller mistake is raised as invalid_argument, a configuration error. Today it is a plain ValueError. (design.md 4.4; design-python-api.md 4.11)",
-    "DEPARTS: the challenge method is always S256 and there is no method input. Today generate_code_challenge and generate_pkce_pair take method, S256 or plain. (design.md 4.10: where the specification fixes the behaviour there is no option, and PKCE is always S256; RFC 7636 section 4.2: a client capable of S256 MUST use it)",
     "DEPARTS: generate_code_challenge refuses a verifier with a character outside the unreserved set. Today only the length is checked, and a character outside ASCII surfaces as an encoding error. (RFC 7636 section 4.1; decision: an input a MUST depends on is checked before use)",
-    "UNSURE: design-python-api.md 4.11 keeps the method parameter (generate_code_challenge(verifier, method='S256'), generate_pkce_pair(method='S256', ...)) and changes only the error type, while design.md 4.10 says PKCE is always S256. This file follows design.md. If plain must stay reachable, is it a named extension (design.md 4.6)?",
     "UNSURE: the default verifier length stays 128, as today. Go and Rust always generate 43 (identity-model#1235).",
-    "UNSURE: generate_pkce_pair returns two values, the verifier and the challenge (a tuple in Python today). They are written here as one value with two named fields, plus the method as a constant. Is code_challenge_method wanted on the value?",
-    "examples.schema.json requires a returned value to be an object. generate_code_verifier and generate_code_challenge return a string, so their successes cannot be shown as examples; the published vector is in the note above and the pair is shown instead."
+    "UNSURE: generate_pkce_pair returns two values, the verifier and the challenge (a tuple in Python today). They are written here as one value with two named fields, plus the method as a constant. ",
+    "examples.schema.json requires a returned value to be an object. generate_code_verifier and generate_code_challenge return a string, so their successes cannot be shown as examples; the published vector is in the note above and the pair is shown instead.",
+    "The method stays an input, S256 by default, as today (owner, 2026-12-27: the specification is the default and the caller can depart from it)."
   ],
   "types": {
     "CodeVerifier": {
@@ -43,9 +42,9 @@
       "x-secret": true
     },
     "CodeChallenge": {
-      "description": "base64url of the SHA-256 of the verifier's ASCII bytes, without padding: always 43 characters.",
+      "description": "S256: base64url of the SHA-256 of the verifier's ASCII bytes, without padding, always 43 characters. plain: the verifier.",
       "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{43}$"
+      "pattern": "^[A-Za-z0-9._~-]{43,128}$"
     },
     "PkcePair": {
       "type": "object",
@@ -63,9 +62,17 @@
           "$ref": "#/types/CodeChallenge"
         },
         "code_challenge_method": {
-          "const": "S256"
+          "$ref": "#/types/CodeChallengeMethod"
         }
       }
+    },
+    "CodeChallengeMethod": {
+      "enum": [
+        "S256",
+        "plain"
+      ],
+      "default": "S256",
+      "description": "The challenge method. RFC 7636 section 4.2: a client capable of S256 MUST use it. plain: the challenge is the verifier itself."
     }
   },
   "operations": [
@@ -123,7 +130,7 @@
     },
     {
       "name": "generate_code_challenge",
-      "summary": "Derive the S256 code challenge of a verifier.",
+      "summary": "Derive the code challenge of a verifier.",
       "network": false,
       "inputs": [
         {
@@ -137,12 +144,27 @@
               "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
             }
           ]
+        },
+        {
+          "name": "method",
+          "type": "#/types/CodeChallengeMethod",
+          "required": "optional",
+          "default": "S256"
+        },
+        {
+          "name": "validate_code_verifier",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": true,
+          "summary": "Require 43 to 128 characters of the unreserved set (RFC 7636 section 4.1). Off: the verifier is used as given, as long as it is ASCII and not empty."
         }
       ],
       "returns": "#/types/CodeChallenge",
       "steps": [
         {
-          "does": "Check the verifier: 43 to 128 characters, all from the unreserved set.",
+          "does": "Check the verifier: 43 to 128 characters, all from the unreserved set. With validate_code_verifier off, only that it is not empty and is ASCII.",
           "raised": [
             "invalid_argument"
           ],
@@ -154,7 +176,7 @@
           ]
         },
         {
-          "does": "Return the base64url encoding, without padding, of the SHA-256 of the verifier's ASCII bytes.",
+          "does": "With method plain, return the verifier. Otherwise return the base64url encoding, without padding, of the SHA-256 of the verifier's ASCII bytes.",
           "spec": [
             {
               "ref": "RFC 7636 \u00a74.2",
@@ -170,7 +192,7 @@
     },
     {
       "name": "generate_pkce_pair",
-      "summary": "Generate a verifier and its S256 challenge together.",
+      "summary": "Generate a verifier and its challenge together.",
       "network": false,
       "inputs": [
         {
@@ -189,6 +211,12 @@
               "url": "https://www.rfc-editor.org/rfc/rfc7636#section-4.1"
             }
           ]
+        },
+        {
+          "name": "method",
+          "type": "#/types/CodeChallengeMethod",
+          "required": "optional",
+          "default": "S256"
         }
       ],
       "returns": "#/types/PkcePair",
@@ -206,7 +234,7 @@
           ]
         },
         {
-          "does": "Derive its challenge, as generate_code_challenge does, and return both with the method S256.",
+          "does": "Derive its challenge, as generate_code_challenge does, and return both with the method.",
           "spec": [
             {
               "ref": "RFC 7636 \u00a74.2",

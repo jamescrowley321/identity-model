@@ -4,9 +4,8 @@
   "name": "plain-challenge-method",
   "summary": "The caller pushes a request with the plain PKCE method.",
   "shows": [
-    "4.x sent it. The request schema rejects it too."
+    "Sent, because the caller stated it."
   ],
-  "inputs_valid": false,
   "calls": [
     {
       "operation": "push_authorization_request",
@@ -28,12 +27,18 @@
         }
       },
       "outcome": {
-        "raised": {
-          "kind": "invalid_argument",
-          "at_step": 1,
-          "why": "RFC 7636 section 4.2: a client capable of S256 MUST use S256. The library is, so plain is not offered; nothing is sent."
+        "returned": {
+          "is_successful": true,
+          "error": null,
+          "error_description": null,
+          "error_kind": null,
+          "status_code": 201,
+          "dpop_nonce": null,
+          "request_uri": "urn:ietf:params:oauth:request_uri:6esc_11ACC5bwc014ltc14eY22c",
+          "expires_in": 60
         }
-      }
+      },
+      "given": "The server supports plain and answers 201 with a request_uri."
     }
   ]
 }

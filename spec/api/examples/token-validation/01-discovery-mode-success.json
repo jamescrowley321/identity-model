@@ -4,7 +4,7 @@
   "name": "discovery-mode-success",
   "summary": "A resource server validates an RFC 9068 access token knowing only the issuer and its own audience.",
   "shows": [
-    "profile is stated; there is no default.",
+    "profile rfc9068 is stated, because this server issues that format; the default is generic.",
     "cache is passed on every call; there is no process-wide cache.",
     "The token is not sender-constrained and the config states required_binding none, so no presentation is needed."
   ],

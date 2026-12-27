@@ -1,16 +1,12 @@
 {
   "$schema": "../../examples.schema.json",
   "capability": "token-exchange",
-  "name": "delegation-with-dpop-success",
-  "summary": "A service exchanges a user's token and its own actor token for a DPoP-bound token. The combination is new in 5.0.",
-  "shows": [
-    "Today the token exchange request has no DPoP key.",
-    "The server's new nonce comes back on the result."
-  ],
+  "name": "delegation-success",
+  "summary": "A service exchanges a user's token and its own actor token.",
   "calls": [
     {
       "operation": "exchange_token",
-      "given": "The request carries a DPoP proof with the nonce passed in. The server answers 200 with token_type DPoP and a new DPoP-Nonce.",
+      "given": "The server answers 200 with token_type Bearer.",
       "inputs": {
         "request": {
           "address": "https://op.example/token",
@@ -26,12 +22,7 @@
             "algorithm": "ES256",
             "audience": "https://op.example",
             "kid": "svc-key-1"
-          },
-          "binding": {
-            "dpop_key": "<DPoP key, thumbprint 0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I>"
-          },
-          "if_bearer": "reject",
-          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.HX4w-7v"
+          }
         }
       },
       "outcome": {
@@ -43,14 +34,12 @@
           "token": {
             "access_token": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
             "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
-            "token_type": "DPoP",
+            "token_type": "Bearer",
             "expires_in": 300,
             "scope": "stock.read"
           },
           "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
-          "scope": "stock.read",
-          "dpop_bound": true,
-          "dpop_nonce": "eyJ7S_zG.eyJH0-Z.Tn3bq-9a"
+          "scope": "stock.read"
         }
       }
     }

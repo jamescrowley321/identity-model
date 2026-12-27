@@ -10,12 +10,13 @@
   ],
   "calls": [
     {
-      "operation": "request_client_credentials_token",
+      "operation": "refresh_token",
       "given": "The request is sent over http with a DPoP proof whose htu is http://localhost:8080/token. The server answers 200 with token_type DPoP and no scope member.",
       "inputs": {
         "request": {
           "address": "http://localhost:8080/token",
-          "client_id": "svc-billing",
+          "client_id": "rp-1",
+          "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g",
           "client_auth": {
             "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
             "method": "client_secret_basic"

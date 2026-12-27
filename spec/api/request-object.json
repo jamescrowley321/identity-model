@@ -42,7 +42,6 @@
     "One pure computation: sign the authorization parameters into a request object. Sending it by value is build_jar_authorization_url in authorization-url.json; pushing it is pushed-authorization-request.json.",
     "x-guarded: reading the field on a failed result is an error. x-secret: never printed or logged. x-opaque: a language-native object, described in words; not serialized.",
     "DEPARTS: an empty required input, a lifetime that is not positive, a code_challenge without its method, an empty optional value and a reserved name in extra_claims raise invalid_argument, a configuration error. Today each raises a plain ValueError (core/jar.py:73-103; identity-model#1123; design.md 4.4).",
-    "DEPARTS: code_challenge_method is the single value S256; plain, or any other value, raises invalid_argument. Today any non-empty string is signed into the object (core/jar.py:92-98). RFC 7636 section 4.2: a client capable of S256 MUST use S256, and the library is capable, so there is no option (owner, 2026-12-24; design.md 4.10).",
     "DEPARTS: the algorithm is checked against the algorithm policy passed as algorithms, not the fixed SUPPORTED_SIGNING_ALGORITHMS list, and the key floor comes from the same policy (design.md 4.5, identity-brain#191). No default changes in 5.0.",
     "Kept from today: forbidden_claim (RequestObjectErrorKind; its other three values, not_a_jwt, encrypted and client_id_mismatch, are raised by build_jar_authorization_url in authorization-url.json); iat and nbf are the time of the call; jti is a fresh random value on every call; the typ header is oauth-authz-req+jwt.",
     "DEPARTS: redirect_uri, and a resource in extra_claims (one string or a list of strings), follow the syntax rules of build_authorization_url (authorization-url.json): an absolute URI (not_absolute_uri), no fragment, not even an empty one (uri_has_fragment), and no whitespace or control character (invalid_argument). Today create_request_object checks only that redirect_uri is not empty and does not look at resource, so a relative redirect_uri and a resource with a fragment are signed into the object (authorization request audit, identity-model#1325). RFC 6749 section 3.1.2; RFC 8707 section 2: 'Its value MUST be an absolute URI, as specified by Section 4.3 of [RFC3986]. The URI MUST NOT include a fragment component.'",
@@ -55,7 +54,8 @@
     "lifetime_seconds is the lifetime argument, and RequestObjectKey.lifetime, in Python today. extra_claims is Python's **extra_claims.",
     "Every kind in this file is raised: nothing here talks to a server, and each failure is the caller's input.",
     "UNSURE: create_request_object returns a bare string. It carries state and nonce, so RequestObject is marked x-secret, as SignedPushedAuthorizationRequest.request is today.",
-    "UNSURE: examples.schema.json allows only an object as a returned value, so create_request_object, which returns a string as today, has failure examples only; the first example describes the success in words. authorization-url.json wraps its string in an object to get round this. Which form should the contract use?"
+    "UNSURE: examples.schema.json allows only an object as a returned value, so create_request_object, which returns a string as today, has failure examples only; the first example describes the success in words. authorization-url.json wraps its string in an object to get round this. Which form should the contract use?",
+    "DEPARTS: scope has no default, as in build_authorization_url (RFC 6749 section 3.3 allows leaving it out). Today it is openid."
   ],
   "types": {
     "RequestObjectKey": {
@@ -164,10 +164,14 @@
         {
           "name": "scope",
           "type": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
           },
-          "required": "optional",
-          "default": "openid"
+          "required": "always",
+          "missing": "Configuration error. There is no default. An explicit null leaves scope out."
         },
         {
           "name": "response_type",
@@ -218,13 +222,14 @@
           "type": {
             "enum": [
               "S256",
+              "plain",
               null
             ]
           },
           "required": "conditional",
           "condition": "code_challenge is set",
           "missing": "Configuration error.",
-          "summary": "S256 is the only value.",
+          "summary": "S256 is what a client that can compute it MUST use; plain only because the caller stated it.",
           "spec": [
             {
               "ref": "RFC 7636 \u00a74.2",
@@ -272,6 +277,33 @@
           "required": "optional",
           "default": null,
           "summary": "Which algorithms a request object may be signed with, and the key floors. Absent: the documented default policy."
+        },
+        {
+          "name": "validate_uris",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": true,
+          "summary": "Check redirect_uri and resource: an absolute URI (RFC 3986 section 4.3) with no fragment. Off: they are signed as given."
+        },
+        {
+          "name": "check_response_mode",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": true,
+          "summary": "Refuse response_mode query with a response type that returns a token in the authorization response (OAuth 2.0 Multiple Response Types sections 3 and 5). Off: it is signed."
+        },
+        {
+          "name": "validate_extra_params",
+          "type": {
+            "type": "boolean"
+          },
+          "required": "optional",
+          "default": true,
+          "summary": "Refuse request and request_uri inside the object (RFC 9101 section 4) and a sub equal to client_id (section 10.8). Off: they are signed. A claim this call sets is refused either way."
         }
       ],
       "returns": "#/types/RequestObject",
@@ -295,7 +327,7 @@
           ]
         },
         {
-          "does": "lifetime_seconds must be positive; code_challenge and code_challenge_method must both be given or both absent; code_challenge_method must be S256; code_challenge and kid must not be empty when given.",
+          "does": "lifetime_seconds must be positive; code_challenge and code_challenge_method must both be given or both absent; code_challenge_method must be S256 or plain; code_challenge and kid must not be empty when given.",
           "raised": [
             "invalid_argument"
           ],
@@ -307,7 +339,7 @@
           ]
         },
         {
-          "does": "redirect_uri, and each resource in extra_claims, must hold no whitespace or control character.",
+          "does": "redirect_uri, and each resource in extra_claims, must hold no whitespace or control character, unless validate_uris is off.",
           "raised": [
             "invalid_argument"
           ],
@@ -319,7 +351,7 @@
           ]
         },
         {
-          "does": "redirect_uri must be an absolute URI with no fragment, not even an empty one. The same rule applies to each resource in extra_claims.",
+          "does": "redirect_uri must be an absolute URI with no fragment, not even an empty one. The same rule applies to each resource in extra_claims. With validate_uris off, they are signed as given.",
           "raised": [
             "not_absolute_uri",
             "uri_has_fragment"
@@ -336,7 +368,7 @@
           ]
         },
         {
-          "does": "response_mode query in extra_claims is refused when response_type includes token or id_token.",
+          "does": "response_mode query in extra_claims is refused when response_type includes token or id_token. With check_response_mode off, it is signed.",
           "raised": [
             "query_response_mode_forbidden"
           ],
@@ -348,7 +380,7 @@
           ]
         },
         {
-          "does": "extra_claims must not hold request or request_uri.",
+          "does": "extra_claims must not hold request or request_uri, unless validate_extra_params is off.",
           "raised": [
             "forbidden_claim"
           ],
@@ -360,7 +392,7 @@
           ]
         },
         {
-          "does": "extra_claims must not name a claim this call sets: iss, aud, iat, nbf, exp, jti, client_id, response_type, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method. A sub in extra_claims must not equal client_id.",
+          "does": "extra_claims must not name a claim this call sets: iss, aud, iat, nbf, exp, jti, client_id, response_type, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method. A sub in extra_claims must not equal client_id, unless validate_extra_params is off.",
           "raised": [
             "invalid_argument"
           ],

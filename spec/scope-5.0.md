@@ -1,8 +1,7 @@
 # What 5.0 carries, and the switches
 
-**Status:** proposal for the owner, 2026-12-24. Nothing in `design.md`, `api/` or the story
-list has been changed to match it yet. If approved, it replaces `design.md` 4.10 and the rows
-of section 7 it contradicts, and `api/` is trimmed to it.
+**Status: approved by the owner on 2026-12-27**, with four items kept in 5.0 that the proposal
+of 2026-12-24 had moved out (below). `design.md` 4.10 and `api/` follow it.
 
 ## The stance
 
@@ -14,10 +13,10 @@ of section 7 it contradicts, and `api/` is trimmed to it.
    reading**, and the caller relaxes it.
 4. **A result says what was skipped**, so a relaxed check is visible to the code that reads it.
 
-Proposed floor, the only checks with no switch: signature verification; `alg: none` never
-accepted; the algorithm must be in the caller's allowed set. Without these a token is not
-validated at all. *To decide:* whether "a token that carries a binding is never accepted
-without its proof or certificate" joins the floor.
+Three checks have no switch: signature verification; `alg: none` never accepted; the algorithm
+must be in the caller's allowed set. Without these a token is not validated at all. The check
+that a bound token comes with its proof or certificate was a candidate for this list; it has a
+switch like the others (owner, 2026-12-27).
 
 ## What goes in which release
 
@@ -29,7 +28,7 @@ without its proof or certificate" joins the floor.
   SHOULD, or hardening of our own, is added later as an opt-in.
 
 All 113 audited gaps, sorted by that rule on 2026-12-24 (each quote read from the
-specification text):
+specification text). The counts are from before the owner kept four of the later items:
 
 | Behind the gap | 5.0 | 5.0, fastapi package only | Later | Internal |
 |---|---|---|---|---|
@@ -64,22 +63,36 @@ Each is on by default. "Off" is what a caller gets by turning it off.
 | `strict_logout_claims` | An empty `sub` or `sid` and any event value pass | Back-Channel Logout §2.4: "MUST contain either a sub or a sid Claim" |
 | `validate_issuer` (discovery) | The document's `issuer` is not compared with the one asked for | OIDC Discovery §4.3: "MUST be identical to the Issuer URL" |
 | `one_algorithm_per_key` | A key without `alg` is limited only by the allowed set | RFC 8725 §3.1: "each key MUST be used with exactly one algorithm" |
-| `check_token_binding` | A token that carries a binding is accepted without its proof or certificate | RFC 8705 §3: "MUST verify that the certificate matches". Floor candidate |
+| `check_token_binding` | A token that carries a binding is accepted without its proof or certificate | RFC 8705 §3: "MUST verify that the certificate matches". With it off, whoever steals a bound token can use it |
 | `validate_uris` | `redirect_uri` and `resource` are sent as given | RFC 6749 §3.1.2: "MUST be an absolute URI" |
 | `validate_extra_params` | `extra_params` pass through unchecked | OIDC Core §6: "the other MUST NOT be used in the same request" |
 | `require_nonce` | A request for an ID Token from the authorization endpoint is built without `nonce` | OIDC Core §3.2.2.1 |
+| `refuse_duplicate_parameters` | The first value of a repeated callback parameter is used | RFC 6749 §3.1: "Request and response parameters MUST NOT be included more than once" |
+| `refuse_private_keys` | A key set with private keys in it is used, public parts only | No MUST; kept in 5.0 by the owner. The server has disclosed a key |
+| `validate_code_verifier` | A PKCE verifier is sent as given | RFC 7636 §4.1: 43 to 128 characters of the unreserved set |
 | `validate_registration_metadata` | A registration request is sent as given | RFC 7591 §2: `jwks` and `jwks_uri` "MUST NOT both be present" |
 
-Inputs made required earlier today that get a default under the stance: `if_bearer` (`reject`),
+Writing the contract to this rule found checks the table above had not named. By stance 2 each
+needs its own switch, so these were added on 2026-12-27, all on by default: `check_times` (`exp`,
+`iat`, `nbf`), `check_required_claims`, `check_hashes` (`at_hash` in the flow), `check_sub`
+(UserInfo), `refuse_internal_endpoints` (metadata), `require_pkce` (a public client's code
+exchange), `check_response_mode` (`query` with a token in the authorization response) and
+`check_request_object` (the URL's values against the request object's claims).
+
+A client configuration that states the FAPI 2.0 profile and turns off a check the profile
+requires is a configuration error.
+
+Inputs made required on 2026-12-24 that get a default under the stance: `if_bearer` (`reject`),
 the callback parser's `response_mode` (`query`, the specifications' named default), the two
 `*_issued_with_id_token` flags (`true`), the DPoP proof's maximum age (60 seconds, today's
-value). Inputs that stay required because no default can exist: the expected `audience`,
+value), and `required_binding` (`none`, today's value; no specification makes a resource server
+demand bound tokens). Inputs that stay required because no default can exist: the expected `audience`,
 `issuer` and `client_id` on validation, `nonce` (a per-request value, or an explicit null),
 an assertion's `audience` and `algorithm`, and `cache`.
 
-## Where the rule gives an answer I would not follow
+## Where the rule is not followed
 
-The owner decides each; my recommendation is first.
+Approved with this document on 2026-12-27.
 
 1. **The authorization code flow stays in 5.0**, though by the rule a new function is
    additive. The fastapi package's login is rebuilt on it, and that rebuild is the breaking
@@ -106,16 +119,27 @@ The owner decides each; my recommendation is first.
 ## What leaves 5.0
 
 - **New capability, later:** `client_secret_jwt`; DPoP on client credentials, device and
-  token exchange; signed UserInfo verification; the logout flow; reading the `Authorization`
-  header and building challenges in the library; refresh and device flows.
-- **Hardening with no MUST behind it, 18 items, 15 of them on by default in the contract as
-  written today.** They are dropped or become later opt-ins: the period rule for private-use
-  redirect schemes, URI strictness beyond the grammar, refusing every duplicated parameter,
-  the leeway cap, refusing a key set with private material, enforcing `key_ops`, refusing the
-  implicit grant and http redirect URIs, the logout request refusals, refusing a fragment on
-  an endpoint address, checking `scope` syntax, checking PKCE verifier characters.
+  token exchange; the logout flow (`build_end_session_url` and `validate_post_logout_state`
+  stay); reading the `Authorization` header and building challenges in the library
+  (identity-model#1089); refresh and device flows.
+- **Hardening with no MUST behind it**, dropped or a later opt-in: the period rule for
+  private-use redirect schemes, URI strictness beyond the grammar, the leeway cap, enforcing
+  `key_ops`, refusing the implicit grant and http redirect URIs, the logout request refusals,
+  refusing a fragment on an endpoint address, checking `scope` syntax. A builder that joins a
+  query to an endpoint drops the endpoint's fragment, so the query is not hidden behind it.
 - **Stays, because the two-field split changes its signatures anyway:** the FAPI validators
   and profile.
+
+**Kept in 5.0 by the owner, 2026-12-27**, out of what the proposal had moved later:
+
+1. Verifying a signed UserInfo response in the library.
+2. Checking a PKCE verifier's length and characters (identity-model#1337).
+3. Refusing a duplicated callback parameter.
+4. Refusing a key set that carries private keys.
+
+Not described in `api/` yet, and in 5.0 for certification: `authorization_details`
+(identity-model#220), and WebFinger discovery and an opt-in unsigned request object
+(identity-model#1330). Each adds to a contract file when its story is written.
 
 ## Not established
 

@@ -48,9 +48,9 @@
     "The split between returned and raised (owner, 2026-12-24). RETURNED, as error_kind, is what the server or the network got wrong with no security meaning: the transport failed, the status is not 2xx, the body is not JSON, a required member is missing, a member has a malformed value. RAISED is every failed security check on the document, because information that fails validation MUST NOT be used (OIDC Discovery 1.0 section 4.3) and a returned result can be read without looking at its error: the issuer is not the requested one (issuer_mismatch), an advertised URL is not https and the loopback opt-in does not cover it (https_required), with require_same_authority an endpoint is off the issuer's authority (authority_mismatch), an mtls alias points at an internal address (internal_endpoint).",
     "DEPARTS from today (owner, 2026-12-24): an advertised URL that is not https is raised as https_required; today it is returned. With require_same_authority, an endpoint on another authority is raised as authority_mismatch; today it is returned as invalid_document. An mtls_endpoint_aliases URL whose host is an internal address is raised as internal_endpoint; today it is returned as invalid_document. authority_mismatch and internal_endpoint are new kind names.",
     "DEPARTS from today: DiscoveryErrorKind, the returned kinds, has six members, not nine: invalid_configuration, issuer_mismatch and https_required are only raised. An advertised endpoint that is not an absolute http or https URL with a host is a malformed value and is returned as invalid_document; today it is returned as invalid_configuration (core/error_handlers.py:95). This contradicts design-python-api.md 4.1 and 6.2, which list DiscoveryErrorKind as unchanged with nine members.",
-    "DEPARTS from today (owner, 2026-12-24): DiscoveryPolicy has no require_https and no allow_http_on_loopback; no request or policy carries an http switch. Every URL this call fetches, and every URL the document advertises, is an absolute https URL. The one exception is allow_http_on_loopback on the HTTP client's configuration (common.json HttpClient), default false: with it, a URL may be plain http when its host is 127.0.0.1, [::1] or localhost, on any port. Today require_https=false accepts http anywhere, http on loopback is allowed by default, and loopback means all of 127.0.0.0/8.",
-    "DEPARTS from today: DiscoveryPolicy has no validate_issuer. It did nothing: the document's issuer must equal the requested issuer, which has already passed the same URL checks in steps 1 and 2. A document whose issuer is malformed is now issuer_mismatch, where today it could be https_required or invalid_configuration.",
-    "DEPARTS from today: DiscoveryPolicy has no validate_endpoints. It turned off two things at once. One is a MUST and now always runs: every advertised endpoint is an absolute URL, https (OIDC Discovery 1.0 section 3) or http on loopback when the HTTP client allows that. The other is the same-authority rule, which is hardening beyond the specification and is now its own field, require_same_authority.",
+    "DEPARTS from today (owner, 2026-12-24): require_https and allow_http_on_loopback move from DiscoveryPolicy to the HTTP client; no request or policy carries an http switch. Every URL this call fetches, and every URL the document advertises, is an absolute https URL. The narrow exception is allow_http_on_loopback on the HTTP client's configuration (common.json HttpClient), default false: with it, a URL may be plain http when its host is 127.0.0.1, [::1] or localhost, on any port. Today require_https=false accepts http anywhere, http on loopback is allowed by default, and loopback means all of 127.0.0.0/8.",
+    "validate_issuer stays on DiscoveryPolicy, on by default, and now does what it says: off, the document's issuer is not compared with the one asked for (owner, 2026-12-27). Today it does nothing, because the document's issuer must equal the requested issuer whatever it says.",
+    "DEPARTS from today: DiscoveryPolicy has no validate_endpoints. It turned off two things at once. That every advertised endpoint is https is now the HTTP client's require_https. The same-authority rule is hardening beyond the specification and is its own field, require_same_authority.",
     "DEPARTS from today (owner, 2026-12-24): the same-authority rule is opt-in, require_same_authority, default false. Today it is on by default. authority and additional_endpoint_base_addresses are accepted only with it, since without it they would do nothing.",
     "DEPARTS from today: a location that is not one of the two named values is invalid_argument before any request. Today any other value silently uses the OpenID location.",
     "DEPARTS from today: a successful result gives the specification's default for an omitted member where one is named, never null: response_modes_supported [query, fragment], grant_types_supported [authorization_code, implicit], token_endpoint_auth_methods_supported [client_secret_basic], claim_types_supported [normal], request_uri_parameter_supported true, and false for claims_parameter_supported, request_parameter_supported, require_request_uri_registration, require_pushed_authorization_requests, authorization_response_iss_parameter_supported, tls_client_certificate_bound_access_tokens, backchannel_logout_supported and backchannel_logout_session_supported. Today each is null. Every other omitted member is null, which means the server did not say: code_challenge_methods_supported null is not a list of methods.",
@@ -70,7 +70,7 @@
       ]
     },
     "DiscoveryPolicy": {
-      "description": "The choices a caller has about a metadata document and the URLs in it. No field turns a MUST off, and none is an http switch: that is on the HTTP client. Also taken by the validation calls. A cache keeps documents admitted under different policies apart.",
+      "description": "The choices a caller has about a metadata document, the URLs in it and the key set it names. The defaults are what the specifications ask for. The http settings are not here: they are on the HTTP client. Also taken by the validation calls. A cache keeps documents admitted under different policies apart.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -96,7 +96,7 @@
         "allow_loopback_endpoints": {
           "type": "boolean",
           "default": false,
-          "description": "Let an mtls_endpoint_aliases URL point at a loopback address. Link-local, private and reserved addresses are refused whatever this says."
+          "description": "Let an mtls_endpoint_aliases URL point at a loopback address. Link-local, private and reserved addresses are still refused, unless refuse_internal_endpoints is off."
         },
         "location": {
           "allOf": [
@@ -106,6 +106,21 @@
           ],
           "default": "openid-configuration",
           "description": "A stated input (RFC 8414 section 3). The default is the location OIDC Discovery 1.0 section 4.1 fixes for an OpenID relying party."
+        },
+        "validate_issuer": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require the document's issuer to equal the issuer asked for (OIDC Discovery 1.0 section 4.3; RFC 8414 section 3.3). Off: it is not compared, and the document's own issuer is on the result."
+        },
+        "refuse_internal_endpoints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Refuse an mtls_endpoint_aliases URL whose host is an internal address. Off: any host is accepted. allow_loopback_endpoints is the narrower relaxation."
+        },
+        "refuse_private_keys": {
+          "type": "boolean",
+          "default": true,
+          "description": "For a call that also fetches the key set: refuse a set that carries private or symmetric key material (jwks.json). Off: such a key is dropped to its public part, and a symmetric one is skipped."
         }
       },
       "dependencies": {
@@ -691,6 +706,9 @@
           },
           "x-guarded": true,
           "description": "Endpoint name to mTLS URL (RFC 8705 section 5)."
+        },
+        "skipped_checks": {
+          "$ref": "common.json#/types/SkippedChecks"
         }
       }
     }
@@ -720,7 +738,7 @@
           "type": "common.json#/types/HttpClient",
           "required": "optional",
           "default": null,
-          "summary": "Absent: the library's default connection pool, which does not allow http on loopback. Its allow_http_on_loopback is the only http switch."
+          "summary": "Absent: the library's default connection pool, which does not allow http on loopback. Its configuration carries the http settings."
         }
       ],
       "returns": "#/types/DiscoveryDocumentResponse",
@@ -741,7 +759,7 @@
           ]
         },
         {
-          "does": "Build the document URL from the issuer by policy.location. It must be https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback. Nothing has been sent yet.",
+          "does": "Build the document URL from the issuer by policy.location. It must be https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback. Nothing has been sent yet. With require_https off, plain http is accepted at any host.",
           "raised": [
             "https_required"
           ],
@@ -786,7 +804,7 @@
           ]
         },
         {
-          "does": "Compare the document's issuer with the requested issuer, code point for code point, with no normalization. A difference is a failed security check: it is raised, with both values, and no document is returned.",
+          "does": "Compare the document's issuer with the requested issuer, code point for code point, with no normalization. A difference is a failed security check: it is raised, with both values, and no document is returned. With policy.validate_issuer off, nothing is compared.",
           "raised": [
             "issuer_mismatch"
           ],
@@ -811,7 +829,7 @@
           ]
         },
         {
-          "does": "Each of jwks_uri, authorization_endpoint, token_endpoint, userinfo_endpoint, registration_endpoint, introspection_endpoint, end_session_endpoint and pushed_authorization_request_endpoint that is present is an absolute URL with a host, and is https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback. No policy field turns this off. A value that is not an absolute URL with a host is malformed and returned; a URL the scheme rule refuses is a failed security check and raised.",
+          "does": "Each of jwks_uri, authorization_endpoint, token_endpoint, userinfo_endpoint, registration_endpoint, introspection_endpoint, end_session_endpoint and pushed_authorization_request_endpoint that is present is an absolute URL with a host, and is https, or plain http when the host is 127.0.0.1, [::1] or localhost and the HTTP client passed to the call has allow_http_on_loopback. A value that is not an absolute URL with a host is malformed and returned; a URL the scheme rule refuses is a failed security check and raised. With require_https off, plain http is accepted at any host.",
           "raised": [
             "https_required"
           ],
@@ -836,7 +854,7 @@
           ]
         },
         {
-          "does": "Each mtls_endpoint_aliases URL: the same scheme rule, and a host that is not an internal address literal in any encoding (loopback only with policy.allow_loopback_endpoints). Its authority may differ from the issuer's. A value that is not an absolute URL is malformed and returned; the scheme rule and the internal address rule are security checks and raised.",
+          "does": "Each mtls_endpoint_aliases URL: the same scheme rule, and a host that is not an internal address literal in any encoding (loopback only with policy.allow_loopback_endpoints; any host with policy.refuse_internal_endpoints off). Its authority may differ from the issuer's. A value that is not an absolute URL is malformed and returned; the scheme rule and the internal address rule are security checks and raised.",
           "raised": [
             "https_required",
             "internal_endpoint"
@@ -851,7 +869,7 @@
           ]
         },
         {
-          "does": "Return the metadata and the Cache-Control header. A member the document omits holds the default its specification names, where there is one, and otherwise null.",
+          "does": "Return the metadata and the Cache-Control header. A member the document omits holds the default its specification names, where there is one, and otherwise null. skipped_checks names each setting that was off.",
           "spec": [
             {
               "ref": "OIDC Discovery 1.0 \u00a73"

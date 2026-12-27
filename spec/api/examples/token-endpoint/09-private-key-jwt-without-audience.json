@@ -4,8 +4,7 @@
   "name": "private-key-jwt-without-audience",
   "summary": "A caller authenticates with private_key_jwt and does not say what the assertion's audience is.",
   "shows": [
-    "The value is valid against the PrivateKeyJwt schema, where audience is optional because a flow fills it in from its configured issuer. In a protocol call it must be stated.",
-    "The same holds for client_secret_jwt."
+    "The value is valid against the PrivateKeyJwt schema, where audience is optional because a flow fills it in from its configured issuer. In a protocol call it must be stated."
   ],
   "calls": [
     {

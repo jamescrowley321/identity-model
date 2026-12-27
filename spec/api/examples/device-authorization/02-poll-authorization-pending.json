@@ -25,9 +25,7 @@
           "error_description": null,
           "error_kind": "authorization_pending",
           "token": null,
-          "scope": null,
-          "dpop_bound": null,
-          "dpop_nonce": null
+          "scope": null
         }
       }
     }

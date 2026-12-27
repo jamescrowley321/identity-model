@@ -1,7 +1,7 @@
 # Public API, language-neutral
 
-**Status: format agreed by the owner on 2026-12-24.** One capability is written. Nothing
-reads these files yet; the first story that builds a capability adds the test that does.
+**Status: format agreed by the owner on 2026-12-24; cut to the 5.0 scope on 2026-12-27**
+([`../scope-5.0.md`](../scope-5.0.md)). Nothing reads these files yet; the first story that builds a capability adds the test that does.
 
 Each file describes one capability of the public surface without reference to any one
 language, following [`api.schema.json`](api.schema.json):
@@ -23,23 +23,24 @@ Four markers extend JSON Schema:
 - `x-guarded`: reading the field on a failed result is an error.
 - `x-secret`: never printed or logged.
 
-A required choice is expressed in the schema, not in prose. A request whose response carries
-a `token_type` is valid with a DPoP key in its `binding` only when `if_bearer` is stated beside
-it, and `if_bearer` is valid only with a DPoP key (`design.md` 4.10).
+Every check a specification requires is on by default, and each has a named setting that turns
+it off (`design.md` 4.10). The step that makes the check names the setting. A result object
+lists what was skipped in `skipped_checks`; the names are the `SkippedChecks` type of
+[`common.json`](common.json). A call that returns bare claims, a URL or nothing has no result to
+put the list on.
 
 ## Files
 
-One file per capability, as of 2026-12-24. `common.json` holds the types every file shares (client authentication, token binding, the opaque transport and cache objects). A file's `notes` list each place it departs from today's behaviour (`DEPARTS`), each name new in 5.0, and each question still open (`UNSURE`).
+One file per capability, as of 2026-12-27. `common.json` holds the types every file shares (client authentication, token binding, the opaque transport and cache objects). A file's `notes` list each place it departs from today's behaviour (`DEPARTS`), each name new in 5.0, and each question still open (`UNSURE`).
 
 | File | Layer | Capability | Operations | Examples |
 |---|---|---|---|---|
 | [`common.json`](common.json) | shared | Types shared by every capability | types only | 0 |
-| [`authorization-code-flow.json`](authorization-code-flow.json) | flows | Authorization code flow | `start_authorization`, `complete_authorization` | [18](examples/authorization-code-flow/) |
+| [`authorization-code-flow.json`](authorization-code-flow.json) | flows | Authorization code flow | `start_authorization`, `complete_authorization` | [19](examples/authorization-code-flow/) |
 | [`fapi-profile.json`](fapi-profile.json) | flows | FAPI 2.0 client profile | `validate_fapi_profile_client`, `validate_fapi_profile_server` | [10](examples/fapi-profile/) |
-| [`logout-flow.json`](logout-flow.json) | flows | RP-initiated logout flow | `start_logout`, `complete_logout` | [8](examples/logout-flow/) |
 | [`authorization-response.json`](authorization-response.json) | protocol | Parsing the authorization response | `parse_authorize_callback_response`, `parse_form_post_response`, `process_jarm_response` | [10](examples/authorization-response/) |
 | [`authorization-url.json`](authorization-url.json) | protocol | Authorization request URL | `build_authorization_url`, `build_par_authorization_url`, `build_jar_authorization_url` | [14](examples/authorization-url/) |
-| [`device-authorization.json`](device-authorization.json) | protocol | Device authorization grant: the device authorization request and one poll of the token endpoint | `request_device_authorization`, `poll_device_token` | [8](examples/device-authorization/) |
+| [`device-authorization.json`](device-authorization.json) | protocol | Device authorization grant: the device authorization request and one poll of the token endpoint | `request_device_authorization`, `poll_device_token` | [7](examples/device-authorization/) |
 | [`discovery.json`](discovery.json) | protocol | Server metadata: OIDC Discovery and RFC 8414 | `get_discovery_document` | [10](examples/discovery/) |
 | [`dpop-proof.json`](dpop-proof.json) | protocol | Creating DPoP proofs | `create_dpop_proof`, `compute_ath`, `build_dpop_headers`, `generate_dpop_key` | [8](examples/dpop-proof/) |
 | [`dynamic-registration.json`](dynamic-registration.json) | protocol | Dynamic client registration and management | `register_client`, `read_client`, `update_client`, `delete_client` | [13](examples/dynamic-registration/) |
@@ -49,18 +50,19 @@ One file per capability, as of 2026-12-24. `common.json` holds the types every f
 | [`jwks.json`](jwks.json) | protocol | JWK Set fetch and signing-key selection | `get_jwks`, `jwk_from_dict`, `select_signing_key` | [9](examples/jwks/) |
 | [`logout-token-validation.json`](logout-token-validation.json) | protocol | Back-channel Logout Token validation | `validate_logout_token` | [8](examples/logout-token-validation/) |
 | [`logout.json`](logout.json) | protocol | RP-initiated logout URL | `build_end_session_url` | [7](examples/logout/) |
-| [`pkce.json`](pkce.json) | protocol | PKCE code verifier and S256 code challenge | `generate_code_verifier`, `generate_code_challenge`, `generate_pkce_pair` | [5](examples/pkce/) |
+| [`pkce.json`](pkce.json) | protocol | PKCE code verifier and code challenge | `generate_code_verifier`, `generate_code_challenge`, `generate_pkce_pair` | [5](examples/pkce/) |
 | [`pushed-authorization-request.json`](pushed-authorization-request.json) | protocol | Pushed authorization requests, plain and signed | `push_authorization_request` | [9](examples/pushed-authorization-request/) |
-| [`request-object.json`](request-object.json) | protocol | Signed request objects (JAR) | `create_request_object` | [8](examples/request-object/) |
-| [`resource-request.json`](resource-request.json) | protocol | Reading a protected resource request's credentials and answering with a challenge | `parse_authorization_header`, `build_www_authenticate_challenge` | [9](examples/resource-request/) |
+| [`request-object.json`](request-object.json) | protocol | Signed request objects (JAR) | `create_request_object` | [7](examples/request-object/) |
 | [`resource-server-binding.json`](resource-server-binding.json) | protocol | Checking a presented token's binding at a resource server | `verify_dpop_proof`, `check_introspection_binding`, `validate_certificate_binding`, `compute_certificate_thumbprint` | [11](examples/resource-server-binding/) |
 | [`revocation.json`](revocation.json) | protocol | Token revocation | `revoke_token` | [7](examples/revocation/) |
-| [`token-endpoint.json`](token-endpoint.json) | protocol | Token endpoint grants: authorization code, refresh token, client credentials | `request_authorization_code_token`, `refresh_token`, `request_client_credentials_token` | [19](examples/token-endpoint/) |
-| [`token-exchange.json`](token-exchange.json) | protocol | Token exchange | `exchange_token` | [9](examples/token-exchange/) |
+| [`token-endpoint.json`](token-endpoint.json) | protocol | Token endpoint grants: authorization code, refresh token, client credentials | `request_authorization_code_token`, `refresh_token`, `request_client_credentials_token` | [16](examples/token-endpoint/) |
+| [`token-exchange.json`](token-exchange.json) | protocol | Token exchange | `exchange_token` | [8](examples/token-exchange/) |
 | [`token-validation.json`](token-validation.json) | protocol | JWT access token validation and claims validators | `validate_token`, `require_claims`, `require_claim_value`, `require_scopes`, `combine_claims_validators` | [12](examples/token-validation/) |
 | [`userinfo.json`](userinfo.json) | protocol | UserInfo request | `get_userinfo` | [9](examples/userinfo/) |
 
-All 26 files and 247 examples were checked on 2026-12-24 by a script that validates each file against `api.schema.json`, resolves every reference between files, validates each example's inputs and returned values against the types, and checks each raised kind against the step it names. The script is not in the repository yet; adding it under `tools/` with a CI job is part of the first build story.
+All 24 files and 225 examples were checked on 2026-12-27 by a script that validates each file against `api.schema.json`, resolves every reference between files, validates each example's inputs and returned values against the types, and checks each raised kind against the step it names. The script is not in the repository; identity-model#1327 adds one under `tools/`.
+
+Two files were written and taken out of 5.0 on 2026-12-27: `logout-flow.json` and `resource-request.json`. `git show 29da934d:spec/api/logout-flow.json` prints the first back, and the same with the other name the second.
 
 ## Examples
 
@@ -68,7 +70,7 @@ All 26 files and 247 examples were checked on 2026-12-24 by a script that valida
 [`examples.schema.json`](examples.schema.json): the calls a caller makes, with real-looking
 inputs, what the server does, and what each call returns or raises. A value shown as
 `"<...>"` stands for an opaque object such as a key. Every example's inputs and returned
-values were validated against the types in the capability's file on 2026-12-24, and each
+values were validated against the types in the capability's file on 2026-12-27, and each
 raised kind was checked against the step it names.
 
 | File | Case | Outcome of the last call |
@@ -87,10 +89,11 @@ raised kind was checked against the step it names.
 | [`12-form-post-flow-given-a-url.json`](examples/authorization-code-flow/12-form-post-flow-given-a-url.json) | The flow asked for form_post. The caller hands complete a redirect URL instead. | raised, `response_mode_mismatch` |
 | [`13-dpop-requested-bearer-returned-reject.json`](examples/authorization-code-flow/13-dpop-requested-bearer-returned-reject.json) | The client sent a DPoP proof and said a bearer token is not acceptable. The server answers token_type Bearer. | raised, `token_not_dpop_bound` |
 | [`14-dpop-requested-bearer-returned-accept.json`](examples/authorization-code-flow/14-dpop-requested-bearer-returned-accept.json) | The same server answer, for a caller who said a bearer token is acceptable. | returned, success |
-| [`15-dpop-key-without-the-bearer-choice.json`](examples/authorization-code-flow/15-dpop-key-without-the-bearer-choice.json) | A caller passes a DPoP key and does not say what to do with a bearer answer. | raised, `invalid_argument` |
+| [`15-dpop-requested-bearer-returned-by-default.json`](examples/authorization-code-flow/15-dpop-requested-bearer-returned-by-default.json) | The same server answer as example 13, for a caller who said nothing about a bearer answer. | raised, `token_not_dpop_bound` |
 | [`16-wrong-dpop-key-at-complete.json`](examples/authorization-code-flow/16-wrong-dpop-key-at-complete.json) | Complete is called with a different DPoP key than start used. | raised, `invalid_argument` |
 | [`17-id-token-nonce-of-another-login.json`](examples/authorization-code-flow/17-id-token-nonce-of-another-login.json) | The token endpoint returns an ID Token whose nonce is not the stored one. | raised, `nonce_mismatch` |
 | [`18-token-endpoint-refuses-the-code.json`](examples/authorization-code-flow/18-token-endpoint-refuses-the-code.json) | The code was already used. | returned, `token_request_failed` |
+| [`19-state-check-turned-off.json`](examples/authorization-code-flow/19-state-check-turned-off.json) | A caller turns the state check off, and the callback comes back with another state. | returned, success |
 
 Not shown yet: `callback_malformed`, `state_missing`, `jarm_invalid`, `id_token_missing`,
 `id_token_invalid`, `userinfo_sub_mismatch`, `profile_violation`, `metadata_unavailable`,

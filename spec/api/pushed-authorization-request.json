@@ -64,7 +64,7 @@
     "Returned kinds follow design-python-api.md 6.2: network_error (no answer), unexpected_status (a non-success status with no OAuth error code), oauth_error (the server answered with an OAuth error; error holds its code), invalid_response (a success status whose body is not what the specification requires).",
     "DEPARTS: PushedAuthorizationResponse gains error_kind, a new enum ParErrorKind, and dpop_nonce (design.md 4.4, 4.2; design-python-api.md 4.9). Today no failure carries a kind, so invalid_client and use_dpop_nonce cannot be told apart in the result (client authentication and token binding gap 11; core/par_logic.py:145-149).",
     "DEPARTS: a missing redirect_uri and a code_challenge without its method raise invalid_argument, a configuration error. Today both raise a plain ValueError (core/par_logic.py:81, :84; identity-model#1123). A relative redirect_uri and one with a fragment keep today's typed kinds, not_absolute_uri and uri_has_fragment (ProtocolParameterErrorReason).",
-    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its one exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries a switch. With the opt-in and a DPoP key, the proof's htu is the http loopback address. Today address is an unchecked string and a request to an http endpoint is prepared. RFC 9126 section 2: 'The PAR endpoint URL MUST use the \"https\" scheme.' (authorization request audit, identity-model#1325).",
+    "DEPARTS: the address must be an absolute https URL; any other raises https_required before any request. The rule and its narrow exception are the TLS note of common.json, which design.md records: plain http only for a loopback host (127.0.0.1, [::1], localhost) when the http_client passed has allow_http_on_loopback true, default false. No request field carries an http setting. With the opt-in and a DPoP key, the proof's htu is the http loopback address. Today address is an unchecked string and a request to an http endpoint is prepared. RFC 9126 section 2: 'The PAR endpoint URL MUST use the \"https\" scheme.' (authorization request audit, identity-model#1325). require_https on the same configuration, on by default, turns the whole rule off (owner, 2026-12-27).",
     "DEPARTS: redirect_uri and each resource follow the syntax rules of build_authorization_url (authorization-url.json): an absolute URI (not_absolute_uri), no fragment, not even an empty one (uri_has_fragment), and no whitespace or control character anywhere in the value (invalid_argument). Today the check is 'has a scheme' only, so a value ending in a tab and a newline and one with a space inside are sent (core/validators.py:59; identity-model#1325). RFC 6749 section 3.1.2; RFC 8707 section 2: 'Its value MUST be an absolute URI, as specified by Section 4.3 of [RFC3986]. The URI MUST NOT include a fragment component.'",
     "DEPARTS: response_mode query with a response_type that includes token or id_token raises query_response_mode_forbidden, as build_authorization_url already does. Today the plain pushed request sends it (identity-model#1325). OAuth 2.0 Multiple Response Type Encoding Practices sections 3 and 5.",
     "DEPARTS: an empty or wrong-typed required parameter (client_id, redirect_uri, scope, response_type) raises invalid_argument before any request; it is never a returned failure. Today a wrong type can surface as a failed response reading 'Unexpected error during PAR' (identity-model#1325).",
@@ -74,7 +74,6 @@
     "https_required is the kind of a refused plain-http address, here as in every file; it is raised before any request and is a configuration error with its own kind, not invalid_argument.",
     "Rule: the error text of a failed result never contains the raw response body. error is the server's error code or a fixed message, error_description is the server's own error_description member when it sent an OAuth error, and status_code is the status; nothing else of the answer is copied into the result. DEPARTS from today, where the whole body, or its first 200 characters, is formatted into error (resource endpoints audit, identity-model#1326).",
     "When a client certificate is used, for client_auth or for binding, the caller passes the server's mTLS endpoint alias as the address when the metadata has one (mtls_endpoint_aliases, RFC 8705 section 5: a client intending to do mutual TLS uses the alias 'in preference to the conventional endpoints'). The protocol call does not read metadata and does not pick the address; a flow does.",
-    "DEPARTS: code_challenge_method is the single value S256; a request carrying plain, or any other value, raises invalid_argument. Today any string is sent (core/par_logic.py:99-100). RFC 7636 section 4.2: a client capable of S256 MUST use S256, and the library is capable, so there is no option (owner, 2026-12-24; design.md 4.10). In a signed request the method is a claim of the request object, where create_request_object applies the same rule.",
     "Nothing in push_authorization_request raises after the server has answered: every failure from then on is returned, and the result carries dpop_nonce. The rule for a call that does raise after an answer (userinfo.json) is that the raised error carries the server's new dpop_nonce.",
     "DEPARTS: the six request fields client_secret, private_key_jwt, mtls, client_auth_method, dpop_key and the precedence rule become two, client_auth and binding, neither derived from the other (design.md 4.3). private_key_jwt with a certificate binding is expressible (identity-model#1083).",
     "DEPARTS: dpop_nonce goes in on the request and the server's latest DPoP-Nonce comes out on the result, on success and on failure. Nothing is stored on the key; today DPoPKey remembers it (core/par_logic.py:68, sync/par.py:66-84). The one retry on a use_dpop_nonce challenge stays inside the call.",
@@ -93,7 +92,8 @@
       "required": [
         "address",
         "client_id",
-        "redirect_uri"
+        "redirect_uri",
+        "scope"
       ],
       "additionalProperties": false,
       "properties": {
@@ -115,9 +115,12 @@
           "description": "An absolute URI with no fragment (RFC 6749 section 3.1.2); the step raises not_absolute_uri or uri_has_fragment. The pattern refuses whitespace and control characters."
         },
         "scope": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "minLength": 1,
-          "default": "openid"
+          "description": "Stated, with no default. An explicit null sends no scope parameter (RFC 6749 section 3.3)."
         },
         "response_type": {
           "type": "string",
@@ -150,10 +153,11 @@
         "code_challenge_method": {
           "enum": [
             "S256",
+            "plain",
             null
           ],
           "default": null,
-          "description": "S256 is the only value (RFC 7636 section 4.2)."
+          "description": "S256 is what a client that can compute it MUST use (RFC 7636 section 4.2); plain only because the caller stated it."
         },
         "response_mode": {
           "type": [
@@ -222,6 +226,21 @@
         "dpop_nonce": {
           "$ref": "common.json#/types/DPoPNonce",
           "description": "The last DPoP-Nonce this authorization server sent, if the caller has one."
+        },
+        "validate_uris": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check redirect_uri and resource: an absolute URI (RFC 3986 section 4.3) with no fragment. Off: they are sent as given."
+        },
+        "check_response_mode": {
+          "type": "boolean",
+          "default": true,
+          "description": "Refuse response_mode query with a response type that returns a token in the authorization response (OAuth 2.0 Multiple Response Types sections 3 and 5). Off: it is sent."
+        },
+        "require_nonce": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require nonce for an ID Token from the authorization endpoint (OIDC Core sections 3.2.2.1 and 3.3.2.1). Off: the request is pushed without it."
         }
       },
       "dependencies": {
@@ -342,6 +361,9 @@
           "minimum": 1,
           "x-guarded": true,
           "description": "Seconds the request_uri stays usable."
+        },
+        "skipped_checks": {
+          "$ref": "common.json#/types/SkippedChecks"
         }
       }
     }
@@ -378,7 +400,7 @@
       "returns": "#/types/PushedAuthorizationResponse",
       "steps": [
         {
-          "does": "Check the inputs. Both forms: address is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; client_id is a non-empty string; client_auth carries its credential and, for an assertion, its audience; an mTLS client_auth and a binding certificate are the same certificate. Plain: redirect_uri, scope and response_type are non-empty strings; no whitespace or control character in redirect_uri or in any resource; code_challenge and code_challenge_method are both set or both absent, and the method is S256; max_age is not negative. Signed: request is not blank. A wrong type or an empty required value is refused here and is never a returned failure.",
+          "does": "Check the inputs. Both forms: address is an absolute https URL, or plain http to a loopback host when http_client has allow_http_on_loopback; client_id is a non-empty string; client_auth carries its credential and, for an assertion, its audience; an mTLS client_auth and a binding certificate are the same certificate. Plain: redirect_uri, scope and response_type are non-empty strings; no whitespace or control character in redirect_uri or in any resource; code_challenge and code_challenge_method are both set or both absent, and the method is S256 or plain; max_age is not negative. Signed: request is not blank. A wrong type or an empty required value is refused here and is never a returned failure. With require_https off, plain http is accepted at any host.",
           "raised": [
             "https_required",
             "invalid_argument"
@@ -399,7 +421,7 @@
           ]
         },
         {
-          "does": "Plain: redirect_uri must be an absolute URI with no fragment, not even an empty one. The same rule applies to each resource.",
+          "does": "Plain: redirect_uri must be an absolute URI with no fragment, not even an empty one. The same rule applies to each resource. With request.validate_uris off, they are sent as given.",
           "raised": [
             "not_absolute_uri",
             "uri_has_fragment"
@@ -416,7 +438,7 @@
           ]
         },
         {
-          "does": "Plain: response_mode query is refused when response_type includes token or id_token.",
+          "does": "Plain: response_mode query is refused when response_type includes token or id_token. With request.check_response_mode off, it is sent.",
           "raised": [
             "query_response_mode_forbidden"
           ],

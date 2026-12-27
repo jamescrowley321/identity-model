@@ -5,7 +5,7 @@
   "summary": "A code response arrives on the redirect URL.",
   "shows": [
     "state and issuer are reported, not checked. A caller who stops here has verified nothing; complete_authorization is the call that compares them.",
-    "response_mode is stated. It has no default: it says which part of the URL is trusted."
+    "response_mode is stated here; query is also the default. It says which part of the URL is read."
   ],
   "calls": [
     {

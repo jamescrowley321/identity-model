@@ -2,10 +2,11 @@
   "$schema": "../../examples.schema.json",
   "capability": "authorization-url",
   "name": "endpoints-that-are-refused",
-  "summary": "Three authorization endpoints the builder will not join a request to.",
+  "summary": "Authorization endpoints with a fragment, with a query that clashes, and on plain http.",
   "shows": [
     "The same rule, at the same place, in each builder.",
-    "The fifth call is a local test server with the opt-in on: the one case where an http endpoint is accepted."
+    "The first call: the fragment is dropped, so the query is not hidden behind it.",
+    "The fifth call is a local test server with allow_http_on_loopback on. The last turns require_https off, which accepts http at any host."
   ],
   "calls": [
     {
@@ -17,10 +18,8 @@
         "scope": "openid"
       },
       "outcome": {
-        "raised": {
-          "kind": "invalid_argument",
-          "at_step": 7,
-          "why": "An endpoint with a fragment is refused, not trimmed (RFC 6749 section 3.1). Today the fragment is dropped silently."
+        "returned": {
+          "url": "https://op.example/authorize?client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid&response_type=code"
         }
       }
     },
@@ -102,6 +101,21 @@
           "kind": "https_required",
           "at_step": 7,
           "why": "The opt-in covers 127.0.0.1, [::1] and localhost only."
+        }
+      }
+    },
+    {
+      "operation": "build_authorization_url",
+      "inputs": {
+        "authorization_endpoint": "http://op.example/authorize",
+        "client_id": "rp-1",
+        "redirect_uri": "https://rp.example/callback",
+        "scope": "openid",
+        "require_https": false
+      },
+      "outcome": {
+        "returned": {
+          "url": "http://op.example/authorize?client_id=rp-1&redirect_uri=https%3A%2F%2Frp.example%2Fcallback&scope=openid&response_type=code"
         }
       }
     }

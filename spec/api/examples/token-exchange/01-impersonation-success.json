@@ -4,7 +4,7 @@
   "name": "impersonation-success",
   "summary": "A gateway exchanges the user's access token for one a backend accepts. No actor token.",
   "shows": [
-    "dpop_bound is false: no DPoP key was sent."
+    "The token exchange request takes client_auth and no binding in 5.0."
   ],
   "calls": [
     {
@@ -36,9 +36,7 @@
             "expires_in": 60
           },
           "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
-          "scope": null,
-          "dpop_bound": false,
-          "dpop_nonce": null
+          "scope": null
         }
       }
     }

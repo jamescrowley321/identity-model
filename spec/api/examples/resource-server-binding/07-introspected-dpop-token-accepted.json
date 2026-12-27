@@ -4,7 +4,7 @@
   "name": "introspected-dpop-token-accepted",
   "summary": "An opaque access token arrives with the DPoP scheme and a proof. Introspection says it is active and bound to the proof's key.",
   "shows": [
-    "required_binding is stated; there is no default.",
+    "required_binding dpop also refuses unbound tokens; the default is none.",
     "A normal return is the acceptance. The proof was recorded as the last step."
   ],
   "calls": [

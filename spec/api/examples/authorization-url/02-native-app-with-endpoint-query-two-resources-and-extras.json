@@ -5,9 +5,9 @@
   "summary": "A native application with a private-use redirect scheme, an endpoint that has a query, two resource indicators and two extra parameters.",
   "shows": [
     "The endpoint's own query is kept, first.",
-    "A private-use scheme with a period is an absolute URI (RFC 8252 section 7.1).",
+    "A private-use scheme makes an absolute URI (RFC 8252 section 7.1); no scheme is refused.",
     "resource is a list and becomes two parameters (RFC 8707 section 2).",
-    "The second call uses a loopback http redirect URI, the conformance harness's: the one case where http needs no opt-in. localhost counts, with 127.0.0.1 and [::1], on any port."
+    "The second call uses a loopback http redirect URI, the conformance harness's."
   ],
   "calls": [
     {

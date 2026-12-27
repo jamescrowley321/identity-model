@@ -8,11 +8,12 @@
   ],
   "calls": [
     {
-      "operation": "request_client_credentials_token",
+      "operation": "refresh_token",
       "inputs": {
         "request": {
           "address": "http://localhost:8080/token",
-          "client_id": "svc-billing",
+          "client_id": "rp-1",
+          "refresh_token": "Q..Zkm29lexi8VnWg2zPW1x-tgGad0Ibc3s3EwM_Ni4-g",
           "client_auth": {
             "secret": "7Fjfp0ZBr1KtDRbnfVdmIw",
             "method": "client_secret_basic"
