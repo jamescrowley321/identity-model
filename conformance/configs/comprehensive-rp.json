@@ -1,0 +1,20 @@
+{
+  "plan_name": "oidcc-client-test-plan",
+  "variant": {
+    "client_registration": "static_client",
+    "client_auth_type": "client_secret_basic",
+    "response_type": "code",
+    "response_mode": "default",
+    "request_type": "plain_http_request"
+  },
+  "alias": "py-identity-model-comprehensive-rp",
+  "modules": [
+    "oidcc-client-test-missing-aud",
+    "oidcc-client-test-invalid-sig-es256",
+    "oidcc-client-test-userinfo-bearer-header"
+  ],
+  "client": {
+    "client_id": "conformance-rp",
+    "client_secret": "conformance-rp-secret"
+  }
+}
