@@ -1,8 +1,9 @@
 # What 5.0 carries, and the switches
 
-**Status:** proposal for the owner, 2026-12-24. Nothing in `design.md`, `api/` or the story
-list has been changed to match it yet. If approved, it replaces `design.md` 4.10 and the rows
-of section 7 it contradicts, and `api/` is trimmed to it.
+**Status: approved by the owner on 2026-12-27.** [`design.md`](design.md) says where each thing
+lives and why. Neither document describes the code or lists signatures: running tests and
+conformance plans are the source of truth, and each story settles its own signatures in its issue
+and pull request.
 
 ## The stance
 
@@ -14,10 +15,10 @@ of section 7 it contradicts, and `api/` is trimmed to it.
    reading**, and the caller relaxes it.
 4. **A result says what was skipped**, so a relaxed check is visible to the code that reads it.
 
-Proposed floor, the only checks with no switch: signature verification; `alg: none` never
-accepted; the algorithm must be in the caller's allowed set. Without these a token is not
-validated at all. *To decide:* whether "a token that carries a binding is never accepted
-without its proof or certificate" joins the floor.
+Three checks have no switch: signature verification; `alg: none` never accepted; the algorithm
+must be in the caller's allowed set. Without these a token is not validated at all. The check
+that a bound token comes with its proof or certificate was a candidate for this list; it has a
+switch like the others (owner, 2026-12-27).
 
 ## What goes in which release
 
@@ -27,21 +28,6 @@ without its proof or certificate" joins the floor.
   field, an opt-in.
 - A specification MUST the library does not enforce today is a default change, so 5.0. A
   SHOULD, or hardening of our own, is added later as an opt-in.
-
-All 113 audited gaps, sorted by that rule on 2026-12-24 (each quote read from the
-specification text):
-
-| Behind the gap | 5.0 | 5.0, fastapi package only | Later | Internal |
-|---|---|---|---|---|
-| A MUST that binds a client or resource server | 32 | 2 | 9 | 1 |
-| A SHOULD | 0 | 1 | 9 | 0 |
-| A MAY | 0 | 0 | 5 | 0 |
-| No specification sentence (our own rules, or a MUST that binds only the server) | 25 | 4 | 25 | 0 |
-| **Total** | **57** | **7** | **48** | **1** |
-
-The 57 are 27 default changes (all MUST), 19 changes to how a failure arrives (typed errors,
-error kinds, raised in place of returned) and 11 signature changes. The gap tables had sorted
-83 into 5.0; 21 of those move to later.
 
 ## The switches
 
@@ -64,22 +50,36 @@ Each is on by default. "Off" is what a caller gets by turning it off.
 | `strict_logout_claims` | An empty `sub` or `sid` and any event value pass | Back-Channel Logout §2.4: "MUST contain either a sub or a sid Claim" |
 | `validate_issuer` (discovery) | The document's `issuer` is not compared with the one asked for | OIDC Discovery §4.3: "MUST be identical to the Issuer URL" |
 | `one_algorithm_per_key` | A key without `alg` is limited only by the allowed set | RFC 8725 §3.1: "each key MUST be used with exactly one algorithm" |
-| `check_token_binding` | A token that carries a binding is accepted without its proof or certificate | RFC 8705 §3: "MUST verify that the certificate matches". Floor candidate |
+| `check_token_binding` | A token that carries a binding is accepted without its proof or certificate | RFC 8705 §3: "MUST verify that the certificate matches". With it off, whoever steals a bound token can use it |
 | `validate_uris` | `redirect_uri` and `resource` are sent as given | RFC 6749 §3.1.2: "MUST be an absolute URI" |
 | `validate_extra_params` | `extra_params` pass through unchecked | OIDC Core §6: "the other MUST NOT be used in the same request" |
 | `require_nonce` | A request for an ID Token from the authorization endpoint is built without `nonce` | OIDC Core §3.2.2.1 |
+| `refuse_duplicate_parameters` | The first value of a repeated callback parameter is used | RFC 6749 §3.1: "Request and response parameters MUST NOT be included more than once" |
+| `refuse_private_keys` | A key set with private keys in it is used, public parts only | No MUST; kept in 5.0 by the owner. The server has disclosed a key |
+| `validate_code_verifier` | A PKCE verifier is sent as given | RFC 7636 §4.1: 43 to 128 characters of the unreserved set |
 | `validate_registration_metadata` | A registration request is sent as given | RFC 7591 §2: `jwks` and `jwks_uri` "MUST NOT both be present" |
 
-Inputs made required earlier today that get a default under the stance: `if_bearer` (`reject`),
-the callback parser's `response_mode` (`query`, the specifications' named default), the two
-`*_issued_with_id_token` flags (`true`), the DPoP proof's maximum age (60 seconds, today's
-value). Inputs that stay required because no default can exist: the expected `audience`,
-`issuer` and `client_id` on validation, `nonce` (a per-request value, or an explicit null),
-an assertion's `audience` and `algorithm`, and `cache`.
+Also switches, all on by default (2026-12-27): `check_times` (`exp`, `iat`, `nbf`),
+`check_required_claims`, `check_hashes` (`at_hash` in the flow), `check_sub` (UserInfo),
+`refuse_internal_endpoints` (metadata), `require_pkce` (a public client's code exchange),
+`check_response_mode` (`query` with a token in the authorization response) and
+`check_request_object` (the URL's values against the request object's claims).
 
-## Where the rule gives an answer I would not follow
+A client configuration that states the FAPI 2.0 profile and turns off a check the profile
+requires is a configuration error.
 
-The owner decides each; my recommendation is first.
+Other defaults: `if_bearer` is `reject`; the callback parser's `response_mode` is `query`, the
+specifications' named default; the two `*_issued_with_id_token` flags are `true`; a DPoP proof's
+maximum age is 60 seconds; and `required_binding` is `none`, because no specification makes a
+resource server demand bound tokens.
+
+Inputs that stay required because no default can exist: the expected `audience`, `issuer` and
+`client_id` on validation, `nonce` (a per-request value, or an explicit null), an assertion's
+`audience` and `algorithm`, and `cache`.
+
+## Where the rule is not followed
+
+Approved with this document on 2026-12-27.
 
 1. **The authorization code flow stays in 5.0**, though by the rule a new function is
    additive. The fastapi package's login is rebuilt on it, and that rebuild is the breaking
@@ -98,31 +98,44 @@ The owner decides each; my recommendation is first.
 5. **Discovery: a configured issuer that is ignored, and omitted metadata members reading as
    null, are fixed in 5.0.** Neither works as a later opt-in.
 6. **A retry that resends a once-only signed assertion is a bug fix**, shipped in any patch.
-7. **`max_future_seconds` for a DPoP proof defaults to 30 (today's value), not 0.** Accepting
+7. **`max_future_seconds` for a DPoP proof defaults to 30, not 0.** Accepting
    a near-future timestamp is a MAY that exists for clock skew; 0 would fail real clients.
-8. **`scope` keeps no default** (RFC 6749 §3.3: omitting it is allowed). Today's is `openid`,
-   so this is a default change and belongs in 5.0 or never.
+8. **`scope` keeps no default** (RFC 6749 §3.3: omitting it is allowed). Removing
+   the `openid` default is a default change, so it belongs in 5.0 or never.
+
+## The algorithm policy is in 5.0
+
+Added by the owner on 2026-12-27. Fixed algorithm lists are replaced by one policy value
+(`design.md` 4.5, identity-brain#191). It changes public signatures, so adding it later would
+break callers. The default set of algorithms does not change.
 
 ## What leaves 5.0
 
 - **New capability, later:** `client_secret_jwt`; DPoP on client credentials, device and
-  token exchange; signed UserInfo verification; the logout flow; reading the `Authorization`
-  header and building challenges in the library; refresh and device flows.
-- **Hardening with no MUST behind it, 18 items, 15 of them on by default in the contract as
-  written today.** They are dropped or become later opt-ins: the period rule for private-use
-  redirect schemes, URI strictness beyond the grammar, refusing every duplicated parameter,
-  the leeway cap, refusing a key set with private material, enforcing `key_ops`, refusing the
-  implicit grant and http redirect URIs, the logout request refusals, refusing a fragment on
-  an endpoint address, checking `scope` syntax, checking PKCE verifier characters.
+  token exchange; the logout flow (`build_end_session_url` and `validate_post_logout_state`
+  stay); reading the `Authorization` header and building challenges in the library
+  (identity-model#1089); refresh and device flows.
+- **Hardening with no MUST behind it**, dropped or a later opt-in: the period rule for
+  private-use redirect schemes, URI strictness beyond the grammar, the leeway cap, enforcing
+  `key_ops`, refusing the implicit grant and http redirect URIs, the logout request refusals,
+  refusing a fragment on an endpoint address, checking `scope` syntax. A builder that joins a
+  query to an endpoint drops the endpoint's fragment, so the query is not hidden behind it.
 - **Stays, because the two-field split changes its signatures anyway:** the FAPI validators
   and profile.
 
+**Kept in 5.0 by the owner, 2026-12-27**, although the rule would allow them later:
+
+1. Verifying a signed UserInfo response in the library.
+2. Checking a PKCE verifier's length and characters (identity-model#1337).
+3. Refusing a duplicated callback parameter.
+4. Refusing a key set that carries private keys.
+
+Also in 5.0, for certification: `authorization_details` (identity-model#220), and WebFinger
+discovery and an opt-in unsigned request object (identity-model#1330).
+
 ## Not established
 
-- The counts come from one classification pass over the seven gap tables; they were not
-  checked by a second reader.
 - No sentence was found that names a default algorithm for a client assertion or a request
   object, nor one in JARM that tells a client to refuse a plain response.
-- Whether the three certified conformance plans still pass with every switch at its default
-  is expected (they pass on `main` today with most of these checks already on) and has not
-  been run.
+- That the certified conformance plans pass with every switch at its default is expected and has
+  not been run. The plans decide it.
