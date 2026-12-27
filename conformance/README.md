@@ -127,6 +127,59 @@ basic, config and form-post plans (`conformance` job), the three FAPI 2.0 plans
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
 (`conformance-fastapi` job).
 
+### Committed evidence
+
+`conformance/results/<plan>-latest.json` is the last local run of each plan,
+committed. It records each module's status and detail. Its `log_url`s and
+`suite_url` point at the local suite that produced it
+(`https://localhost.emobix.co.uk:8443`), which is torn down after the run, so
+they cannot be opened. The JSON files in a run's CI artifact carry the same
+dead `log_url`s: what a CI artifact holds that can be read on its own is each
+module's status and detail, the server and RP logs under `logs/`, and, for the
+basic job, the suite's HTML report zip.
+
+Every file has one owner: the job that writes it is the only job that uploads
+it. Each job deletes the committed `*-latest.json` files before it runs a plan
+(the go/rust harness job deletes its own `<harness>-*` files), so a plan that
+never writes its file fails rather than uploading a stale pass, and each upload
+step names its files explicitly. A glob would also match the committed files of
+other jobs' plans.
+
+| Job (`conformance.yml`) | Artifact | Files |
+|---|---|---|
+| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp` (`-latest.json` and `-report.zip`) |
+| `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-message-signing-rp` |
+| `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
+| `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
+| `conformance-harness (go\|rust)` | `conformance-<harness>-results` | `<harness>-<plan>-latest.json` (not committed) |
+
+`conformance/results/hosted/` belongs to `conformance-hosted.yml`; no job of
+the local workflow uploads it.
+
+### Logout coverage
+
+The suite's logout plans live under `openid/client/logout/plan/`. Two of them
+cover what the library implements, and both block CI. `release.yml`'s `release`
+job needs this workflow, so they gate every release too:
+
+| Suite plan | Harness plan | Covers |
+|---|---|---|
+| `oidcc-client-rp-initiated-logout-rp-basic` | `rpinitiated-logout-rp` | `build_end_session_url` and `validate_post_logout_state` (RP-Initiated Logout 1.0 §2, §3): a missing or altered `state` is refused |
+| `oidcc-client-back-channel-logout-rp-basic` | `backchannel-logout-rp` | `validate_logout_token` (Back-Channel Logout 1.0 §2.6): an unsigned or wrongly signed token, a wrong `iss`, `aud` or `events`, and a `nonce` are refused |
+
+The other logout plans are not run:
+
+- **Front-Channel Logout and Session Management** (every response type
+  variant), and the non-certifiable `oidcc-client-logout-test-plan`
+  ("Comprehensive"), which bundles their modules. The library has no
+  front-channel logout receiver or session management (`check_session_iframe`)
+  support; it only names their metadata fields.
+- **The Hybrid and Implicit variants** of the RP-initiated and back-channel
+  plans. The harness registers `response_types: ["code"]` only.
+- **fastapi-identity-model**. The router's `POST /logout` clears the local
+  session and never calls the provider's `end_session_endpoint`, and the
+  router has no back-channel receiver, so there is no `fastapi-*` logout plan.
+
 ### Dynamic and logout plans on the hosted suite
 
 In these three plans the OP calls the RP **server-to-server**, which the hosted
