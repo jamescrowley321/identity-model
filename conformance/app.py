@@ -95,6 +95,7 @@ from py_identity_model.exceptions import (
     TokenValidationErrorKind,
     TokenValidationException,
 )
+from py_identity_model.oidc_constants import PromptModes
 from py_identity_model.sync.token_validation import (
     clear_discovery_cache,
 )
@@ -795,6 +796,15 @@ def authorize(
             "call UserInfo with the refreshed access token"
         ),
     ),
+    prompt: str | None = Query(
+        None,
+        description="OIDC Core §3.1.2.1 prompt to send on the authorization request",
+    ),
+    max_age: int | None = Query(
+        None,
+        description="OIDC Core §3.1.2.1 max_age (seconds) to send on the "
+        "authorization request",
+    ),
 ) -> RedirectResponse | JSONResponse:
     """Build an authorization URL and redirect to the OP.
 
@@ -821,6 +831,25 @@ def authorize(
             "refresh=true supports client_secret authentication only, not "
             "fapi2, jarm, mtls or signed_request",
         )
+    prompt_error = _prompt_param_error(
+        prompt,
+        max_age,
+        plain_code_flow="true"
+        not in {
+            use_request_uri.lower(),
+            fapi2.lower(),
+            jarm.lower(),
+            mtls.lower(),
+            signed_request.lower(),
+        },
+    )
+    if prompt_error is not None:
+        return _fapi2_rejected(issuer, test_id, *prompt_error)
+    prompt_params: dict[str, str] = {}
+    if prompt is not None:
+        prompt_params["prompt"] = prompt
+    if max_age is not None:
+        prompt_params["max_age"] = str(max_age)
     http_client = _get_http_client()
 
     # Dynamic RP: the runner registers a client (RFC 7591) and passes back its
@@ -992,6 +1021,7 @@ def authorize(
             nonce=nonce,
             code_challenge=code_challenge,
             code_challenge_method=code_challenge_method,
+            **prompt_params,
         )
 
     # Store session
@@ -1028,6 +1058,31 @@ def authorize(
     )
     logger.info("Redirecting to OP: %s", auth_url)
     return RedirectResponse(url=auth_url, status_code=302)
+
+
+def _prompt_param_error(
+    prompt: str | None, max_age: int | None, *, plain_code_flow: bool
+) -> tuple[str, str] | None:
+    """Why ``prompt`` / ``max_age`` cannot be sent, or ``None`` when they can.
+
+    ``prompt`` must be one of the OIDC Core §3.1.2.1 values and ``max_age`` a
+    non-negative number of seconds. Only the plain code-flow request carries
+    them, so asking for either on a request-object or FAPI 2.0 flow is refused
+    rather than dropped.
+    """
+    if prompt is None and max_age is None:
+        return None
+    if not plain_code_flow:
+        return (
+            "prompt_unsupported",
+            "prompt and max_age are sent on the plain code-flow request only, "
+            "not with use_request_uri, fapi2, jarm, mtls or signed_request",
+        )
+    if prompt is not None and prompt not in {mode.value for mode in PromptModes}:
+        return ("invalid_prompt", f"unknown prompt value {prompt!r}")
+    if max_age is not None and max_age < 0:
+        return ("invalid_max_age", f"max_age must be non-negative, got {max_age}")
+    return None
 
 
 def _fapi2_rejected(

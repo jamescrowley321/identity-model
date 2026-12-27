@@ -111,6 +111,8 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `config-rp` | `configs/config-rp.json` | Config RP certification (discovery-based config) |
 | `form-post-basic-rp` | `configs/form-post-basic-rp.json` | Basic RP with `form_post` response mode |
 | `refresh-token-rp` | `configs/refresh-token-rp.json` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
+| `comprehensive-rp` | `configs/comprehensive-rp.json` | Comprehensive RP (`oidcc-client-test-plan`, not certifiable), code flow + `client_secret_basic`, limited to the modules no certification plan runs (see below) |
+| `comprehensive-form-post-rp` | `configs/comprehensive-form-post-rp.json` | Comprehensive RP, `form_post` response mode: the `login_required` error response |
 | `fapi2-rp` | `configs/fapi2-rp.json` | FAPI 2.0 Security Profile RP (PAR + PKCE S256 + private_key_jwt + DPoP + RFC 9207 `iss`) |
 | `fapi2-mtls-rp` | `configs/fapi2-mtls-rp.json` | FAPI 2.0 Security Profile RP, mTLS variant (`self_signed_tls_client_auth` + certificate-bound tokens) |
 | `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP (JARM signed authorization responses) |
@@ -122,7 +124,7 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `backchannel-logout-rp` | `configs/backchannel-logout-rp.json` | Back-Channel Logout RP |
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
-basic, config, form-post and refresh-token plans (`conformance` job), the three FAPI 2.0 plans
+basic, config, form-post, refresh-token and the two comprehensive plans (`conformance` job), the three FAPI 2.0 plans
 (`conformance-fapi2` job), the dynamic and two logout plans
 (`conformance-dynamic-logout` job, locally `make
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
@@ -148,7 +150,7 @@ other jobs' plans.
 
 | Job (`conformance.yml`) | Artifact | Files |
 |---|---|---|
-| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp` (`-latest.json` and `-report.zip`) |
+| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp` (`-latest.json` and `-report.zip`) |
 | `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-message-signing-rp` |
 | `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
 | `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
@@ -172,6 +174,28 @@ what the two negative modules wait for.
 | `oidcc-client-test-refresh-token` | accept | — | §12.2 continuity holds; UserInfo runs with the refreshed token |
 | `oidcc-client-test-refresh-token-invalid-issuer` | reject | `invalid_issuer` | The suite appends `1` to `iss`. The §3.1.3.7 step 2 issuer check rejects it before the §12.2 continuity check runs |
 | `oidcc-client-test-refresh-token-invalid-sub` | reject | `invalid_subject` | The suite appends `1` to `sub`; `IdTokenRefreshContinuityError` (`RefreshContinuityClaim.SUB`, §12.2) |
+
+### Comprehensive plan coverage
+
+`oidcc-client-test-plan` holds 39 modules, most of them also in the Basic,
+Config and Dynamic plans. A plan config may name the modules it runs in a
+`modules` list: the runner keeps exactly those, and fails the run when a
+listed module is not in the plan for the config's variant. The manifest lists
+the same modules. The plan's variant decides which modules apply, so the
+form_post module has its own config.
+
+| Plan | Module | Expect | Reason | Why |
+|---|---|---|---|---|
+| `comprehensive-rp` | `oidcc-client-test-missing-aud` | reject | `invalid_audience` | The ID Token has no `aud`; OIDC Core §3.1.3.7 step 3 |
+| `comprehensive-rp` | `oidcc-client-test-invalid-sig-es256` | reject | `invalid_signature` | ES256 ID Token with a broken signature; §3.1.3.7 step 6 |
+| `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-header` | accept | — | UserInfo access token sent as `Authorization: Bearer` (RFC 6750 §2.1), not as a parameter |
+| `comprehensive-form-post-rp` | `oidcc-client-test-form-post-error` | reject | `login_required` | The RP sends `prompt=none` and `max_age=0` (§3.1.2.1); the OP posts back a `login_required` error (§3.1.2.6) |
+
+`oidcc-client-test-invalid-sig-hs256`, `oidcc-client-test-userinfo-bearer-body`
+and `oidcc-client-test-mtls-endpoint-aliases` are not run yet: each needs
+library or harness support that does not exist (a `client_secret` MAC key for
+HS256 ID Tokens, a form-body UserInfo token per RFC 6750 §2.2, and a non-FAPI
+mTLS client for RFC 8705 §5 aliases).
 
 ### Logout coverage
 

@@ -676,8 +676,14 @@ def drive_rp_authorize(
     mtls: bool = False,
     signed_request: bool = False,
     refresh: bool = False,
+    prompt: str | None = None,
+    max_age: int | None = None,
 ) -> list[str]:
     """Hit the RP's /authorize endpoint to start an auth flow.
+
+    ``prompt`` and ``max_age`` ride on the authorization request when set
+    (OIDC Core §3.1.2.1); the form-post-error module requires ``prompt=none``
+    with ``max_age=0``.
 
     The RP will redirect to the conformance suite's OP, which handles
     the entire flow and redirects back to /callback. We just need to
@@ -705,6 +711,10 @@ def drive_rp_authorize(
         "signed_request": str(signed_request).lower(),
         "refresh": str(refresh).lower(),
     }
+    if prompt is not None:
+        params["prompt"] = prompt
+    if max_age is not None:
+        params["max_age"] = str(max_age)
 
     # Follow all redirects through the full auth flow
     seen: list[httpx.Response] = []
@@ -1100,6 +1110,8 @@ def run_test_module(
     mtls: bool = False,
     signed_request: bool = False,
     refresh: bool = False,
+    prompt: str | None = None,
+    max_age: int | None = None,
 ) -> TestResult:
     """Execute a single conformance test module.
 
@@ -1274,6 +1286,8 @@ def run_test_module(
                 mtls=mtls,
                 signed_request=signed_request,
                 refresh=refresh,
+                prompt=prompt,
+                max_age=max_age,
             )
 
     # Poll until the test finishes
@@ -1358,6 +1372,8 @@ def run_plan(
     mtls = bool(config.get("mtls", False))
     signed_request = bool(config.get("signed_request", False))
     refresh = bool(config.get("refresh", False))
+    prompt: str | None = config.get("prompt")
+    max_age: int | None = config.get("max_age")
 
     logger.info("Plan: %s (%s)", plan_name, alias)
     logger.info("Variant: %s", variant)
@@ -1447,6 +1463,12 @@ def run_plan(
         sys.exit(1)
 
     try:
+        test_names = select_config_modules(test_names, config.get("modules"))
+    except ValueError as exc:
+        logger.error("%s: %s", config_path, exc)
+        sys.exit(1)
+
+    try:
         manifest = load_manifest(profile)
     except ManifestError as exc:
         logger.error("%s", exc)
@@ -1492,10 +1514,44 @@ def run_plan(
             mtls=mtls,
             signed_request=signed_request,
             refresh=refresh,
+            prompt=prompt,
+            max_age=max_age,
         )
         results.append(result)
 
     return plan_id, results
+
+
+def select_config_modules(test_names: list[str], modules: object) -> list[str]:
+    """Keep the plan modules a config lists under ``modules``, in plan order.
+
+    ``None`` (no ``modules`` key) keeps every module. A config that lists
+    modules runs exactly those: a listed module the plan does not offer for the
+    config's variant, an empty or malformed list, or a duplicate raises
+    ``ValueError``, so a subset can never shrink silently.
+    """
+    if modules is None:
+        return test_names
+    if not isinstance(modules, list) or not all(
+        isinstance(name, str) for name in modules
+    ):
+        raise ValueError("config 'modules' must be a list of module names")
+    if not modules:
+        raise ValueError("config 'modules' must list at least one module")
+    duplicates = sorted({name for name in modules if modules.count(name) > 1})
+    if duplicates:
+        raise ValueError(
+            "config 'modules' has modules listed more than once: "
+            + ", ".join(duplicates)
+        )
+    absent = sorted(set(modules) - set(test_names))
+    if absent:
+        raise ValueError(
+            "config 'modules' lists modules the plan does not offer for this "
+            "variant: " + ", ".join(absent)
+        )
+    wanted = set(modules)
+    return [name for name in test_names if name in wanted]
 
 
 def _select_modules(test_names: list[str], only_module: str | None) -> list[str]:
@@ -1659,10 +1715,17 @@ class Harness(StrEnum):
 # harness runs them.
 FASTAPI_PLAN_PREFIX = "fastapi-"
 # ``--resolve-plans`` default for the Python harness. ``make conformance-test``
-# does not call ``--resolve-plans``: it hardcodes these four plans for py on the
+# does not call ``--resolve-plans``: it hardcodes these plans for py on the
 # local suite, and only basic-rp, config-rp and form-post-basic-rp when HOSTED
-# is set (refresh-token-rp is local-suite only).
-DEFAULT_PY_PLANS = ("basic-rp", "config-rp", "form-post-basic-rp", "refresh-token-rp")
+# is set (refresh-token-rp and the comprehensive plans are local-suite only).
+DEFAULT_PY_PLANS = (
+    "basic-rp",
+    "config-rp",
+    "form-post-basic-rp",
+    "refresh-token-rp",
+    "comprehensive-rp",
+    "comprehensive-form-post-rp",
+)
 
 
 class HarnessError(Exception):
@@ -1930,6 +1993,10 @@ def main() -> None:
             # code flow, then a refresh whose ID Token must keep the original
             # iss/sub/aud (OIDC Core §12.2)
             "refresh-token-rp",
+            # Comprehensive RP plan (oidcc-client-test-plan, not certifiable),
+            # limited to the modules no certification plan runs (#1334)
+            "comprehensive-rp",
+            "comprehensive-form-post-rp",
             # fastapi-identity-model package regression plans (same suite
             # plans, driven against the rp-fastapi harness on :8889)
             "fastapi-basic-rp",
