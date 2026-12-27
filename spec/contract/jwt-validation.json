@@ -287,6 +287,7 @@
       "required": "optional",
       "default": true,
       "missing": "A typ header that names another kind of JWT, and a Logout Token's events claim, are refused.",
+      "empty": "None or any other value that is not a bool is ConfigurationException.",
       "spec": [
         {
           "ref": "RFC 8725 §3.12",
@@ -663,6 +664,25 @@
       "rust": {
         "name": "IdentityError::AccessTokenType (AccessTokenTypeKind)",
         "status": "matches"
+      }
+    },
+    {
+      "kind": "logout_token",
+      "python": "TokenValidationException (TokenValidationErrorKind.TOKEN_TYPE)",
+      "when": "events has the back-channel logout member.",
+      "go": {
+        "status": "missing",
+        "note": "events is not looked at.",
+        "issues": [
+          1371
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "events is not looked at.",
+        "issues": [
+          1371
+        ]
       }
     },
     {

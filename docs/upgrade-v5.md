@@ -1422,7 +1422,7 @@ tokens" (RFC 9701 §8.1). Access tokens with `typ` `at+jwt` or `JWT`, or with
 no `typ`, are accepted as before. The FastAPI middleware answers these
 tokens with `401`.
 
-### Each validator refuses the other kinds of token ([#1371](https://github.com/jamescrowley321/identity-model/issues/1371))
+### Validators refuse a token whose `typ` or `events` names another kind ([#1371](https://github.com/jamescrowley321/identity-model/issues/1371))
 
 One issuer signs ID Tokens, Logout Tokens and access tokens with the same keys,
 and RFC 8725 §3.12 says their validation rules "MUST be written such that they
@@ -1438,6 +1438,11 @@ Each has the `validation_kind` `TokenValidationErrorKind.TOKEN_TYPE`, and
 `AccessTokenTypeError` now has it too. ID Tokens and Logout Tokens with `typ`
 `JWT`, an unknown `typ` or none are accepted as before.
 
+These checks see only what the token says about itself. An ID Token and an
+access token that both have `typ` `JWT` look alike to them, so keep a separate
+audience for your API. An access token with `typ` `JWT` whose `aud` is your
+`client_id` passes `validate_id_token` when you expect no nonce.
+
 No code change is needed when each function gets its own kind of token. If you
 passed an access token to `validate_id_token`, call `validate_token`. If your
 provider sends a wrong `typ`, turn the checks off for that provider:
@@ -1450,6 +1455,10 @@ config = TokenValidationConfig(
     check_token_kind=False,  # a token of another kind is then accepted
 )
 ```
+
+`check_token_kind` must be a `bool`; `None` raises `ConfigurationException`.
+The `fastapi-identity-model` package does not expose it: its middleware and
+login always run the checks.
 
 ### Access tokens require `exp` and `iat` ([#1127](https://github.com/jamescrowley321/identity-model/issues/1127))
 

@@ -28,8 +28,9 @@ rules that make an ID Token an ID Token:
 * ``at_hash`` / ``c_hash`` token/code binding for the hybrid and
   authorization-code flows (§3.3.2.11).
 
-This module positively validates the ID-Token profile. It refuses a Logout
-Token by its ``events`` claim (RFC 8725 §3.12). It deliberately does
+This module positively validates the ID-Token profile. ``validate_id_token``
+refuses other kinds of JWT, by ``typ`` and ``events`` (RFC 8725 §3.12), before
+these rules run. This module deliberately does
 **not** reject "access-token-looking" claim sets — the relying-party-side
 ID-token-vs-access-token discrimination (F-07) belongs in the middleware
 layer, not here.
@@ -59,7 +60,6 @@ from ..exceptions import (
     UntrustedAudienceException,
 )
 from .jwt_helpers import reject_blank_issuer_entries
-from .token_validation_logic import has_logout_event
 
 
 if TYPE_CHECKING:
@@ -584,7 +584,6 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
     leeway: float = 0.0,
     now: float | None = None,
     original_claims: Mapping[str, object] | None = None,
-    check_token_kind: bool = True,
 ) -> None:
     """Validate the ID-Token-specific claim rules (OIDC Core §3.1.3.7 / §3.3.2.11).
 
@@ -657,9 +656,6 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
             ``iat`` when it has none (§12.2; see
             :func:`check_refresh_continuity`). Checked after ``sub`` and
             before the audience and ``max_age`` rules.
-        check_token_kind: Refuse a Logout Token, recognised by the back-channel
-            logout member of ``events`` (RFC 8725 §3.12). On by default. The
-            ``typ`` header is not an input here; ``validate_id_token`` checks it.
 
     Raises:
         AzpRequiresClientIdError: If ``validate_azp`` is set without a
@@ -686,16 +682,6 @@ def validate_id_token_claims(  # noqa: PLR0913  # OIDC §3.1.3.7/§3.3.2.11 knob
     for required in IdTokenRequiredClaim:
         if claims.get(required.value) is None:
             raise IdTokenMissingClaimError(required)
-
-    # RFC 8725 §3.12 — a Logout Token has an ID Token's issuer and audience,
-    # and need carry no explicit ``typ``.
-    if check_token_kind and has_logout_event(claims):
-        raise IdTokenValidationException(
-            "JWT with the back-channel logout event is a Logout Token, "
-            "not an ID Token (RFC 8725 §3.12)",
-            token_part="payload",
-            validation_kind=TokenValidationErrorKind.TOKEN_TYPE,
-        )
 
     # §2 / §3.1.3.7 — ``sub`` is REQUIRED and must be non-empty.
     if not claims.get("sub"):

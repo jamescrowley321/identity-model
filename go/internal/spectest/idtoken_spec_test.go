@@ -70,6 +70,8 @@ const idTokenMissingClaim = "missing_claim"
 // that idtoken.ValidateClaims does not meet yet, with the issue tracking each.
 // A listed vector must still be accepted: once the validator rejects it the
 // runner fails, so the gap is removed and the vector claimed with its reason.
+// The IDT-022 entries do not fail on their own: ValidateClaims has no typ input,
+// so the runner does not pass header_typ. Whoever adds the check must pass it.
 var idTokenKnownGaps = map[string]string{
 	"IDT-021 (logout token without an explicit typ)":           idTokenKindGap,
 	"IDT-021 (logout token presented as a refreshed ID Token)": idTokenKindGap,

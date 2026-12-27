@@ -130,8 +130,10 @@ struct Expect {
 
 /// Reject vectors, by label, that `validate_id_token_claims` does not meet yet:
 /// another kind of JWT is accepted as an ID Token (RFC 8725 §3.12, #1371). Each
-/// still runs and must still be accepted, so the test fails once the gap closes
-/// and the vector must then be claimed with its reason.
+/// still runs and must still be accepted. The IDT-021 entries fail once the
+/// validator closes the gap, and must then be claimed with their reason. The
+/// IDT-022 entries do not: the validator has no `typ` input, so the runner does
+/// not pass `header_typ`. Whoever adds the check must pass it here.
 const KNOWN_GAPS: &[&str] = &[
     "IDT-021 (logout token without an explicit typ)",
     "IDT-021 (logout token presented as a refreshed ID Token)",

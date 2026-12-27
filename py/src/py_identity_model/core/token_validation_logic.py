@@ -357,7 +357,8 @@ def _unverified_media_type(jwt: str) -> str | None:
     """The ``typ`` header, lowercased and without ``application/``.
 
     ``typ`` is a media type, compared case-insensitively, whose
-    ``application/`` prefix may be left out (RFC 7515 §4.1.9). ``None`` when it
+    ``application/`` prefix may be left out (RFC 7515 §4.1.9). Parameters
+    (after ``;``) and surrounding whitespace are dropped. ``None`` when it
     is absent, is not a string, or the header cannot be read: such a header
     fails when the token is decoded. The value is unverified, so it may only be
     used to refuse a token.
@@ -368,7 +369,8 @@ def _unverified_media_type(jwt: str) -> str | None:
         return None
     if not isinstance(typ, str):
         return None
-    return typ.lower().removeprefix(_MEDIA_TYPE_PREFIX)
+    media_type = typ.partition(";")[0].strip().lower()
+    return media_type.removeprefix(_MEDIA_TYPE_PREFIX)
 
 
 def reject_non_id_token_type(jwt: str) -> None:
@@ -434,6 +436,25 @@ def reject_logout_token_as_access_token(claims: dict) -> None:
         raise TokenValidationException(
             "JWT with the back-channel logout event is a Logout Token, "
             "not an access token (RFC 8725 §3.12)",
+            token_part="payload",
+            validation_kind=TokenValidationErrorKind.TOKEN_TYPE,
+        )
+
+
+def reject_logout_token_as_id_token(claims: dict) -> None:
+    """Reject a Logout Token presented as an ID Token (RFC 8725 §3.12).
+
+    Both have the same issuer and audience, and a Logout Token need carry no
+    explicit ``typ``.
+
+    Raises:
+        IdTokenValidationException: If ``events`` has the back-channel logout
+            member.
+    """
+    if has_logout_event(claims):
+        raise IdTokenValidationException(
+            "JWT with the back-channel logout event is a Logout Token, "
+            "not an ID Token (RFC 8725 §3.12)",
             token_part="payload",
             validation_kind=TokenValidationErrorKind.TOKEN_TYPE,
         )

@@ -34,7 +34,10 @@ from py_identity_model.core.id_token_logic import (
     RefreshNonce,
     validate_id_token_claims,
 )
-from py_identity_model.core.token_validation_logic import reject_non_id_token_type
+from py_identity_model.core.token_validation_logic import (
+    reject_logout_token_as_id_token,
+    reject_non_id_token_type,
+)
 from py_identity_model.exceptions import (
     AzpRequiresClientIdError,
     ConfigurationException,
@@ -116,11 +119,13 @@ def _nonce(inp: dict) -> str | RefreshNonce | None:
 def _run_vector(vector: dict) -> None:
     """Apply one vector's inputs to the pure ID-Token claim validator."""
     inp = vector["input"]
-    # ``validate_id_token`` reads the typ from the token before its claims.
+    # ``validate_id_token`` refuses another kind of JWT before the profile rules:
+    # by typ, then by the verified claims.
     if "header_typ" in inp:
         header = json.dumps({"alg": inp["header_alg"], "typ": inp["header_typ"]})
         encoded = base64.urlsafe_b64encode(header.encode()).rstrip(b"=").decode()
         reject_non_id_token_type(f"{encoded}.e30.c2ln")
+    reject_logout_token_as_id_token(inp["claims"])
     validate_id_token_claims(
         inp["claims"],
         inp["header_alg"],

@@ -49,7 +49,7 @@ type IDTokenInput struct {
 	// HeaderAlg is a JSON string or null (null → nil → missing alg).
 	HeaderAlg *string `json:"header_alg"`
 	// HeaderTyp is the JOSE-header typ; absent means none. ValidateClaims does
-	// not take it yet (#1371).
+	// not take it yet, so the runner does not pass it on (#1371).
 	HeaderTyp string `json:"header_typ,omitempty"`
 	ClientID  string `json:"client_id,omitempty"`
 	// TrustedAudiences lists the additional audiences the client trusts

@@ -9,18 +9,23 @@ and an ID Token and a Logout Token share their audience, so only ``typ`` and
 import asyncio
 from collections.abc import Callable
 import dataclasses
+import logging
 import time
 
+import httpx
 import pytest
+import respx
 
 from py_identity_model import (
     AccessTokenTypeError,
+    ConfigurationException,
     IdTokenValidationException,
     LogoutTokenValidationException,
     RefreshNonce,
     TokenValidationConfig,
     TokenValidationErrorKind,
     TokenValidationException,
+    ValidationCache,
     aio,
     validate_id_token,
     validate_logout_token,
@@ -253,3 +258,184 @@ def test_the_switch_leaves_every_other_id_token_check_on(validate, config, mint)
 
 def test_the_check_is_on_by_default(config):
     assert config.check_token_kind is True
+
+
+# A media type may carry parameters after ";", and whitespace is not part of it.
+@id_token_validators
+@pytest.mark.parametrize(
+    "typ", ["at+jwt ", " at+jwt", "at+jwt; charset=utf-8", "application/AT+JWT ;v=1"]
+)
+def test_whitespace_and_parameters_do_not_hide_the_typ(validate, typ, config, mint):
+    with pytest.raises(IdTokenValidationException) as caught:
+        validate(mint(typ), config)
+    assert caught.value.details == {"typ": "at+jwt"}
+
+
+@access_token_validators
+def test_parameters_do_not_hide_the_typ_from_access_token_validation(
+    validate, config, mint
+):
+    with pytest.raises(AccessTokenTypeError):
+        validate(mint("logout+jwt; charset=utf-8"), config)
+
+
+@pytest.mark.parametrize("switch", [None, 0, "", 1, "false"], ids=repr)
+def test_a_switch_that_is_not_a_bool_is_a_configuration_error(switch, config):
+    # None from an unset setting must not turn the check off. The config is
+    # frozen, so refusing it here keeps it from every validator, sync and async.
+    with pytest.raises(ConfigurationException, match="check_token_kind must be a bool"):
+        TokenValidationConfig(
+            perform_disco=True, audience=CLIENT_ID, check_token_kind=switch
+        )
+    with pytest.raises(ConfigurationException, match="check_token_kind must be a bool"):
+        dataclasses.replace(config, check_token_kind=switch)
+
+
+# --- Discovery mode: the keys come from the issuer over HTTP ---------------
+
+
+def _disco_id_token(token, config):
+    return validate_id_token(token, config, ISSUER, nonce=None, cache=ValidationCache())
+
+
+def _disco_logout_token(token, config):
+    return validate_logout_token(token, config, ISSUER, cache=ValidationCache())
+
+
+def _disco_access_token(token, config):
+    return validate_token(token, config, ISSUER, cache=ValidationCache())
+
+
+def _in_aio(validator: Callable, **kwargs: object) -> Callable:
+    def _validate(token, config):
+        async def _run():
+            async with aio.AsyncHTTPClient() as client:
+                return await validator(
+                    token,
+                    config,
+                    ISSUER,
+                    client,
+                    cache=aio.AsyncValidationCache(),
+                    **kwargs,
+                )
+
+        return asyncio.run(_run())
+
+    return _validate
+
+
+DISCO_ID_TOKEN = [
+    pytest.param(_disco_id_token, id="id-sync"),
+    pytest.param(_in_aio(aio.validate_id_token, nonce=None), id="id-aio"),
+]
+DISCO_LOGOUT_TOKEN = [
+    pytest.param(_disco_logout_token, id="logout-sync"),
+    pytest.param(_in_aio(aio.validate_logout_token), id="logout-aio"),
+]
+DISCO_ACCESS_TOKEN = [
+    pytest.param(_disco_access_token, id="access-sync"),
+    pytest.param(_in_aio(aio.validate_token), id="access-aio"),
+]
+
+
+@pytest.fixture
+def disco_config() -> TokenValidationConfig:
+    return TokenValidationConfig(perform_disco=True, audience=CLIENT_ID)
+
+
+@pytest.fixture
+def provider(keypair):
+    """The issuer's discovery document and JWKS; records every request."""
+    document = {
+        "issuer": ISSUER,
+        "jwks_uri": f"{ISSUER}/jwks",
+        "authorization_endpoint": f"{ISSUER}/authorize",
+        "token_endpoint": f"{ISSUER}/token",
+        "response_types_supported": ["code"],
+        "subject_types_supported": ["public"],
+        "id_token_signing_alg_values_supported": ["RS256"],
+    }
+    with respx.mock(assert_all_called=False) as router:
+        router.get(f"{ISSUER}/.well-known/openid-configuration").mock(
+            return_value=httpx.Response(200, json=document)
+        )
+        router.get(f"{ISSUER}/jwks").mock(
+            return_value=httpx.Response(200, json={"keys": [keypair[0]]})
+        )
+        yield router
+
+
+@pytest.mark.parametrize(
+    ("validate", "typ"),
+    [
+        *[pytest.param(*p.values, "at+jwt", id=p.id) for p in DISCO_ID_TOKEN],
+        *[pytest.param(*p.values, "at+jwt", id=p.id) for p in DISCO_LOGOUT_TOKEN],
+        *[pytest.param(*p.values, "logout+jwt", id=p.id) for p in DISCO_ACCESS_TOKEN],
+    ],
+)
+def test_discovery_mode_refuses_a_wrong_typ_before_any_request(
+    validate, typ, disco_config, provider, mint
+):
+    with pytest.raises(TokenValidationException) as caught:
+        validate(mint(typ, events=LOGOUT_EVENTS), disco_config)
+    assert caught.value.validation_kind is TokenValidationErrorKind.TOKEN_TYPE
+    assert caught.value.token_part == "header"
+    assert provider.calls.call_count == 0
+
+
+@pytest.mark.parametrize("validate", [*DISCO_ID_TOKEN, *DISCO_ACCESS_TOKEN])
+def test_discovery_mode_refuses_a_logout_token_by_events(
+    validate, disco_config, provider, mint
+):
+    with pytest.raises(TokenValidationException) as caught:
+        validate(mint("JWT", events=LOGOUT_EVENTS), disco_config)
+    assert caught.value.validation_kind is TokenValidationErrorKind.TOKEN_TYPE
+    assert caught.value.token_part == "payload"
+    # events is trusted only from a verified token.
+    assert provider.calls.call_count > 0
+
+
+@pytest.mark.parametrize(
+    ("validate", "claims"),
+    [
+        *[pytest.param(*p.values, {}, id=p.id) for p in DISCO_ID_TOKEN],
+        *[
+            pytest.param(*p.values, {"events": LOGOUT_EVENTS}, id=p.id)
+            for p in DISCO_LOGOUT_TOKEN
+        ],
+        *[pytest.param(*p.values, {}, id=p.id) for p in DISCO_ACCESS_TOKEN],
+    ],
+)
+def test_discovery_mode_accepts_the_validators_own_kind(
+    validate, claims, disco_config, provider, mint
+):
+    assert validate(mint("JWT", **claims), disco_config)["sub"] == "user-1"
+    assert provider.calls.call_count > 0
+
+
+@pytest.mark.parametrize("validate", [*DISCO_ID_TOKEN, *DISCO_ACCESS_TOKEN])
+def test_switched_off_discovery_mode_accepts_other_kinds(
+    validate, disco_config, provider, mint
+):
+    off = dataclasses.replace(disco_config, check_token_kind=False)
+    token = mint("logout+jwt", events=LOGOUT_EVENTS)
+    assert validate(token, off)["sub"] == "user-1"
+    assert provider.calls.call_count > 0
+
+
+@pytest.mark.usefixtures("provider")
+@pytest.mark.parametrize("validate", [*DISCO_ID_TOKEN, *DISCO_ACCESS_TOKEN])
+def test_custom_code_never_sees_a_token_of_another_kind(
+    validate, disco_config, mint, caplog
+):
+    seen = []
+    config = dataclasses.replace(disco_config, claims_validator=seen.append)
+    caplog.set_level(logging.INFO, logger="py_identity_model")
+    with pytest.raises(TokenValidationException):
+        validate(mint("JWT", events=LOGOUT_EVENTS), config)
+    assert seen == []
+    assert "Token validation successful" not in caplog.text
+    # The claims validator does run for the right kind of token.
+    validate(mint("JWT"), config)
+    assert [claims["sub"] for claims in seen] == ["user-1"]
+    assert "Token validation successful" in caplog.text

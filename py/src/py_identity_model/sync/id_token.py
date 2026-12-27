@@ -22,7 +22,10 @@ from ..core.id_token_logic import (
     validate_id_token_claims,
 )
 from ..core.parsers import extract_jwt_header_fields
-from ..core.token_validation_logic import reject_non_id_token_type
+from ..core.token_validation_logic import (
+    reject_logout_token_as_id_token,
+    reject_non_id_token_type,
+)
 from .token_validation import _validate_jwt_without_binding
 
 
@@ -166,6 +169,9 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
         issuer=issuer,
         http_client=http_client,
         cache=cache,
+        reject_kind=reject_logout_token_as_id_token
+        if token_validation_config.check_token_kind
+        else None,
     )
     _kid, header_alg = extract_jwt_header_fields(id_token)
     validate_id_token_claims(
@@ -183,7 +189,6 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
         original_claims=original_claims,
         leeway=token_validation_config.leeway or 0.0,
         now=time.time(),
-        check_token_kind=token_validation_config.check_token_kind,
     )
     # RFC 8725 §3.1: bind the key only once every check has passed.
     pending.commit()

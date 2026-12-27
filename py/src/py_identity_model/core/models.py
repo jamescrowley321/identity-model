@@ -1964,7 +1964,8 @@ class TokenValidationConfig:
             provider that sends a wrong ``typ``: a token the same issuer signed
             for the same audience for another purpose is then accepted. The
             Logout Token rules (``events`` required, ``nonce`` prohibited)
-            always run.
+            always run. Any value but a ``bool`` raises
+            ``ConfigurationException`` here.
 
     Examples:
         >>> # Multi-tenant with clock skew tolerance
@@ -2009,6 +2010,9 @@ class TokenValidationConfig:
     def __post_init__(self) -> None:
         if self.required_binding is TokenBinding.DPOP and self.dpop is None:
             raise ConfigurationException(REQUIRED_DPOP_WITHOUT_OPTIONS_MESSAGE)
+        # None or "" from an unset setting must not turn a security check off.
+        if not isinstance(self.check_token_kind, bool):
+            raise ConfigurationException("check_token_kind must be a bool")
 
 
 __all__ = [

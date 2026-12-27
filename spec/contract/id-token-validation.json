@@ -225,6 +225,7 @@
       "required": "optional",
       "default": true,
       "missing": "A typ header that names another kind of JWT, and a Logout Token's events claim, are refused.",
+      "empty": "None or any other value that is not a bool is ConfigurationException.",
       "spec": [
         {
           "ref": "RFC 8725 §3.12",

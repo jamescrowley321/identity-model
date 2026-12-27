@@ -13,8 +13,9 @@ makes them one interface.
 2. **The spec sets the semantics.** Where Python 5.0 is weaker than a spec MUST, the manifest
    follows the spec text, and Python is the language marked as diverging until it is fixed.
 3. **Inputs a spec MUST depends on are required.** A call that leaves one out, or passes it
-   empty, fails with a typed configuration error before any network call. No option turns
-   such a check off.
+   empty, fails with a typed configuration error before any network call. A check a spec MUST
+   requires is on by default. Only a named setting that does nothing else turns one off, and
+   the manifest lists that setting as an input of its own (`check_token_kind`).
 
 ## Files
 

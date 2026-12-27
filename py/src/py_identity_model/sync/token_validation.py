@@ -10,6 +10,7 @@ never on the HTTP client. Cached documents are keyed by the client's
 cooldown is keyed by ``jwks_uri`` alone.
 """
 
+from collections.abc import Callable
 import time
 
 from ..core.discovery_policy import (
@@ -534,9 +535,10 @@ def validate_token(
         http_client,
         cache=cache,
         access_token=True,
+        reject_kind=reject_logout_token_as_access_token
+        if token_validation_config.check_token_kind
+        else None,
     )
-    if token_validation_config.check_token_kind:
-        reject_logout_token_as_access_token(claims)
     check_token_binding(claims, jwt, token_validation_config, presentation)
     pending.commit()
     return claims
@@ -550,6 +552,7 @@ def _validate_jwt_without_binding(
     *,
     cache: ValidationCache | None,
     access_token: bool = False,
+    reject_kind: Callable[[dict], None] | None = None,
 ) -> tuple[dict, PendingKeyBinding]:
     """Validate a JWT without checking its sender constraint.
 
@@ -562,6 +565,10 @@ def _validate_jwt_without_binding(
     and in discovery mode ``token_issuers``, when set, is the set ``iss`` is
     checked against. ID Tokens and Logout Tokens check their own required
     claims and are always checked against the discovery issuer.
+
+    *reject_kind* refuses verified claims that belong to another kind of JWT
+    (RFC 8725 §3.12). It runs before the caller's ``claims_validator``, which
+    must not see such a token.
 
     Returns the claims and the pending RFC 8725 §3.1 key binding, which the
     public entry point commits after its own last check, so a token any check
@@ -617,6 +624,8 @@ def _validate_jwt_without_binding(
         )
         pending = PendingKeyBinding()
 
+    if reject_kind is not None:
+        reject_kind(decoded_token)
     validate_claims(decoded_token, token_validation_config)
     log_validation_success(decoded_token)
     return decoded_token, pending
