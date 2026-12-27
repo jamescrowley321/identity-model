@@ -138,4 +138,5 @@ discovery and an opt-in unsigned request object (identity-model#1330).
 - No sentence was found that names a default algorithm for a client assertion or a request
   object, nor one in JARM that tells a client to refuse a plain response.
 - That the certified conformance plans pass with every switch at its default is expected and has
-  not been run. The plans decide it.
+  not been run. If one fails, the owner decides what changes; a plan does not override a default
+  set here.

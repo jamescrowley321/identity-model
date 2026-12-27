@@ -1,7 +1,8 @@
 # identity-model API design
 
-**Status: DRAFT until its pull request is merged.** The owner approved the design on 2026-12-24
-and changed parts of it on 2026-12-27. Section 7 holds the ones section 4 does not state.
+**Status: DRAFT until its pull request is merged.** The owner approved the overall design and
+answered its open decisions on 2026-12-24. On 2026-12-27 they set the rule for checks (4.10) and
+approved what 5.0 carries. Section 7 holds the decisions section 4 does not state.
 [`scope-5.0.md`](scope-5.0.md) says what 5.0 carries and lists the switches.
 
 This document says where a capability lives and why. It holds decisions only: it does not
@@ -9,32 +10,40 @@ describe the code, and it lists no signatures.
 
 **Running tests and conformance plans are the source of truth** for what the library does. Each
 story settles its own names and signatures in its issue and pull request, within these two
-documents. A story that needs to depart from them stops and asks the owner.
+documents. What is not the story's to choose is what must match across languages: a capability's
+entry points, meaning which calls exist and what each does, and their required inputs (4.8).
+
+Where the specification and this document disagree, a story follows the specification text and
+says so in its pull request. For any other departure it stops and asks the owner.
+
 [`contract/`](contract/README.md) is the older record of the Python surface and tests read it, so
 it stays. A story updates any entry there that it makes false.
 
 ## 1. The problem
 
 A public API that grows one capability at a time can be correct piece by piece and still leave
-the caller to assemble the pieces safely. Two cases drive this design:
+the caller to assemble the pieces safely. Two cases drive this design. Each is a defect until the
+story that fixes it lands:
 
-1. **One step split in two.** The authorization callback's `state` and `iss` checks were separate
-   functions the caller had to know to call, and both returned early on an error response.
-2. **Two choices joined into one.** The FAPI client profile took one field for client
-   authentication and worked out token binding from it.
+1. **One step split in two.** The authorization callback's `state` and `iss` checks are two
+   functions the caller must know to call, and both return early on an error response.
+2. **Two choices joined into one.** `FAPI2ClientProfile` takes one field for client
+   authentication and works out token binding from it.
 
 ## 2. What a design rule has to do
 
 A caller who forgets a call or leaves out a value must not lose a security check by it. A check is
-skipped only because someone turned it off by name, and the result says so.
+skipped only because someone turned it off by name. The result says so; a call with no result to
+carry that has the setting in the call itself (4.10).
 
 ## 3. Duende IdentityModel
 
 The direction is to stay close to Duende's shape. **Copy its shape, not its checks** (read from
 its source, `DuendeSoftware/foss` commit `f6cf6ce1`).
 
-- Copied: typed request in and typed response out, failures of the server returned, and two
-  libraries with a one-way dependency.
+- Copied: typed request in and typed response out, failures of the server returned, and the
+  one-way dependency. Duende has it between two libraries; here it is between two layers of one
+  package.
 - Not copied: its flows library returns the authorize `error` before comparing `state`, never
   checks `nonce` or the RFC 9207 `iss`, and ships only a no-validation ID Token validator.
 
@@ -130,8 +139,9 @@ Complete runs every check, in this fixed order, the same in every language:
 8. When the caller asked for it, call UserInfo and compare its `sub` with the ID Token's. A
    signed UserInfo response is verified (OIDC Core section 5.3.2).
 
-A check is skipped only when the client configuration turns it off by name (4.10), and the result
-lists what was skipped.
+The two public callback functions, one for `state` and one for `iss`, are removed. This one call
+replaces them. A check in it is skipped only when the client configuration turns it off by name
+(4.10), and the result lists what was skipped.
 
 The same pattern covers logout, refresh and device authorization, and none of the three is a
 flow in 5.0: each only adds, so it comes in a later minor release. RP-initiated logout keeps its
@@ -294,7 +304,7 @@ layer's documentation says so and the shared vectors test it.
 | Same everywhere | Free to differ |
 |---|---|
 | The two layers and the import direction | Module and package names |
-| Each capability's entry points and required inputs | Functional options, builders, keyword arguments |
+| Each capability's entry points (which calls exist and what each does) and required inputs | The names of calls, types and fields; functional options, builders, keyword arguments |
 | The order of checks in a flow | Sync, async, or both |
 | The stored form of a flow state | The type that holds it in memory |
 | Error kinds | Exceptions, error values, `Result` |
@@ -305,8 +315,9 @@ layer's documentation says so and the shared vectors test it.
 
 - **Behaviour**: running tests are the authority. Every gap fixed under identity-brain#186 adds a
   shared vector in `vectors/`, so no language can reintroduce it.
-- **Conformance**: the OpenID Foundation plans the repository runs pass at every step. No story
-  may make one fail.
+- **Conformance**: the design may not make an OpenID Foundation test the repository runs fail.
+- **Shape**: shared vectors hold the error kinds and the stored form of a flow state the same in
+  every language.
 - **Import direction**: a CI check per language that fails when protocol imports flows, or
   when either imports a framework package.
 
@@ -382,7 +393,8 @@ still judge a URL: the three authorization URL builders, the end-session URL bui
 creating a DPoP proof, verifying a DPoP proof and checking an introspected token's binding at
 a resource server, and the two FAPI profile checks. Each has inputs of the same two names and
 defaults; a flow passes its HTTP client's settings to the ones it calls. Under the FAPI profile
-`require_https` off is a violation.
+`require_https` off is a violation. Its two checks raise a caller's http issuer as
+`https_required`, and report a server's http endpoint with the other violations.
 
 ## 5. What breaks in 5.0
 
@@ -394,13 +406,14 @@ the fastapi package.
 
 - Go, Rust and TypeScript implementation (identity-brain#164 builds from this once approved).
 - Changing any algorithm default (identity-brain#192).
+- Async client load and failure testing, except that its findings on caching feed 4.1.
 
 ## 7. Decisions
 
-Section 4 states the design's decisions where they apply, and all of it was decided by the owner:
-on 2026-12-24, and on 2026-12-27 for the switches (4.10), TLS (4.11), the algorithm policy (4.5) and
-what is later than 5.0. The first of those replaced a rule that a MUST has no option. This table
-holds only the decisions section 4 does not state.
+The owner approved the overall design on 2026-12-24 and answered the questions put to them, some of
+them changed on 2026-12-27. Section 4 states those answers where they apply; the rule of 4.10
+replaced one under which a MUST had no option. This table holds the owner's decisions that section 4
+does not state. Unmarked rows are from 2026-12-24.
 
 | Question | Decision |
 |---|---|
@@ -411,12 +424,21 @@ holds only the decisions section 4 does not state.
 | JARM at the callback | Required in 5.0 when the flow asked for it, by default (`require_signed_response`). This overrides the sorting in identity-model#1084 |
 | Where the specification and this document disagree | Verify against the specification text and use what it says |
 | Where gap collection stops | Every capability is audited rule by rule before 5.0 locks, not only the first two |
-| DPoP proof time window at a resource server (changed 2026-12-27) | Two separate numbers with defaults: 60 seconds of age, 30 seconds ahead. RFC 9449 section 11.1 requires a limit and fixes no number |
+| DPoP proof time window at a resource server (changed 2026-12-27) | Two separate numbers with defaults: 60 seconds of age, 30 seconds ahead. The allowance for the future is not added to the maximum age. RFC 9449 section 11.1 requires a limit and fixes no number |
 | Access token validation profile (changed 2026-12-27) | `generic` by default (other known JWT types refused); `rfc9068` when stated (RFC 9068 section 4: `typ` must be `at+jwt`, and the profile's required claims) |
 | Error kinds on introspection and UserInfo (identity-model#1090) | In 5.0; the issue sorted it later, and the error rule supersedes that |
 | Discovery document checks | Every failed security check raises: issuer mismatch, an advertised URL that is not https, an endpoint off the issuer's authority when that rule is on, an mTLS alias at an internal address (OIDC Discovery section 4.3: what fails validation "MUST NOT be used"). Network failures, a non-2xx answer, a body that is not JSON and missing required members are returned. The issuer comparison has a setting, `validate_issuer` (2026-12-27) |
-| Expected issuer of an ID Token and a Logout Token | Exactly one issuer string (OIDC Core section 3.1.3.7 item 2; Back-Channel Logout section 2.6) |
+| Expected issuer of an ID Token and a Logout Token | Exactly one issuer string (OIDC Core section 3.1.3.7 item 2; Back-Channel Logout section 2.6). `allowed_issuers` stays: it pins which single issuer the caller will validate against, and is not a list of expected ones |
 | Encryption | Encrypted tokens, encrypted UserInfo and introspection responses, and encrypted request objects are not supported in 5.0; each is refused with a kind that says so |
 | Token response details | When the server sends no `scope` the result's `scope` is null and the caller reads the requested scope. A duplicated member in a JSON response and the response media type are not checked in 5.0: no rule binds the client, and providers vary. `scope` is not sent on the code exchange (RFC 6749 section 4.1.3 defines no such parameter) |
 | A caller's own claims validator | Runs after every standard check has passed, for access tokens, ID Tokens and Logout Tokens, so custom code never sees a token that failed one |
+| Endpoints on the issuer's authority | Opt-in, `require_same_authority`, off by default. The settings that widen it are accepted only with it, since without it they would do nothing |
+| Clock leeway on token validation | `leeway` defaults to 0 for access tokens, ID Tokens and Logout Tokens |
+| Telling an ID Token from an access token by its claims | `reject_id_token_claims`, opt-in and off by default: under `generic` it refuses a token that carries `nonce` or `at_hash`. With `rfc9068` it is a configuration error, because the `typ` check already tells the two apart |
+| Turning off pushed requests under the FAPI profile | `use_par` false is a violation, so a setting is never silently overridden |
+| `sub` in a request object | Refused only when it equals `client_id`; any other value is signed as given (RFC 9101 section 10.8 names only the client ID as the value to avoid) |
+| Updating a registered client | `update_client` takes the whole metadata object, as `read_client` returned it, so read, change and update is one round trip |
+| Device poll errors | `authorization_pending`, `slow_down`, `access_denied` and `expired_token` are error kinds of their own, because a caller branches on them. They replace `error_code` |
+| Token exchange that issues no access token | A response whose `token_type` is `N_A` is exempt from `if_bearer`, because there is no access token to bind. It is reported as not bound |
+| What is checked on a signed UserInfo response | Its signature under the algorithm policy, `iss` and `aud` when present, then `sub` as for a plain response |
 | The overall design | Approved by the owner on 2026-12-24 |
