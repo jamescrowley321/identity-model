@@ -75,7 +75,8 @@ resource server demand bound tokens.
 
 Inputs that stay required because no default can exist: the expected `audience`, `issuer` and
 `client_id` on validation, `nonce` (a per-request value, or an explicit null), an assertion's
-`audience` and `algorithm`, and `cache`.
+`audience` and `algorithm`, the `algorithm` of a request object, `cache`, a resource server's
+replay cache, and `scope` on an authorization request (null leaves it out).
 
 ## Where the rule is not followed
 
@@ -90,11 +91,12 @@ Approved with this document on 2026-12-27.
    but an opt-in to reject an empty success makes no sense.
 3. **`profile` on access token validation defaults to `generic`, not `rfc9068`.** RFC 9068
    binds a resource server only when its authorization server issues that format. On by
-   default it would refuse every access token not typed `at+jwt`. This is the one place the
-   strict reading would break ordinary use.
-4. **A signed request by value sends only `client_id` beside it** (RFC 9101 §5), not `scope`
-   and `response_type` as well (OIDC Core §6.1). The two texts disagree; FAPI with pushed
-   requests follows the first.
+   default it would refuse every access token not typed `at+jwt`. It is one of the four
+   exceptions to the strict reading that `design.md` 4.10 lists.
+4. **A signed request by value sends `client_id` beside it, and `scope` and `response_type`
+   when the caller gives them** (owner, 2026-12-27). RFC 9101 §5 needs `client_id` only; OIDC
+   Core §6.1 asks an OpenID Connect request for the other two. A pushed request sends only
+   `client_id` and `request_uri` (RFC 9126 §4).
 5. **Discovery: a configured issuer that is ignored, and omitted metadata members reading as
    null, are fixed in 5.0.** Neither works as a later opt-in.
 6. **A retry that resends a once-only signed assertion is a bug fix**, shipped in any patch.

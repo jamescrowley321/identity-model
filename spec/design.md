@@ -237,9 +237,9 @@ flow's start and complete calls have both channels, raised checks and returned r
 
 In 5.0, because it changes public signatures. Detail belongs to identity-brain#191.
 
-- One **algorithm policy** value: the algorithms allowed for verification, the default and
-  allowed algorithms for each thing the client signs (client assertion, request object, DPoP
-  proof), and the key-strength floors.
+- One **algorithm policy** value: the algorithms allowed for verification, the allowed
+  algorithms for each thing the client signs (client assertion, request object, DPoP proof), a
+  default for the DPoP proof only, and the key-strength floors.
 - No function reads a fixed list. The policy is passed in, like a cache; there is one documented
   default.
 - An HMAC algorithm is never accepted for verifying a token unless the policy names it.
@@ -251,7 +251,7 @@ In 5.0, because it changes public signatures. Detail belongs to identity-brain#1
 
 Done means: one setting removes P-256 and Ed25519, and the suite passes. The policy's default
 set does not change in 5.0. What does change is that a caller who signs states the algorithm:
-`private_key_jwt` and request-object keys have no default algorithm.
+`private_key_jwt` and request-object keys have no default algorithm (owner, 2026-12-27).
 
 ### 4.6 The core is spec by default
 
@@ -261,7 +261,7 @@ one setting it needs, visible in the calling code. No provider's name or special
 the core, and the core never relaxes a check by itself because of what a server sent.
 
 This replaces rule 3 of the [`contract/`](contract/README.md) manifest, under which no flag could
-turn a MUST off.
+turn a MUST off. The first change that adds a named setting corrects that rule.
 
 ### 4.7 Middleware makes no security decisions
 
@@ -363,7 +363,8 @@ states the FAPI 2.0 profile and turns off a check the profile requires is a conf
 
 **What still has to be stated**, because no default can exist: the expected `audience`, `issuer`
 and `client_id` (each only while its check is on), `nonce` (a per-request value, or an explicit
-null), an assertion's `audience` and `algorithm`, `cache`, a resource server's replay cache, and
+null), an assertion's `audience` and `algorithm`, the `algorithm` of a request object, `cache`,
+a resource server's replay cache, and
 `scope` on an authorization request (null leaves it out). No option is offered that does
 nothing: on the client side mTLS binding has no setting, because a client cannot check it (4.3).
 
