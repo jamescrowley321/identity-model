@@ -1250,6 +1250,8 @@ def run_test_module(
                 jarm=jarm,
                 mtls=mtls,
                 signed_request=signed_request,
+                prompt=prompt,
+                max_age=max_age,
             )
             earlier.append(_fetch_rp_result(rp_base_url, module_id))
             # Wait briefly for the suite to rotate keys
@@ -1268,6 +1270,8 @@ def run_test_module(
                 jarm=jarm,
                 mtls=mtls,
                 signed_request=signed_request,
+                prompt=prompt,
+                max_age=max_age,
             )
         else:
             # Standard auth flow (with optional userinfo skip)
@@ -1372,8 +1376,11 @@ def run_plan(
     mtls = bool(config.get("mtls", False))
     signed_request = bool(config.get("signed_request", False))
     refresh = bool(config.get("refresh", False))
-    prompt: str | None = config.get("prompt")
-    max_age: int | None = config.get("max_age")
+    try:
+        prompt, max_age = config_authorize_params(config, profile=profile)
+    except ValueError as exc:
+        logger.error("%s: %s", config_path, exc)
+        sys.exit(1)
 
     logger.info("Plan: %s (%s)", plan_name, alias)
     logger.info("Variant: %s", variant)
@@ -1520,6 +1527,32 @@ def run_plan(
         results.append(result)
 
     return plan_id, results
+
+
+def config_authorize_params(
+    config: dict, *, profile: str
+) -> tuple[str | None, int | None]:
+    """The config's ``prompt`` and ``max_age`` for the authorization request.
+
+    Both are optional (OIDC Core §3.1.2.1): ``prompt`` a string the RP checks
+    against the spec values, ``max_age`` a non-negative integer of seconds. A
+    value of the wrong type, or either one on a logout profile (whose flow
+    builds its own authorization request and would drop them), raises
+    ``ValueError`` so the plan fails instead of running without them.
+    """
+    prompt = config.get("prompt")
+    max_age = config.get("max_age")
+    if prompt is not None and not isinstance(prompt, str):
+        raise ValueError("config 'prompt' must be a string")
+    if max_age is not None and (
+        isinstance(max_age, bool) or not isinstance(max_age, int) or max_age < 0
+    ):
+        raise ValueError("config 'max_age' must be a non-negative integer")
+    if (prompt is not None or max_age is not None) and profile in LOGOUT_PROFILES:
+        raise ValueError(
+            f"config 'prompt' / 'max_age' are not sent by the logout flow ({profile})"
+        )
+    return prompt, max_age
 
 
 def select_config_modules(test_names: list[str], modules: object) -> list[str]:

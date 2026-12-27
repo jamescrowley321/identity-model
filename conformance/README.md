@@ -184,6 +184,15 @@ listed module is not in the plan for the config's variant. The manifest lists
 the same modules. The plan's variant decides which modules apply, so the
 form_post module has its own config.
 
+A config may also set `prompt` (a string: space-delimited OIDC Core §3.1.2.1
+values, `none` alone) and `max_age` (a non-negative integer). The RP sends them
+on the plain code-flow authorization request and validates the ID Token with
+that `max_age`, so the library requires a recent enough `auth_time`
+(§3.1.3.7 step 12). A refreshed ID Token is not held to `max_age`: it bounds the
+original authentication, and §12.2 lets a refreshed token omit `auth_time`. A
+value of the wrong type, either key on a logout plan, or either key on a flow
+that cannot carry it (request object, FAPI 2.0) fails the run.
+
 | Plan | Module | Expect | Reason | Why |
 |---|---|---|---|---|
 | `comprehensive-rp` | `oidcc-client-test-missing-aud` | reject | `invalid_audience` | The ID Token has no `aud`; OIDC Core §3.1.3.7 step 3 |
