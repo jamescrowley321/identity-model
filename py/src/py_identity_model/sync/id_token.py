@@ -12,6 +12,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from ..core.client_secret_key import require_client_secret_key_fits
 from ..core.id_token_logic import (
     RefreshNonce,
     check_azp_config,
@@ -28,6 +29,7 @@ from .token_validation import _validate_jwt_without_binding
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from ..core.client_secret_key import ClientSecretKey
     from ..core.models import TokenValidationConfig
     from .managed_client import HTTPClient
     from .validation_cache import ValidationCache
@@ -49,6 +51,7 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
     code_issued_with_id_token: bool = True,
     max_age: int | None = None,
     original_claims: Mapping[str, object] | None = None,
+    client_secret_key: ClientSecretKey | None = None,
 ) -> dict:
     """Validate an OpenID Connect ID Token (OIDC Core §3.1.3.7 / §3.3.2.11).
 
@@ -127,6 +130,15 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
             when it has none (§12.2). Checked before ``max_age``. Pair it
             with ``nonce=RefreshNonce(original_nonce)``, or ``None`` if the
             original authentication sent no nonce.
+        client_secret_key: For a client that registered a MAC-based
+            ``id_token_signed_response_alg`` (HS256/HS384/HS512, Dynamic
+            Client Registration §2): the :class:`ClientSecretKey` holding its
+            ``client_secret`` and that algorithm. The token is then verified
+            with the UTF-8 octets of the secret (OIDC Core §3.1.3.7 step 8),
+            its ``alg`` MUST be the registered one, and the OP's JWK Set is
+            not fetched; discovery supplies only the issuer. ``None`` (the
+            default) verifies with the OP's keys, and an HS* token is
+            rejected (RFC 8725 §3.1).
 
     Returns:
         dict: The decoded and validated ID Token claims.
@@ -148,6 +160,9 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
             the refreshed token's ``iss``, ``sub``, ``aud``, ``iat`` or
             ``auth_time`` breaks §12.2 continuity with it; ``claim`` names
             the rule.
+        InvalidArgumentError: ``CONFLICT`` if ``client_secret_key`` is set
+            with ``token_validation_config.key``, or with ``algorithms`` that
+            do not list its algorithm. Raised before any I/O.
     """
     token_validation_config = unset_empty_client_id(token_validation_config)
     require_issuer_without_discovery(token_validation_config)
@@ -155,12 +170,15 @@ def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§3.1.3.
     if original_claims is not None:
         require_original_claims(original_claims)
     check_azp_config(token_validation_config.audience, validate_azp)
+    if client_secret_key is not None:
+        require_client_secret_key_fits(token_validation_config, client_secret_key)
     claims, pending = _validate_jwt_without_binding(
         id_token,
         token_validation_config,
         issuer=issuer,
         http_client=http_client,
         cache=cache,
+        client_secret_key=client_secret_key,
     )
     _kid, header_alg = extract_jwt_header_fields(id_token)
     validate_id_token_claims(

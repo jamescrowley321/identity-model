@@ -43,6 +43,7 @@ PyIdentityModelException
 │   ├── ConfigError
 │   ├── FAPIProfileError
 │   ├── InvalidArgumentError
+│   │   └── WeakClientSecretError
 │   ├── DPoPKeyError
 │   ├── ClientAuthMethodError
 │   ├── AzpRequiresClientIdError
@@ -141,6 +142,8 @@ never returned on a failed response.
 ::: py_identity_model.exceptions.DiscoveryHTTPSRequiredError
 
 ::: py_identity_model.exceptions.InvalidArgumentError
+
+`WeakClientSecretError`: see [ID Token Validation](id-token.md#py_identity_model.exceptions.WeakClientSecretError).
 
 ::: py_identity_model.exceptions.InvalidArgumentKind
 

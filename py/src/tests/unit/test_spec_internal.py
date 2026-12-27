@@ -35,6 +35,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 import jwt as pyjwt
 import pytest
 
+from py_identity_model.core.client_secret_key import (
+    ClientSecretKey,
+    client_secret_validation_config,
+)
 from py_identity_model.core.models import TokenValidationConfig
 from py_identity_model.core.parsers import extract_jwt_header_fields
 from py_identity_model.core.token_validation_logic import (
@@ -51,6 +55,7 @@ from py_identity_model.exceptions import (
     SignatureVerificationException,
     TokenValidationErrorKind,
     TokenValidationException,
+    WeakClientSecretError,
     WeakKeyException,
 )
 
@@ -137,6 +142,10 @@ def _mint_token(token_spec: dict) -> str:
     elif signing_key == "ephemeral":
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         kid = token_spec.get("header_kid") or "ephemeral-key"
+    elif signing_key == "client_secret":
+        # JWT-021: the OP MACs the token with the client secret's UTF-8 octets.
+        key = token_spec["client_secret"].encode("utf-8")
+        kid = token_spec.get("header_kid")
     else:
         raise ValueError(f"unknown signing_key {signing_key!r}")
 
@@ -145,7 +154,9 @@ def _mint_token(token_spec: dict) -> str:
         **_resolve_claims(token_spec.get("claims", {})),
         **token_spec.get("literal_claims", {}),
     }
-    headers = {"kid": kid, "typ": token_spec.get("header_typ", "JWT")}
+    headers = {"typ": token_spec.get("header_typ", "JWT")}
+    if kid is not None:
+        headers["kid"] = kid
     return pyjwt.encode(claims, key, algorithm=alg, headers=headers)
 
 
@@ -190,7 +201,6 @@ def _execute(vector: dict) -> dict:
 
     reject_non_access_token_type(token)
     # No allowed_algorithms leaves algorithms=None: the library default allowlist.
-    key, alg = _resolve_verification_key(token)
     config = TokenValidationConfig(
         perform_disco=True,
         audience=audience,
@@ -199,6 +209,19 @@ def _execute(vector: dict) -> dict:
         options=pyjwt_options,
         leeway=leeway,
     )
+    if "client_secret_key" in options:
+        # JWT-021: the client secret is the key, not the fixture key set
+        # (OIDC Core §3.1.3.7 step 8).
+        secret_key = ClientSecretKey(
+            options["client_secret_key"]["client_secret"],
+            options["client_secret_key"]["algorithm"],
+        )
+        return decode_with_config(
+            token,
+            client_secret_validation_config(config, secret_key, issuer),
+            access_token=True,
+        )
+    key, alg = _resolve_verification_key(token)
     return decode_with_config(
         token, build_resolved_config(config, key, alg), access_token=True
     )
@@ -241,6 +264,10 @@ def _assert_canonical_reject(err: PyIdentityModelException, expect: dict) -> Non
     elif code == "weak_key":
         assert isinstance(err, WeakKeyException), (
             f"weak_key rejection surfaced as {type(err).__name__}: {message}"
+        )
+    elif code == "weak_client_secret":
+        assert isinstance(err, WeakClientSecretError), (
+            f"weak_client_secret rejection surfaced as {type(err).__name__}: {message}"
         )
     elif code == "malformed":
         assert type(err) is MalformedTokenException, (

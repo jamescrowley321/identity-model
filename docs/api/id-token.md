@@ -65,6 +65,10 @@ the standard JWT validation (signature via discovery/JWKS, `iss`, `aud`,
   when the value did not come back with the ID Token, and an absent claim is
   accepted while a present one must still match.
 
+- **MAC-signed ID Tokens** — `client_secret_key=` verifies an HS256, HS384 or
+  HS512 ID Token with your client secret. See
+  [below](#mac-signed-id-tokens).
+
 The other optional checks activate only when you supply the corresponding argument,
 so validation is exactly as strict as the flow you are running. Set
 `token_validation_config.audience` to your `client_id`.
@@ -92,12 +96,52 @@ raises `UntrustedAudienceException`, a subclass of
 `IdTokenValidationException` whose `details["untrusted_audiences"]` lists the
 rejected values.
 
+## MAC-signed ID Tokens
+
+If your client registered `id_token_signed_response_alg` as `HS256`, `HS384`
+or `HS512`, the provider signs its ID Tokens with your client secret instead of
+a published key (OIDC Core §3.1.3.7 step 8, §10.1). Pass the secret and the
+registered algorithm as a `ClientSecretKey`:
+
+```python
+from py_identity_model import (
+    ClientSecretKey,
+    TokenValidationConfig,
+    validate_id_token,
+)
+
+claims = validate_id_token(
+    id_token,
+    TokenValidationConfig(perform_disco=True, audience=CLIENT_ID, issuer=ISSUER),
+    issuer=ISSUER,
+    nonce=expected_nonce,
+    client_secret_key=ClientSecretKey(CLIENT_SECRET, "HS256"),
+)
+```
+
+- It is opt in. Without `client_secret_key`, an HS* ID Token is rejected.
+- Only the registered algorithm is accepted. An RS256 token, or another HS*
+  one, is rejected.
+- The provider's JWK Set is not fetched, so a public key is never used as a MAC
+  key (RFC 8725 §3.1). With discovery on, only the issuer comes from the
+  discovery document.
+- The key is the UTF-8 octets of the secret and must be at least 256, 384 or
+  512 bits for HS256, HS384 or HS512 (RFC 7518 §3.2). A shorter secret raises
+  `WeakClientSecretError` when the `ClientSecretKey` is built.
+- `client_secret_key` cannot be combined with `TokenValidationConfig.key`, or
+  with an `algorithms` list that leaves out the registered algorithm: both
+  raise `InvalidArgumentError` before any request.
+- Every other ID Token check runs as usual.
+
+## Other languages
+
 The Go library ships the same profile as
 [`pkg/idtoken`](https://github.com/jamescrowley321/identity-model/tree/main/go/pkg/idtoken)
 (`ValidateIDToken` / `ValidateClaims`) and the Rust library as
 [`validate_id_token`](https://docs.rs/rs-identity-model) with
 `IdTokenValidationOptions`; all three are driven by the shared conformance
-vectors. All three require the OP issuer: Go refuses a missing, empty or blank
+vectors. MAC-signed ID Tokens are Python only for now
+([#1358](https://github.com/jamescrowley321/identity-model/issues/1358)). All three require the OP issuer: Go refuses a missing, empty or blank
 `WithIssuer` with `idtoken.ErrIssuerRequired`, and Rust a missing, empty or
 blank base `ValidationOptions` issuer with `IdentityError::IdTokenIssuerRequired`,
 in both cases before any key is fetched. Go and Rust also require the client
@@ -115,6 +159,10 @@ audiences never stand in for the client id.
 ## Async API
 
 ::: py_identity_model.aio.id_token.validate_id_token
+
+## Client secret key
+
+::: py_identity_model.core.client_secret_key.ClientSecretKey
 
 ## Claim-level building block
 
@@ -142,3 +190,5 @@ as a pure function over an already-validated claim set:
 ::: py_identity_model.exceptions.IdTokenRefreshContinuityError
 
 ::: py_identity_model.exceptions.RefreshContinuityClaim
+
+::: py_identity_model.exceptions.WeakClientSecretError

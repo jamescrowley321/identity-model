@@ -16,6 +16,7 @@ from ..core.claims_validation import (
     require_claims,
     require_scopes,
 )
+from ..core.client_secret_key import ClientSecretKey
 from ..core.discovery_policy import (
     DiscoveryLocation,
     DiscoveryPolicy,
@@ -216,6 +217,8 @@ __all__ = [
     "ClientReadRequest",
     "ClientRegistrationRequest",
     "ClientRegistrationResponse",
+    # MAC-signed ID Token (OIDC Core §3.1.3.7 step 8)
+    "ClientSecretKey",
     "ClientUpdateRequest",
     # DPoP
     "DPoPAlgorithm",

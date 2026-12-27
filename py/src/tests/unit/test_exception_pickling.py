@@ -81,6 +81,7 @@ from py_identity_model.exceptions import (
     TokenValidationErrorKind,
     TokenValidationException,
     UntrustedAudienceException,
+    WeakClientSecretError,
     WeakKeyException,
     WeakSigningKeyError,
 )
@@ -138,6 +139,7 @@ _SAMPLES: dict[type[BaseException], Callable[[Any], BaseException]] = {
     InvalidArgumentError: lambda cls: cls(
         "leeway", InvalidArgumentKind.INVALID_VALUE, "leeway must not be negative"
     ),
+    WeakClientSecretError: lambda cls: cls("HS256", 168, 256),
     DPoPKeyError: lambda cls: cls(DPoPKeyErrorKind.INVALID_KEY, "key did not load"),
     WeakSigningKeyError: lambda cls: cls("RSA", 1024, 2048),
     RequestObjectError: lambda cls: cls(RequestObjectErrorKind.ENCRYPTED),
