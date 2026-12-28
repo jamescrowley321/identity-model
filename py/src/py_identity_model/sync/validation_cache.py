@@ -32,6 +32,7 @@ if TYPE_CHECKING:
         DiscoCacheKey,
         JwksCacheEntry,
         JwksCacheKey,
+        JwksRefreshFailure,
     )
 
 
@@ -61,7 +62,7 @@ class ValidationCache:
 
     The write locks guard only the brief cache write and eviction and never
     span an upstream fetch; the striped fetch locks give per-URI single-flight.
-    The refresh times are guarded by the JWKS write lock.
+    The refresh times and failures are guarded by the JWKS write lock.
 
     Args:
         config: Sets the fallback TTLs (``jwks_cache_ttl``,
@@ -79,6 +80,7 @@ class ValidationCache:
         self._jwks_write_lock = threading.Lock()
         self._jwks_fetch_locks = [threading.Lock() for _ in range(_LOCK_STRIPES)]
         self._kid_miss_last_attempt: dict[str, float] = {}
+        self._jwks_refresh_failures: dict[JwksCacheKey, JwksRefreshFailure] = {}
 
     @property
     def config(self) -> CacheConfig:

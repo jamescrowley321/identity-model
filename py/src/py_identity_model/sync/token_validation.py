@@ -272,7 +272,7 @@ def _refresh_jwks(
 
 
 def clear_jwks_cache(cache: ValidationCache | None = None) -> None:
-    """Clear the JWKS cache and kid-miss state of *cache*.
+    """Clear the JWKS cache, kid-miss state and refresh failures of *cache*.
 
     Clears the default cache's when *cache* is ``None``.
     """
@@ -280,6 +280,7 @@ def clear_jwks_cache(cache: ValidationCache | None = None) -> None:
     with cache._jwks_write_lock:
         clear_cache_locked(cache._jwks)
         cache._kid_miss_last_attempt.clear()
+        clear_cache_locked(cache._jwks_refresh_failures)
 
 
 # ============================================================================

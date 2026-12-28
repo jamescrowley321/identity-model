@@ -3,8 +3,8 @@
 Two frozen values hold the library's settings, each with the library's
 default: :class:`HTTPConfig` for an HTTP client (timeout, retries, TLS, JWKS
 size limits) and :class:`CacheConfig` for a validation cache (TTLs, size,
-kid-miss cooldown). Each consumer takes only the config it reads, so a setting
-can't be passed somewhere that silently ignores it.
+kid-miss cooldown, JWKS refresh backoff). Each consumer takes only the config
+it reads, so a setting can't be passed somewhere that silently ignores it.
 
 Each is validated when it is created: every invalid setting is collected into
 one :class:`ConfigError`, and no value is returned. An invalid value is never
@@ -35,11 +35,16 @@ from .http_utils import (
 from .jwks_cache import (
     DEFAULT_DISCO_CACHE_TTL_SECONDS,
     DEFAULT_JWKS_CACHE_TTL_SECONDS,
+    DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS,
+    DEFAULT_JWKS_REFRESH_MAX_RETRIES,
     DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS,
     DEFAULT_MAX_CACHE_ENTRIES,
     MAX_CACHE_TTL_SECONDS,
+    MAX_JWKS_REFRESH_BACKOFF_SECONDS,
+    MAX_JWKS_REFRESH_MAX_RETRIES,
     MAX_KID_MISS_COOLDOWN_SECONDS,
     MIN_CACHE_TTL_SECONDS,
+    MIN_JWKS_REFRESH_BACKOFF_BASE_SECONDS,
     MIN_KID_MISS_COOLDOWN_SECONDS,
 )
 
@@ -133,6 +138,14 @@ _RANGES: dict[str, _Range] = {
         integer=False,
         lo=MIN_KID_MISS_COOLDOWN_SECONDS,
         hi=MAX_KID_MISS_COOLDOWN_SECONDS,
+    ),
+    "jwks_refresh_backoff_base": _Range(
+        integer=False,
+        lo=MIN_JWKS_REFRESH_BACKOFF_BASE_SECONDS,
+        hi=MAX_JWKS_REFRESH_BACKOFF_SECONDS,
+    ),
+    "jwks_refresh_max_retries": _Range(
+        integer=True, lo=0, hi=MAX_JWKS_REFRESH_MAX_RETRIES
     ),
     "discovery_cache_ttl": _Range(
         integer=False, lo=MIN_CACHE_TTL_SECONDS, hi=MAX_CACHE_TTL_SECONDS
@@ -261,6 +274,12 @@ class CacheConfig(_ValidatedConfig):
         jwks_kid_miss_cooldown: Minimum seconds between JWKS refreshes
             triggered by an unknown ``kid``. 0 to 3600; 0 disables the
             cooldown.
+        jwks_refresh_backoff_base: Seconds to wait after a first failed JWKS
+            download; the wait doubles with each further failure, up to 120
+            seconds. 0 to 120.
+        jwks_refresh_max_retries: Failures in a row that back off that way.
+            After them the wait is the longer of ``jwks_kid_miss_cooldown``
+            and the last backoff. 0 to 10.
         discovery_cache_ttl: Discovery cache lifetime in seconds, used only
             when the response has no ``Cache-Control: max-age``. 60 to 86400.
         cache_max_entries: Most providers held by each of the JWKS cache and
@@ -272,5 +291,7 @@ class CacheConfig(_ValidatedConfig):
 
     jwks_cache_ttl: float = DEFAULT_JWKS_CACHE_TTL_SECONDS
     jwks_kid_miss_cooldown: float = DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS
+    jwks_refresh_backoff_base: float = DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS
+    jwks_refresh_max_retries: int = DEFAULT_JWKS_REFRESH_MAX_RETRIES
     discovery_cache_ttl: float = DEFAULT_DISCO_CACHE_TTL_SECONDS
     cache_max_entries: int = DEFAULT_MAX_CACHE_ENTRIES

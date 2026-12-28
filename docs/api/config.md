@@ -78,6 +78,8 @@ cache helpers. They read these keys, with the prefix in front of each:
 | `HTTPConfig` | `jwks_max_keys` | `MAX_JWKS_KEYS` |
 | `CacheConfig` | `jwks_cache_ttl` | `JWKS_CACHE_TTL` |
 | `CacheConfig` | `jwks_kid_miss_cooldown` | `KID_MISS_REFRESH_COOLDOWN` |
+| `CacheConfig` | `jwks_refresh_backoff_base` | `JWKS_REFRESH_BACKOFF_BASE` |
+| `CacheConfig` | `jwks_refresh_max_retries` | `JWKS_REFRESH_MAX_RETRIES` |
 | `CacheConfig` | `discovery_cache_ttl` | `DISCO_CACHE_TTL` |
 | `CacheConfig` | `cache_max_entries` | `JWKS_CACHE_MAX_ENTRIES` |
 
@@ -244,6 +246,8 @@ async with AsyncHTTPClient(config=HTTPConfig(http_timeout=10.0)) as client:
 | `HTTPConfig` | `jwks_max_keys` | `int` | `100` | ≥ 1 |
 | `CacheConfig` | `jwks_cache_ttl` | `float` | `3600.0` s, used only when the response has no `Cache-Control: max-age` | 60 – 86400 |
 | `CacheConfig` | `jwks_kid_miss_cooldown` | `float` | `5.0` s | 0 – 3600 (0 disables the cooldown) |
+| `CacheConfig` | `jwks_refresh_backoff_base` | `float` | `1.0` s | 0 – 120 |
+| `CacheConfig` | `jwks_refresh_max_retries` | `int` | `3` | 0 – 10 |
 | `CacheConfig` | `discovery_cache_ttl` | `float` | `3600.0` s, used only when the response has no `Cache-Control: max-age` | 60 – 86400 |
 | `CacheConfig` | `cache_max_entries` | `int` | `64`, applied separately to the JWKS cache and the discovery cache | ≥ 1 |
 

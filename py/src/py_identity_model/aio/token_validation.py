@@ -342,7 +342,7 @@ async def _refresh_jwks(
 
 
 async def clear_jwks_cache(cache: AsyncValidationCache | None = None) -> None:
-    """Clear the JWKS cache and kid-miss state of *cache*.
+    """Clear the JWKS cache, kid-miss state and refresh failures of *cache*.
 
     Clears the default cache's when *cache* is ``None``. Async so it
     can acquire the JWKS-cache write lock before clearing (see
@@ -353,6 +353,7 @@ async def clear_jwks_cache(cache: AsyncValidationCache | None = None) -> None:
     async with cache._jwks_write_lock():
         clear_cache_locked(cache._jwks)
         cache._kid_miss_last_attempt.clear()
+        clear_cache_locked(cache._jwks_refresh_failures)
 
 
 # ============================================================================

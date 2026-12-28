@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         DiscoCacheKey,
         JwksCacheEntry,
         JwksCacheKey,
+        JwksRefreshFailure,
     )
 
 
@@ -81,7 +82,7 @@ class AsyncValidationCache:
     Async mirror of :class:`py_identity_model.sync.validation_cache.ValidationCache`;
     the write and fetch locks are per event loop (see :class:`_LoopLocks`).
     The state is private: the only public member is :attr:`config`. The
-    refresh times are guarded by the JWKS write lock.
+    refresh times and failures are guarded by the JWKS write lock.
 
     Args:
         config: Sets the fallback TTLs (``jwks_cache_ttl``,
@@ -98,6 +99,7 @@ class AsyncValidationCache:
         self._jwks: OrderedDict[JwksCacheKey, JwksCacheEntry] = OrderedDict()
         self._jwks_locks = _LoopLocks(creation_lock)
         self._kid_miss_last_attempt: dict[str, float] = {}
+        self._jwks_refresh_failures: dict[JwksCacheKey, JwksRefreshFailure] = {}
 
     @property
     def config(self) -> CacheConfig:
