@@ -23,6 +23,10 @@ from ..core.id_token_logic import (
     validate_id_token_claims,
 )
 from ..core.parsers import extract_jwt_header_fields
+from ..core.token_validation_logic import (
+    reject_logout_token_as_id_token,
+    reject_non_id_token_type,
+)
 from .token_validation import _validate_jwt_without_binding
 
 
@@ -138,7 +142,9 @@ async def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§
         UntrustedAudienceException: If ``aud`` carries an audience the client
             does not trust (§3.1.3.7 step 3).
         IdTokenMissingClaimError: If ``exp`` or ``iat`` is absent (§2).
-        IdTokenValidationException: If an ID-Token-profile rule fails.
+        IdTokenValidationException: If an ID-Token-profile rule fails, or the
+            JWT is another kind of token: its ``typ`` names one, or its
+            ``events`` marks a Logout Token (RFC 8725 §3.12).
         AzpRequiresClientIdError: If ``validate_azp`` is set without
             ``token_validation_config.audience``. Raised before any I/O.
         ConfigurationException: If the configuration is invalid, including
@@ -156,12 +162,17 @@ async def validate_id_token(  # noqa: PLR0913  # OIDC id-token profile knobs (§
     if original_claims is not None:
         require_original_claims(original_claims)
     check_azp_config(token_validation_config.audience, validate_azp)
+    if token_validation_config.check_token_kind:
+        reject_non_id_token_type(id_token)
     claims, pending = await _validate_jwt_without_binding(
         id_token,
         token_validation_config,
         issuer=issuer,
         http_client=http_client,
         cache=cache,
+        reject_kind=reject_logout_token_as_id_token
+        if token_validation_config.check_token_kind
+        else None,
     )
     _kid, header_alg = extract_jwt_header_fields(id_token)
     validate_id_token_claims(

@@ -10,6 +10,7 @@ never on the HTTP client. Cached documents are keyed by the client's
 the cooldown is keyed by ``jwks_uri`` alone.
 """
 
+from collections.abc import Callable
 import time
 
 from ..core.cache_metrics import get_cache_counters
@@ -51,6 +52,7 @@ from ..core.token_validation_logic import (
     keep_signature_verdict_on_failed_refresh,
     log_validation_start,
     log_validation_success,
+    reject_logout_token_as_access_token,
     reject_non_access_token_type,
     validate_async_claims,
     validate_config_for_manual_validation,
@@ -560,14 +562,16 @@ async def validate_token(
         TokenValidationException: If token validation fails, including
             ``DPoPValidationError`` / ``CertificateBindingError`` when the
             sender constraint does not hold, and ``AccessTokenTypeError``
-            when the ``typ`` header names another JWT kind (RFC 9701 §8.1)
+            when the ``typ`` header names another JWT kind (RFC 9701 §8.1).
+            A Logout Token is refused by its ``events`` claim too
         ConfigurationException: If configuration is invalid
         RuntimeError: If *http_client* has been closed
     """
     # Fail on a bad config or a missing presentation before any network I/O.
     validate_token_config(token_validation_config)
     require_presentation(token_validation_config, presentation)
-    reject_non_access_token_type(jwt)
+    if token_validation_config.check_token_kind:
+        reject_non_access_token_type(jwt)
     claims, pending = await _validate_jwt_without_binding(
         jwt,
         token_validation_config,
@@ -575,6 +579,9 @@ async def validate_token(
         http_client,
         cache=cache,
         access_token=True,
+        reject_kind=reject_logout_token_as_access_token
+        if token_validation_config.check_token_kind
+        else None,
     )
     await check_token_binding(claims, jwt, token_validation_config, presentation)
     pending.commit()
@@ -589,6 +596,7 @@ async def _validate_jwt_without_binding(
     *,
     cache: AsyncValidationCache | None,
     access_token: bool = False,
+    reject_kind: Callable[[dict], None] | None = None,
 ) -> tuple[dict, PendingKeyBinding]:
     """Validate a JWT without checking its sender constraint.
 
@@ -601,6 +609,10 @@ async def _validate_jwt_without_binding(
     and in discovery mode ``token_issuers``, when set, is the set ``iss`` is
     checked against. ID Tokens and Logout Tokens check their own required
     claims and are always checked against the discovery issuer.
+
+    *reject_kind* refuses verified claims that belong to another kind of JWT
+    (RFC 8725 §3.12). It runs before the caller's ``claims_validator``, which
+    must not see such a token.
 
     Returns the claims and the pending RFC 8725 §3.1 key binding, which the
     public entry point commits after its own last check, so a token any check
@@ -656,6 +668,8 @@ async def _validate_jwt_without_binding(
         )
         pending = PendingKeyBinding()
 
+    if reject_kind is not None:
+        reject_kind(decoded_token)
     await validate_async_claims(decoded_token, token_validation_config)
     log_validation_success(decoded_token)
     return decoded_token, pending

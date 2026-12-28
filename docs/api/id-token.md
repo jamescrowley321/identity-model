@@ -9,6 +9,14 @@ the standard JWT validation (signature via discovery/JWKS, `iss`, `aud`,
   issuer; with `perform_disco=False`, `token_validation_config.issuer` is
   required and a config without one raises `ConfigurationException`
   (§3.1.3.7 step 2).
+- **Kind of token** — another kind of JWT from the same issuer is refused
+  (RFC 8725 §3.12): one whose `typ` names it (`at+jwt`, `logout+jwt` and the
+  others listed under [Token type](token-validation.md#token-type)), or a
+  Logout Token, recognised by its `events` claim. An ID Token with `typ` `JWT`,
+  an unknown `typ` or none is accepted. The error is
+  `IdTokenValidationException` with the `validation_kind`
+  `TokenValidationErrorKind.TOKEN_TYPE`. `check_token_kind=False` on the config
+  turns this off.
 - **`exp` / `iat`** — required, always (§2). A missing one raises
   `IdTokenMissingClaimError`, whose `claim` is an `IdTokenRequiredClaim`.
 - **`sub`** — required and non-empty, always.

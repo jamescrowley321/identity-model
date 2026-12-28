@@ -28,6 +28,7 @@ from py_identity_model import (
 )
 from py_identity_model.exceptions import (
     IdTokenValidationException,
+    TokenValidationErrorKind,
     TokenValidationException,
 )
 
@@ -162,6 +163,27 @@ class TestValidateIdTokenLive:
                 trusted_audiences=test_config["TEST_ID_TOKEN_TRUSTED_AUDIENCES"],
                 nonce=id_token_flow["nonce"],
             )
+
+    def test_access_token_is_not_an_id_token(
+        self, jwt_access_token, test_config, issuer, require_https
+    ):
+        """A live RFC 9068 access token is refused for its ``typ`` (RFC 8725 §3.12)."""
+        access_token = jwt_access_token["access_token"]
+        typ = pyjwt.get_unverified_header(access_token).get("typ", "")
+        if typ.lower().removeprefix("application/") != "at+jwt":
+            pytest.skip("Provider does not type its JWT access tokens at+jwt")
+        # The token's own audience, so that only its kind is wrong.
+        audience = _decode_unverified(access_token)["aud"]
+        audience = audience if isinstance(audience, str) else audience[0]
+
+        with pytest.raises(IdTokenValidationException) as exc_info:
+            validate_id_token(
+                access_token,
+                _config_for(audience, issuer, require_https),
+                issuer=test_config["TEST_ISSUER"],
+                nonce=None,
+            )
+        assert exc_info.value.validation_kind is TokenValidationErrorKind.TOKEN_TYPE
 
     def test_nonce_not_sent_rejects_token_nonce(
         self, id_token_flow, test_config, issuer, require_https

@@ -16,6 +16,7 @@ from ..core.logout_logic import (
     require_logout_client_id,
     validate_logout_token_claims,
 )
+from ..core.token_validation_logic import reject_non_logout_token_type
 from .token_validation import _validate_jwt_without_binding
 
 
@@ -72,13 +73,16 @@ def validate_logout_token(
     Raises:
         TokenValidationException: If standard JWT validation fails (bad
             signature, wrong issuer/audience, expired token).
-        LogoutTokenValidationException: If a Logout-Token-specific rule fails.
+        LogoutTokenValidationException: If a Logout-Token-specific rule fails,
+            or ``typ`` names another JWT kind (RFC 8725 §3.12).
         ConfigurationException: If the configuration is invalid, including
             no ``audience`` (``client_id``), or ``perform_disco=False`` with
             no ``issuer`` (§3.1.3.7 step 2).
     """
     require_logout_client_id(token_validation_config)
     require_issuer_without_discovery(token_validation_config)
+    if token_validation_config.check_token_kind:
+        reject_non_logout_token_type(logout_token)
     claims, pending = _validate_jwt_without_binding(
         logout_token,
         token_validation_config,

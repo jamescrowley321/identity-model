@@ -117,8 +117,21 @@ whose `kind` (an `AccessTokenTypeErrorKind`) names the rejected type:
 
 `typ` is compared case-insensitively, with or without the `application/`
 prefix. Any other `typ`, including `at+jwt` (RFC 9068) and `JWT`, and a token
-without `typ`, is accepted. `validate_id_token` and `validate_logout_token` do
-not run this check.
+without `typ`, is accepted.
+
+A Logout Token need not carry an explicit `typ`, so `validate_token` also
+refuses a token whose `events` claim has the back-channel logout member. That
+raises `TokenValidationException`. Both errors have the `validation_kind`
+`TokenValidationErrorKind.TOKEN_TYPE`.
+
+`validate_id_token` and `validate_logout_token` refuse the other kinds in the
+same way, because one issuer signs all of them with the same keys (RFC 8725
+§3.12).
+
+If your provider sends a wrong `typ`, set `check_token_kind=False` on the
+`TokenValidationConfig` you use for that provider. It turns off these checks
+and nothing else. Any other token the provider signed for the same audience is
+then accepted too, so ask the provider to fix the `typ` instead if you can.
 
 ::: py_identity_model.exceptions.AccessTokenTypeError
 

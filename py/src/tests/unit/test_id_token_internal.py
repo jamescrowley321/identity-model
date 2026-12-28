@@ -24,6 +24,7 @@ family maps a missing ``exp``/``iat`` to :class:`IdTokenMissingClaimError`.
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
@@ -32,6 +33,10 @@ import pytest
 from py_identity_model.core.id_token_logic import (
     RefreshNonce,
     validate_id_token_claims,
+)
+from py_identity_model.core.token_validation_logic import (
+    reject_logout_token_as_id_token,
+    reject_non_id_token_type,
 )
 from py_identity_model.exceptions import (
     AzpRequiresClientIdError,
@@ -82,6 +87,7 @@ _CONFIGURATION_EXCEPTION: dict[str, type[ConfigurationException]] = {
 # labels to their own error variants; keeping the map here is the ONLY
 # per-language coupling (the vectors themselves stay language-neutral).
 _REASON_MESSAGE = {
+    "wrong_token_type": "not an ID Token (RFC 8725 §3.12)",
     "missing_sub": "missing required 'sub'",
     "missing_aud": "missing required 'aud'",
     "azp_required_multi_aud": "multiple audiences must contain an 'azp'",
@@ -113,6 +119,13 @@ def _nonce(inp: dict) -> str | RefreshNonce | None:
 def _run_vector(vector: dict) -> None:
     """Apply one vector's inputs to the pure ID-Token claim validator."""
     inp = vector["input"]
+    # ``validate_id_token`` refuses another kind of JWT before the profile rules:
+    # by typ, then by the verified claims.
+    if "header_typ" in inp:
+        header = json.dumps({"alg": inp["header_alg"], "typ": inp["header_typ"]})
+        encoded = base64.urlsafe_b64encode(header.encode()).rstrip(b"=").decode()
+        reject_non_id_token_type(f"{encoded}.e30.c2ln")
+    reject_logout_token_as_id_token(inp["claims"])
     validate_id_token_claims(
         inp["claims"],
         inp["header_alg"],

@@ -24,7 +24,7 @@
     "spec/vectors/id-token.json"
   ],
   "notes": [
-    "Runs JWT validation (signature, iss, aud, exp, iat) and then the ID Token profile. The access-token sender-constraint and typ checks do not apply.",
+    "Runs JWT validation (signature, iss, aud, exp, iat) and then the ID Token profile. The access-token sender-constraint check does not apply. The typ check is the ID Token's own: at+jwt is refused.",
     "Python's claim-only helper (core validate_id_token_claims) is not public API. Go ValidateClaims and Rust validate_id_token_claims are public and recorded as extra entry points."
   ],
   "python": {
@@ -217,6 +217,34 @@
       "rust": {
         "name": "nonce argument (IdTokenNonce::Sent / NotSent / Refresh)",
         "status": "matches"
+      }
+    },
+    {
+      "name": "check_token_kind",
+      "python": "TokenValidationConfig.check_token_kind",
+      "required": "optional",
+      "default": true,
+      "missing": "A typ header that names another kind of JWT, and a Logout Token's events claim, are refused.",
+      "empty": "None or any other value that is not a bool is ConfigurationException.",
+      "spec": [
+        {
+          "ref": "RFC 8725 §3.12",
+          "url": "https://www.rfc-editor.org/rfc/rfc8725#section-3.12"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "No kind check, so no switch for it.",
+        "issues": [
+          1371
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "No kind check, so no switch for it.",
+        "issues": [
+          1371
+        ]
       }
     },
     {
@@ -489,6 +517,25 @@
       "rust": {
         "name": "IdentityError::MissingClaim {claim}",
         "status": "matches"
+      }
+    },
+    {
+      "kind": "token_type",
+      "python": "IdTokenValidationException (TokenValidationErrorKind.TOKEN_TYPE)",
+      "when": "typ names another kind of JWT, or events marks a Logout Token.",
+      "go": {
+        "status": "missing",
+        "note": "Another kind of JWT is accepted.",
+        "issues": [
+          1371
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "Another kind of JWT is accepted.",
+        "issues": [
+          1371
+        ]
       }
     },
     {
