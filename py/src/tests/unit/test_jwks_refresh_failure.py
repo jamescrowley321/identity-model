@@ -16,6 +16,7 @@ from py_identity_model.aio.validation_cache import AsyncValidationCache
 from py_identity_model.core.jwks_cache import (
     JwksCacheEntry,
     JwksRefreshFailure,
+    forget_refresh_failure,
     jwks_entry_replaced,
     record_refresh_failure,
     refresh_backoff_delay,
@@ -104,6 +105,14 @@ def test_attempt_before_retry_at_shares_failure():
     assert shared_refresh_failure(failure, failure, NOW) is failure.response
 
 
+def test_equal_but_distinct_failure_is_shared():
+    # The backoff has passed for both, so only identity tells them apart.
+    seen = _failure(retry_at=NOW - 1)
+    newer = JwksRefreshFailure(seen.response, seen.consecutive, seen.retry_at)
+    assert newer == seen
+    assert shared_refresh_failure(newer, seen, NOW) is newer.response
+
+
 def test_attempt_at_retry_at_downloads():
     failure = _failure(retry_at=NOW)
     assert shared_refresh_failure(failure, failure, NOW) is None
@@ -113,9 +122,11 @@ def test_no_failure_downloads():
     assert shared_refresh_failure(None, None, NOW) is None
 
 
-def test_other_cache_key_is_not_held_back():
+def test_other_cache_key_is_not_held_back(clock: list[float]):
     failures: dict = {}
-    record_refresh_failure(failures, KEY, _failed_response(), CacheConfig(), 0.0)
+    failed = _failed_response()
+    record_refresh_failure(failures, KEY, failed, CacheConfig(), 0.0)
+    assert shared_refresh_failure(failures[KEY], failures[KEY], clock[0]) is failed
     assert shared_refresh_failure(failures.get(OTHER_KEY), None, NOW) is None
 
 
@@ -144,6 +155,13 @@ def test_record_drops_oldest_above_max_entries():
         record_refresh_failure(failures, cache_key, _failed_response(), config, 0.0)
 
     assert list(failures) == [KEY, third]
+
+
+def test_forget_drops_only_that_failure():
+    failures = {KEY: _failure(NOW), OTHER_KEY: _failure(NOW)}
+    forget_refresh_failure(failures, KEY)
+    forget_refresh_failure(failures, KEY)  # nothing recorded: not an error
+    assert list(failures) == [OTHER_KEY]
 
 
 def test_entry_replaced():

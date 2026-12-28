@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 import json
 import os
 import re
+import secrets
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -297,6 +298,11 @@ def refresh_backoff_delay(
     return ceiling * (1 + 0.5 * jitter)
 
 
+def refresh_jitter() -> float:
+    """A random jitter in ``[0, 1)`` for :func:`record_refresh_failure`."""
+    return secrets.SystemRandom().random()
+
+
 def shared_refresh_failure(
     failure: JwksRefreshFailure | None,
     seen_before_lock: JwksRefreshFailure | None,
@@ -341,6 +347,17 @@ def record_refresh_failure(
         )
         while len(failures) > config.cache_max_entries:
             del failures[next(iter(failures))]
+
+
+def forget_refresh_failure(
+    failures: dict[JwksCacheKey, JwksRefreshFailure], cache_key: JwksCacheKey
+) -> None:
+    """Drop the recorded failure for *cache_key*, if any, after a good download.
+
+    Locked as in :func:`record_refresh_failure`.
+    """
+    with _CACHE_STRUCTURE_LOCK:
+        failures.pop(cache_key, None)
 
 
 def jwks_entry_replaced(entry: JwksCacheEntry | None, checked: JwksResponse) -> bool:
@@ -736,6 +753,7 @@ __all__ = [
     "apply_disco_cache_outcome",
     "apply_jwks_cache_outcome",
     "clear_cache_locked",
+    "forget_refresh_failure",
     "is_cache_expired",
     "is_uncacheable",
     "is_uncacheable_for_jwks",
@@ -744,6 +762,7 @@ __all__ = [
     "pending_key_binding",
     "record_refresh_failure",
     "refresh_backoff_delay",
+    "refresh_jitter",
     "resolve_disco_ttl",
     "resolve_ttl",
     "shared_refresh_failure",

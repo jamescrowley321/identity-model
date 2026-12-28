@@ -633,7 +633,7 @@ def _jwks_step(
         validate_jwks_response(response)
         return [k.as_dict() for k in response.keys or []]
     if step == "resolve":
-        key, _, _ = _discover_and_resolve_key(
+        key, _, _, _ = _discover_and_resolve_key(
             _token_with_header(kid, alg),
             base,
             client,

@@ -16,8 +16,10 @@ import respx
 
 from py_identity_model import (
     DiscoveryDocumentRequest,
+    JwksRequest,
     ValidationCache,
     get_discovery_document,
+    get_jwks,
 )
 from py_identity_model.aio import AsyncValidationCache
 from py_identity_model.aio import (
@@ -151,6 +153,9 @@ async def _retry_without_the_flag(
             get_discovery_document(request),
             get_default_http_client(),
             ValidationCache(),
+            stale_response=get_jwks(
+                JwksRequest(address=DISCO_RESPONSE_WITH_JWKS["jwks_uri"])
+            ),
         )
         return claims
     claims, _pending = await aio_tv._retry_with_refreshed_jwks(

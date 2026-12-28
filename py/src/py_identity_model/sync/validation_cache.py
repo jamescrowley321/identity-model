@@ -66,9 +66,11 @@ class ValidationCache:
 
     Args:
         config: Sets the fallback TTLs (``jwks_cache_ttl``,
-            ``discovery_cache_ttl``), the size bound (``cache_max_entries``)
-            and the cooldown (``jwks_kid_miss_cooldown``). ``None`` means
-            ``CacheConfig()`` defaults.
+            ``discovery_cache_ttl``), the size bound (``cache_max_entries``),
+            the cooldown (``jwks_kid_miss_cooldown``) and the backoff after
+            failed JWKS refreshes (``jwks_refresh_backoff_base``,
+            ``jwks_refresh_max_retries``). ``None`` means ``CacheConfig()``
+            defaults.
     """
 
     def __init__(self, *, config: CacheConfig | None = None) -> None:
@@ -84,7 +86,7 @@ class ValidationCache:
 
     @property
     def config(self) -> CacheConfig:
-        """The settings for this cache's TTLs, size and cooldown."""
+        """The settings for this cache's TTLs, size, cooldown and backoff."""
         return self._config
 
     def _disco_fetch_lock(self, cache_key: DiscoCacheKey) -> threading.Lock:

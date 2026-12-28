@@ -16,9 +16,9 @@ import time
 from ..core.cache_metrics import get_cache_counters
 from ..core.discovery_policy import (
     DiscoveryPolicy,
+    _upstream_fetch_attempted,
     discovery_document_url,
     resolve_discovery_policy,
-    validate_url_scheme,
 )
 from ..core.jwks_cache import (
     PendingKeyBinding,
@@ -69,40 +69,6 @@ from .jwks import get_jwks
 from .managed_client import AsyncHTTPClient
 from .token_binding import check_token_binding
 from .validation_cache import AsyncValidationCache, get_default_async_validation_cache
-
-
-# ============================================================================
-# Upstream-fetch accounting
-# ============================================================================
-
-
-def _upstream_fetch_attempted(address: str, policy: DiscoveryPolicy) -> bool:
-    """Return ``True`` when an upstream fetch was actually attempted for *address*.
-
-    *address* is the URL fetched, or for discovery the issuer it is built
-    from: both share the scheme and host the check reads.
-
-    ``get_discovery_document`` / ``get_jwks`` short-circuit to an *unsuccessful*
-    response **before any network I/O** only when the pre-flight scheme check
-    (:func:`validate_url_scheme`) rejects the address. Every other unsuccessful
-    outcome — a ``429``/``5xx`` upstream response, a connection error/timeout —
-    followed a real network round trip.
-
-    The fetch-volume counters must count those round trips *including the failed
-    ones*: a ``429``/``5xx`` during an upstream outage is exactly the signal an
-    operator watches this metric for, and gating on ``response.is_successful``
-    silently drops it (the outage reads as zero upstream fetches). So gate the
-    miss/refresh increment on "did we get past the scheme check" — which is a
-    pure, side-effect-free re-parse of the same policy the fetch itself applied —
-    rather than on the response status. A scheme-rejected request (zero upstream
-    work, e.g. a forged plaintext ``http://`` URI) is the only excluded case, so
-    it still cannot inflate the tally.
-    """
-    try:
-        validate_url_scheme(address, policy)
-    except ConfigurationException:
-        return False
-    return True
 
 
 # ============================================================================

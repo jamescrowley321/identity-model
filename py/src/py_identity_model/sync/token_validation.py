@@ -12,9 +12,11 @@ cooldown is keyed by ``jwks_uri`` alone.
 
 from collections.abc import Callable
 import time
+from typing import TYPE_CHECKING
 
 from ..core.discovery_policy import (
     DiscoveryPolicy,
+    _upstream_fetch_attempted,
     discovery_document_url,
     resolve_discovery_policy,
 )
@@ -22,8 +24,13 @@ from ..core.jwks_cache import (
     PendingKeyBinding,
     apply_disco_cache_outcome,
     clear_cache_locked,
+    forget_refresh_failure,
     is_cache_expired,
+    jwks_entry_replaced,
     pending_key_binding,
+    record_refresh_failure,
+    refresh_jitter,
+    shared_refresh_failure,
     should_attempt_kid_miss_refresh,
     store_jwks_response,
     touch_cache_entry,
@@ -67,6 +74,10 @@ from .http_client import get_default_http_client
 from .jwks import get_jwks
 from .managed_client import HTTPClient
 from .validation_cache import ValidationCache, get_default_validation_cache
+
+
+if TYPE_CHECKING:
+    from ..core.jwks_cache import JwksCacheKey
 
 
 def _resolve_client(http_client: HTTPClient | None) -> HTTPClient:
@@ -185,6 +196,8 @@ def _get_cached_jwks(
             JwksRequest(address=jwks_uri, policy=policy), http_client=client
         )
         with cache._jwks_write_lock:
+            if response.is_successful and response.keys:
+                forget_refresh_failure(cache._jwks_refresh_failures, cache_key)
             store_jwks_response(
                 cache._jwks,
                 cache._kid_miss_last_attempt,
@@ -193,6 +206,28 @@ def _get_cached_jwks(
                 cache.config,
             )
         return response
+
+
+def _may_refresh_jwks(
+    cache: ValidationCache, cache_key: "JwksCacheKey", checked: JwksResponse
+) -> bool:
+    """Whether a token that failed against *checked* may call ``_refresh_jwks``.
+
+    The cooldown does not hold back a token whose key set has since been
+    replaced: ``_refresh_jwks`` returns the replacement without a download.
+
+    Takes no lock; the order of the reads matters. A refresh stores the new
+    keys and then stamps the cooldown, so reading the cooldown first means a
+    token refused by the stamp was checked against the current keys. Reading
+    just before the stamp costs at most one extra download.
+    """
+    return should_attempt_kid_miss_refresh(
+        cache._kid_miss_last_attempt,
+        cache_key[1],
+        has_cached_keys=bool(checked.keys),
+        now=time.monotonic(),
+        cooldown=cache.config.jwks_kid_miss_cooldown,
+    ) or jwks_entry_replaced(cache._jwks.get(cache_key), checked)
 
 
 def _refresh_jwks(
@@ -214,6 +249,11 @@ def _refresh_jwks(
     just-released lock cannot observe its own ``request_time`` as older than
     the entry that thread A just wrote (causing a spurious re-fetch).
 
+    A failed download is recorded, and callers share its response instead of
+    downloading until the backoff has passed. A good one stamps the kid-miss
+    cooldown right after storing the new keys, so a bad token checked against
+    them is held back even before the caller has judged its own token.
+
     Returns:
         ``(response, from_retained_cache)``. When ``from_retained_cache`` is
         ``True``, the upstream refresh returned a successful-but-empty body
@@ -231,6 +271,7 @@ def _refresh_jwks(
     if policy is None:
         policy = DiscoveryPolicy()
     cache_key = (client.trust_scope, jwks_uri)
+    seen_failure = cache._jwks_refresh_failures.get(cache_key)
     with cache._jwks_fetch_lock(cache_key):
         request_time = time.monotonic()
         entry = cache._jwks.get(cache_key)
@@ -243,11 +284,29 @@ def _refresh_jwks(
         ):
             return entry.response, False
 
+        shared = shared_refresh_failure(
+            cache._jwks_refresh_failures.get(cache_key), seen_failure, request_time
+        )
+        if shared is not None:
+            return shared, False
+
         logger.info("Forcing JWKS refresh for %s (possible key rotation)", jwks_uri)
         response = get_jwks(
             JwksRequest(address=jwks_uri, policy=policy), http_client=client
         )
         with cache._jwks_write_lock:
+            if response.is_successful and response.keys:
+                forget_refresh_failure(cache._jwks_refresh_failures, cache_key)
+            elif not response.is_successful and _upstream_fetch_attempted(
+                jwks_uri, policy
+            ):
+                record_refresh_failure(
+                    cache._jwks_refresh_failures,
+                    cache_key,
+                    response,
+                    cache.config,
+                    refresh_jitter(),
+                )
             store_jwks_response(
                 cache._jwks,
                 cache._kid_miss_last_attempt,
@@ -255,6 +314,10 @@ def _refresh_jwks(
                 response,
                 cache.config,
             )
+            # After the store: a gate that sees the stamp must also see the
+            # new keys (see _may_refresh_jwks).
+            if response.is_successful and response.keys:
+                cache._kid_miss_last_attempt[jwks_uri] = time.monotonic()
             # apply_jwks_cache_outcome retains the existing entry on an
             # empty-successful response. Surface that retained entry so
             # the in-flight validation has usable keys to work with.
@@ -294,13 +357,14 @@ def _discover_and_resolve_key(
     client: HTTPClient,
     policy: DiscoveryPolicy,
     cache: ValidationCache,
-) -> tuple[dict, str, DiscoveryDocumentResponse]:
+) -> tuple[dict, str, DiscoveryDocumentResponse, JwksResponse]:
     """Fetch discovery + JWKS through *client* into *cache* and resolve the key.
 
     ``policy`` is the effective :class:`DiscoveryPolicy` resolved from the
     caller's config; it governs validation and partitions the discovery cache.
 
-    Returns (key_dict, alg, disco_response).
+    Returns (key_dict, alg, disco_response, jwks_response), the last being the
+    key set the key was resolved from.
     """
     disco_doc_response = _get_disco_response(issuer, policy, client, cache)
     validate_disco_response(disco_doc_response)
@@ -318,22 +382,16 @@ def _discover_and_resolve_key(
     if kid is not None and not any(
         k.kid == kid and is_signing_key(k) for k in cached_keys
     ):
-        if should_attempt_kid_miss_refresh(
-            cache._kid_miss_last_attempt,
-            jwks_uri,
-            has_cached_keys=bool(cached_keys),
-            now=time.monotonic(),
-            cooldown=cache.config.jwks_kid_miss_cooldown,
-        ):
+        if _may_refresh_jwks(cache, (client.trust_scope, jwks_uri), jwks_response):
             logger.info(
                 "kid %s not present in cached JWKS; refreshing (possible key rotation)",
                 kid,
             )
-            # Stamping is deferred until after the refresh: transient
-            # upstream failures (network errors are wrapped into
-            # is_successful=False by get_jwks) must not wedge the cooldown,
-            # so a single dropped packet does not stretch a rotation outage
-            # by the cooldown window.
+            # A failed refresh (network errors are wrapped into
+            # is_successful=False by get_jwks) does not stamp the cooldown;
+            # the shorter failure backoff paces the retries, so a single
+            # dropped packet does not stretch a rotation outage by the
+            # cooldown window.
             cached_response = jwks_response
             jwks_response, from_retained_cache = _refresh_jwks(
                 jwks_uri, policy, client, cache, stale_response=jwks_response
@@ -386,7 +444,7 @@ def _discover_and_resolve_key(
                 jwks_uri,
             )
     key_dict, alg = find_key_by_kid(kid, jwks_response.keys or [], jwt_alg=jwt_alg)
-    return key_dict, alg, disco_doc_response
+    return key_dict, alg, disco_doc_response, jwks_response
 
 
 def _retry_with_refreshed_jwks(
@@ -396,6 +454,7 @@ def _retry_with_refreshed_jwks(
     client: HTTPClient,
     cache: ValidationCache,
     *,
+    stale_response: JwksResponse,
     access_token: bool = False,
 ) -> tuple[dict, PendingKeyBinding]:
     """Re-fetch JWKS and retry decode once (key rotation recovery).
@@ -408,6 +467,9 @@ def _retry_with_refreshed_jwks(
     to the kid-miss variant — both are attacker-triggerable force-refresh
     paths — so they share the same cooldown budget.
 
+    *stale_response* is the key set the signature failed against. When another
+    caller has replaced it since, the token is retried against the replacement
+    without a download.
     """
     logger.warning("Signature verification failed; retrying with refreshed keys")
     jwks_uri = validate_jwks_uri(disco_doc_response)
@@ -415,13 +477,8 @@ def _retry_with_refreshed_jwks(
         token_validation_config.discovery_policy,
         token_validation_config.require_https,
     )
-    if not should_attempt_kid_miss_refresh(
-        cache._kid_miss_last_attempt,
-        jwks_uri,
-        has_cached_keys=True,
-        now=time.monotonic(),
-        cooldown=cache.config.jwks_kid_miss_cooldown,
-    ):
+    cache_key = (client.trust_scope, jwks_uri)
+    if not _may_refresh_jwks(cache, cache_key, stale_response):
         logger.debug(
             "Signature-failure retry suppressed for %s: refresh cooldown active",
             jwks_uri,
@@ -430,7 +487,9 @@ def _retry_with_refreshed_jwks(
             "Signature verification failed; refresh cooldown active"
         )
 
-    jwks_response, from_retained_cache = _refresh_jwks(jwks_uri, policy, client, cache)
+    jwks_response, from_retained_cache = _refresh_jwks(
+        jwks_uri, policy, client, cache, stale_response=stale_response
+    )
     # Transient upstream failures (wrapped as is_successful=False) must not
     # stamp the cooldown: raise before it, keeping the signature verdict, so
     # the next attempt can retry once upstream recovers.
@@ -448,9 +507,7 @@ def _retry_with_refreshed_jwks(
             accept_token_issuers=access_token,
             access_token=access_token,
         )
-        pending = pending_key_binding(
-            cache._jwks, (client.trust_scope, jwks_uri), key_dict, alg
-        )
+        pending = pending_key_binding(cache._jwks, cache_key, key_dict, alg)
     except Exception:
         # Refresh delivered a usable response but the chain (find_key,
         # decode) still failed — DoS amplifier case. Stamp to suppress
@@ -588,7 +645,7 @@ def _validate_jwt_without_binding(
         # lives, so check here: a closed client must not keep validating.
         client.ensure_open()
         cache = _resolve_cache(cache)
-        key_dict, alg, disco_doc_response = _discover_and_resolve_key(
+        key_dict, alg, disco_doc_response, jwks_response = _discover_and_resolve_key(
             jwt, issuer, client, policy, cache
         )
         resolved_config = build_resolved_config(token_validation_config, key_dict, alg)
@@ -608,6 +665,7 @@ def _validate_jwt_without_binding(
                 disco_doc_response,
                 client,
                 cache,
+                stale_response=jwks_response,
                 access_token=access_token,
             )
         else:

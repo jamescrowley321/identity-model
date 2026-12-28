@@ -439,7 +439,7 @@ class TestSyncRefreshEviction:
 
             assert (response.is_successful, from_retained) == (True, False)
             assert list(cache._jwks) == [jwks_cache_key(NEW_URI, client.trust_scope)]
-            assert cache._kid_miss_last_attempt == {}
+            assert list(cache._kid_miss_last_attempt) == [NEW_URI]
 
 
 class TestAsyncRefreshEviction:

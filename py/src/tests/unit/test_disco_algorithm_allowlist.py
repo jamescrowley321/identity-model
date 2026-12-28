@@ -27,12 +27,14 @@ from py_identity_model.aio.validation_cache import (
 from py_identity_model.core.jwt_signing import DEFAULT_ALLOWED_ALGORITHMS
 from py_identity_model.core.models import (
     DiscoveryDocumentRequest,
+    JwksRequest,
     TokenValidationConfig,
 )
 from py_identity_model.exceptions import TokenValidationException
 from py_identity_model.sync import token_validation as sync_tv
 from py_identity_model.sync.discovery import get_discovery_document
 from py_identity_model.sync.http_client import get_default_http_client
+from py_identity_model.sync.jwks import get_jwks
 from py_identity_model.sync.validation_cache import get_default_validation_cache
 
 from ..constants import DISCO_URL, ISSUER
@@ -123,6 +125,7 @@ class TestSyncDiscoAlgorithmAllowlist:
                 disco,
                 get_default_http_client(),
                 get_default_validation_cache(),
+                stale_response=get_jwks(JwksRequest(address=JWKS_URL)),
             )
 
         assert exc_info.value.message == (
@@ -156,6 +159,7 @@ class TestSyncDiscoAlgorithmAllowlist:
             disco,
             get_default_http_client(),
             get_default_validation_cache(),
+            stale_response=get_jwks(JwksRequest(address=JWKS_URL)),
         )
 
         assert decoded == CLAIMS
