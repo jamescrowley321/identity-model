@@ -371,11 +371,10 @@ class TestSyncRefreshJwksFreshnessGuard:
         )
 
         # _refresh_jwks should see the fresh entry and skip the HTTP fetch
-        result, from_retained_cache = _refresh_jwks(JWKS_URL)
+        result, leave_cooldown = _refresh_jwks(JWKS_URL)
         assert result is not None
-        # The freshness-guard short-circuit returns the cached entry without
-        # touching upstream, so this is not the #403 empty-fallback path.
-        assert from_retained_cache is False
+        # This caller downloaded nothing, so the cooldown is not its to change.
+        assert leave_cooldown is True
         # No new fetch — still just the 1 from priming
         assert jwks_route.call_count == 1
 
@@ -392,9 +391,9 @@ class TestSyncRefreshJwksFreshnessGuard:
         assert jwks_route.call_count == 1
 
         # Call _refresh_jwks — cached_at is in the past relative to request_time
-        result, from_retained_cache = _refresh_jwks(JWKS_URL)
+        result, leave_cooldown = _refresh_jwks(JWKS_URL)
         assert result is not None
-        assert from_retained_cache is False
+        assert leave_cooldown is False
         assert jwks_route.call_count == FETCH_AFTER_EXPIRY
 
     @respx.mock
@@ -409,11 +408,11 @@ class TestSyncRefreshJwksFreshnessGuard:
         _refresh_jwks(JWKS_URL)  # another caller's refresh replaces the entry
         assert jwks_route.call_count == FETCH_AFTER_EXPIRY
 
-        result, from_retained_cache = _refresh_jwks(JWKS_URL, stale_response=stale)
+        result, leave_cooldown = _refresh_jwks(JWKS_URL, stale_response=stale)
 
         assert result is _sync_caches()._jwks[jwks_cache_key(JWKS_URL)].response
         assert result is not stale
-        assert from_retained_cache is False
+        assert leave_cooldown is True
         assert jwks_route.call_count == FETCH_AFTER_EXPIRY
 
     @respx.mock

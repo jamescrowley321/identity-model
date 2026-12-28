@@ -167,7 +167,7 @@ def test_forget_drops_only_that_failure():
 def test_entry_replaced():
     checked, newer = _failed_response(), _failed_response()
     entry = JwksCacheEntry(response=checked, cached_at=NOW)
-    assert not jwks_entry_replaced(None, checked)
+    assert jwks_entry_replaced(None, checked)  # evicted since
     assert not jwks_entry_replaced(entry, checked)
     assert jwks_entry_replaced(entry, newer)
 

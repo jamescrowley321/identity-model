@@ -344,12 +344,12 @@ class TestSyncKidMissRefreshCoalescing:
             )
             monkeypatch.setattr(sync_tv, "time", _frozen_clock())
 
-            response, from_retained = sync_tv._refresh_jwks(
+            response, leave_cooldown = sync_tv._refresh_jwks(
                 JWKS_URI, DiscoveryPolicy(), client, cache
             )
 
             assert response is entry.response
-            assert from_retained is False
+            assert leave_cooldown is True
             assert upstream.requests == []
 
 

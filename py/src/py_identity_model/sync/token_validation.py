@@ -213,8 +213,9 @@ def _may_refresh_jwks(
 ) -> bool:
     """Whether a token that failed against *checked* may call ``_refresh_jwks``.
 
-    The cooldown does not hold back a token whose key set has since been
-    replaced: ``_refresh_jwks`` returns the replacement without a download.
+    The cooldown does not hold back a token whose key set is no longer
+    cached: ``_refresh_jwks`` returns the replacement without a download, or
+    downloads if that was evicted too.
 
     Takes no lock; the order of the reads matters. A refresh stores the new
     keys and then stamps the cooldown, so reading the cooldown first means a
@@ -241,9 +242,11 @@ def _refresh_jwks(
     """Force re-fetch JWKS and update cache (key rotation).
 
     Uses the per-URI fetch lock to coalesce concurrent refresh requests for
-    the same URI while leaving unrelated URIs unblocked. The ``request_time``
-    guard catches the case where another caller for *this* URI completed a
-    refresh while we were blocked.
+    the same URI while leaving unrelated URIs unblocked. ``stale_response`` is
+    the key set the caller's token failed against: when the cached set is no
+    longer that one, another caller has refreshed it, and it is returned
+    without a download. The ``request_time`` guard does the same for an entry
+    cached at or after the moment this caller got the lock.
 
     ``request_time`` is captured *inside* the lock so a thread that races a
     just-released lock cannot observe its own ``request_time`` as older than
@@ -255,16 +258,16 @@ def _refresh_jwks(
     them is held back even before the caller has judged its own token.
 
     Returns:
-        ``(response, from_retained_cache)``. When ``from_retained_cache`` is
-        ``True``, the upstream refresh returned a successful-but-empty body
-        and we surface the retained cache entry instead of the empty
-        response (the cached working keys are sitting there; raising "no
-        keys available" with usable keys in hand is the wrong UX, and
-        stamping the kid-miss cooldown on an empty-but-not-attacker-driven
-        refresh wedges legitimate traffic for the cooldown window). Callers
-        treat this flag as "no new information from upstream" — i.e. do not
-        update the kid-miss cooldown, since the empty response isn't
-        attacker-amplifiable.
+        ``(response, leave_cooldown)``. Only the caller that downloaded may
+        set or clear the kid-miss cooldown, so ``leave_cooldown`` is ``True``
+        when this caller got another's replacement keys or shared failure:
+        clearing the stamp on those would undo the real refresh's and allow
+        another download.
+
+        It is also ``True`` when the download returned a successful-but-empty
+        body and the retained cache entry is surfaced instead: usable keys
+        are in hand, and an empty response isn't attacker-amplifiable, so
+        stamping it would only wedge legitimate traffic.
     """
     client = _resolve_client(http_client)
     cache = _resolve_cache(cache)
@@ -282,13 +285,13 @@ def _refresh_jwks(
             entry.cached_at >= request_time
             or (stale_response is not None and entry.response is not stale_response)
         ):
-            return entry.response, False
+            return entry.response, True
 
         shared = shared_refresh_failure(
             cache._jwks_refresh_failures.get(cache_key), seen_failure, request_time
         )
         if shared is not None:
-            return shared, False
+            return shared, True
 
         logger.info("Forcing JWKS refresh for %s (possible key rotation)", jwks_uri)
         response = get_jwks(
@@ -393,7 +396,7 @@ def _discover_and_resolve_key(
             # dropped packet does not stretch a rotation outage by the
             # cooldown window.
             cached_response = jwks_response
-            jwks_response, from_retained_cache = _refresh_jwks(
+            jwks_response, leave_cooldown = _refresh_jwks(
                 jwks_uri, policy, client, cache, stale_response=jwks_response
             )
             if jwks_response.is_successful:
@@ -401,13 +404,9 @@ def _discover_and_resolve_key(
                 kid_found = any(
                     k.kid == kid and is_signing_key(k) for k in refreshed_keys
                 )
-                # Skip the cooldown bookkeeping entirely when the refresh
-                # degraded to a retained-cache fallback. The upstream's
-                # empty response is not attacker-amplifiable, so the
-                # DoS-stamp framing does not apply; and we must not pop
-                # a legitimate prior stamp on what was effectively a
-                # no-op refresh.
-                if not from_retained_cache:
+                # Another caller's refresh or a retained-cache fallback:
+                # the cooldown is not this caller's to change.
+                if not leave_cooldown:
                     with cache._jwks_write_lock:
                         if kid_found:
                             # Refresh produced the missing kid — legitimate
@@ -487,7 +486,7 @@ def _retry_with_refreshed_jwks(
             "Signature verification failed; refresh cooldown active"
         )
 
-    jwks_response, from_retained_cache = _refresh_jwks(
+    jwks_response, leave_cooldown = _refresh_jwks(
         jwks_uri, policy, client, cache, stale_response=stale_response
     )
     # Transient upstream failures (wrapped as is_successful=False) must not
@@ -511,19 +510,17 @@ def _retry_with_refreshed_jwks(
     except Exception:
         # Refresh delivered a usable response but the chain (find_key,
         # decode) still failed — DoS amplifier case. Stamp to suppress
-        # retry storms. Skip the stamp when the refresh degraded to a
-        # retained-cache fallback (empty upstream response is not
-        # attacker-amplifiable).
-        if not from_retained_cache:
+        # retry storms, but only if this caller downloaded (see
+        # _refresh_jwks).
+        if not leave_cooldown:
             with cache._jwks_write_lock:
                 cache._kid_miss_last_attempt[jwks_uri] = time.monotonic()
         raise
     # Refreshed keys verified the JWT — real rotation absorbed. Clear the
-    # stamp so a subsequent legitimate rotation isn't suppressed. Only do
-    # this for real refreshes; a cache-fallback success would have worked
-    # with the cached keys all along and tells us nothing new about
-    # rotation state.
-    if not from_retained_cache:
+    # stamp so a subsequent legitimate rotation isn't suppressed. Only the
+    # caller that downloaded does this, or each late token would reopen the
+    # gate.
+    if not leave_cooldown:
         with cache._jwks_write_lock:
             cache._kid_miss_last_attempt.pop(jwks_uri, None)
     return decoded, pending

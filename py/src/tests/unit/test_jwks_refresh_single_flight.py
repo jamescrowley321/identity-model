@@ -55,6 +55,8 @@ BURST = 25
 DEADLOCK_TIMEOUT = 30
 START = 1000.0
 SECOND_KID = "second-key"
+# Seconds a test lets pass without leaving the default 5 second cooldown.
+WITHIN_COOLDOWN = 4
 
 
 class SigningKey(NamedTuple):
@@ -76,12 +78,19 @@ OLD_KEY = _signing_key("first-key")
 # A rotation publishes one of these: under a new kid, or under the old one.
 NEW_KID_KEY = _signing_key(SECOND_KID)
 SAME_KID_KEY = _signing_key("first-key")
+OTHER_PEM = _signing_key("unpublished").pem
 
 # Until a rotation publishes them, these tokens are an unknown kid and a bad
 # signature: the two ways a token forces a refresh.
 UNKNOWN_KID_TOKEN = NEW_KID_KEY.token()
 BAD_SIGNATURE_TOKEN = SAME_KID_KEY.token()
 GOOD_TOKEN = OLD_KEY.token()
+# Once a rotation publishes the new kid, this token names it but does not verify.
+NEW_KID_BAD_SIGNATURE_TOKEN = SigningKey(NEW_KID_KEY.jwk, SAME_KID_KEY.pem).token()
+
+# An absorbed rotation clears the cooldown so that a second one can refresh,
+# which leaves the first bad token after it one more download.
+DOWNLOADS_PER_ROTATION = 2
 
 BOTH_ROTATIONS = pytest.mark.parametrize(
     "new_key", [NEW_KID_KEY, SAME_KID_KEY], ids=["unknown_kid", "bad_signature"]
@@ -141,6 +150,19 @@ class Rig:
 
     def cached_response(self) -> JwksResponse:
         return self.cache._jwks[self.cache_key].response
+
+    def read_old_keys(self, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+        """Have each token read the key set cached now, as if it had just missed
+        a rotation, while the returned flag is set."""
+        enabled = [True]
+        old = self.cached_response()
+        read_current = sync_tv._get_cached_jwks
+        monkeypatch.setattr(
+            sync_tv,
+            "_get_cached_jwks",
+            lambda *args: old if enabled[0] else read_current(*args),
+        )
+        return enabled
 
     def refresh(self) -> JwksResponse:
         """Another caller's refresh, stopped before that caller's bookkeeping."""
@@ -261,6 +283,31 @@ class TestBurst:
         late = clocked_rig.outcome(BAD_SIGNATURE_TOKEN)
         assert late is SignatureVerificationException
         assert clocked_rig.provider.downloads == 1
+
+    @pytest.mark.parametrize(
+        ("token", "refused_with"),
+        [
+            (UNKNOWN_KID_TOKEN, KeyNotFoundException),
+            (BAD_SIGNATURE_TOKEN, SignatureVerificationException),
+        ],
+        ids=["unknown_kid", "bad_signature"],
+    )
+    def test_waiters_share_a_failure_even_with_no_backoff(
+        self, monkeypatch, token, refused_with
+    ):
+        """Nothing but having waited for the failed download holds these back."""
+        rig = Rig(CacheConfig(jwks_refresh_backoff_base=0, jwks_kid_miss_cooldown=0))
+        rig.provider.failing = True
+        outcomes = _burst(rig, monkeypatch, token)
+        rig.client.close()
+        assert rig.provider.downloads == 1
+        assert outcomes == {refused_with: BURST}
+
+    def test_rotation_burst_with_bad_signatures(self, rig, monkeypatch):
+        rig.provider.key = NEW_KID_KEY
+        outcomes = _burst(rig, monkeypatch, NEW_KID_BAD_SIGNATURE_TOKEN)
+        assert outcomes == {SignatureVerificationException: BURST}
+        assert rig.provider.downloads == DOWNLOADS_PER_ROTATION
 
     def test_rotation_during_burst_new_kid(self, rig, monkeypatch):
         rig.provider.key = NEW_KID_KEY
@@ -446,9 +493,79 @@ class TestRefreshByAnotherCaller:
             assert token.result(DEADLOCK_TIMEOUT) is None
         assert rig.provider.downloads == 1
 
-    def test_late_bad_signature_token_does_not_download_again(self, clocked_rig):
+    def test_gate_reads_the_cooldown_before_the_entry(
+        self, clocked_rig, clock, monkeypatch
+    ):
+        """A refresh that lands between the gate's two reads is still seen."""
+        rig = clocked_rig
+        rig.refresh()  # starts the cooldown
+        clock[0] += 1
+        read_cooldown = sync_tv.should_attempt_kid_miss_refresh
+
+        def read_cooldown_then_rotate(*args, **kwargs):
+            allowed = read_cooldown(*args, **kwargs)
+            rig.provider.key = NEW_KID_KEY
+            rig.refresh()
+            return allowed
+
+        monkeypatch.setattr(
+            sync_tv, "should_attempt_kid_miss_refresh", read_cooldown_then_rotate
+        )
+        rig.validate(NEW_KID_KEY.token())
+
+    @BOTH_ROTATIONS
+    def test_good_token_whose_replacement_was_evicted(
+        self, clocked_rig, clock, monkeypatch, new_key
+    ):
+        """The cooldown outlives the entry when another scope caches the keys."""
+        rig = clocked_rig
+        rig.read_old_keys(monkeypatch)
+        rig.provider.key = new_key
+        rig.refresh()
+        clock[0] += 1
+        del rig.cache._jwks[rig.cache_key]
+        assert JWKS_URL in rig.cache._kid_miss_last_attempt
+
+        rig.provider.downloads = 0
+        rig.validate(new_key.token())
+        assert rig.provider.downloads == 1
+
+    def test_late_tokens_with_new_kid_and_bad_signature(
+        self, clocked_rig, clock, monkeypatch
+    ):
+        """All read the old keys, then proceed one at a time."""
+        rig = clocked_rig
+        rig.read_old_keys(monkeypatch)
+        rig.provider.key = NEW_KID_KEY
+        for _ in range(BURST):
+            outcome = rig.outcome(NEW_KID_BAD_SIGNATURE_TOKEN)
+            assert outcome is SignatureVerificationException
+            clock[0] += WITHIN_COOLDOWN / BURST
+        assert rig.provider.downloads == DOWNLOADS_PER_ROTATION
+
+    @BOTH_ROTATIONS
+    def test_late_good_tokens_do_not_clear_the_cooldown(
+        self, clocked_rig, clock, monkeypatch, new_key
+    ):
+        """Rotated tokens that read the old keys, each followed by a bad one."""
+        rig = clocked_rig
+        reads_old_keys = rig.read_old_keys(monkeypatch)
+        rig.provider.key = new_key
+        bad_token = SigningKey(new_key.jwk, OTHER_PEM).token()
+        for _ in range(BURST):
+            reads_old_keys[0] = True
+            rig.validate(new_key.token())
+            clock[0] += WITHIN_COOLDOWN / BURST / 2
+            reads_old_keys[0] = False
+            assert rig.outcome(bad_token) is SignatureVerificationException
+            clock[0] += WITHIN_COOLDOWN / BURST / 2
+        assert rig.provider.downloads == DOWNLOADS_PER_ROTATION
+
+    def test_late_bad_signature_token_does_not_download_again(self, clocked_rig, clock):
         clocked_rig.refresh()
         assert JWKS_URL in clocked_rig.cache._kid_miss_last_attempt
+        # Past the instant the entry was cached, so only the cooldown holds it back.
+        clock[0] += 1
 
         clocked_rig.provider.downloads = 0
         outcome = clocked_rig.outcome(BAD_SIGNATURE_TOKEN)

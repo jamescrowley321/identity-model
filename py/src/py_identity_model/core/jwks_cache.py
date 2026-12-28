@@ -361,8 +361,11 @@ def forget_refresh_failure(
 
 
 def jwks_entry_replaced(entry: JwksCacheEntry | None, checked: JwksResponse) -> bool:
-    """True when the cached set is no longer the *checked* one."""
-    return entry is not None and entry.response is not checked
+    """True when the cached set is no longer the *checked* one.
+
+    A missing entry counts: the checked set, or its replacement, was evicted.
+    """
+    return entry is None or entry.response is not checked
 
 
 def is_uncacheable(cache_control: str | None) -> bool:
