@@ -216,7 +216,10 @@ class TestDefaultClientPerLoop:
 
             async def refresh_and_validate() -> dict:
                 await _clear_caches()
-                return await _validate(issuer, pem)
+                try:
+                    return await _validate(issuer, pem)
+                finally:
+                    await close_async_http_client()
 
             claims_b = _run_on_new_thread(refresh_and_validate)
             assert claims_b["sub"] == "u1"
