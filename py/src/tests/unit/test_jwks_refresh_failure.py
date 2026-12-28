@@ -89,6 +89,11 @@ def test_zero_max_retries_waits_the_cooldown():
     assert _delays(config, 3) == [5.0, 5.0, 5.0]
 
 
+def test_zero_max_retries_waits_a_cooldown_below_one_second():
+    config = CacheConfig(jwks_refresh_max_retries=0, jwks_kid_miss_cooldown=0.5)
+    assert _delays(config, 3) == [0.5, 0.5, 0.5]
+
+
 def test_zero_base_and_zero_cooldown_never_waits():
     config = CacheConfig(jwks_refresh_backoff_base=0.0, jwks_kid_miss_cooldown=0.0)
     assert _delays(config, 5, jitter=0.5) == [0.0] * 5
