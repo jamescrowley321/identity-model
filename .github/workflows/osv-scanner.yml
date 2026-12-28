@@ -10,7 +10,7 @@ jobs:
   # PR diff scan: gates only vulns NEWLY introduced by the PR.
   scan-pr:
     if: ${{ github.event_name == 'pull_request' }}
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
     permissions:
       security-events: write
       contents: read
@@ -19,7 +19,7 @@ jobs:
   # fail-on-vuln: false so pre-existing/accepted advisories don't red main.
   scan-scheduled:
     if: ${{ github.event_name != 'pull_request' }}
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
     permissions:
       security-events: write
       contents: read
