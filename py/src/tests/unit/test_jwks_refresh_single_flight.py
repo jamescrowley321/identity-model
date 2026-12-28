@@ -96,9 +96,19 @@ BOTH_ROTATIONS = pytest.mark.parametrize(
     "new_key", [NEW_KID_KEY, SAME_KID_KEY], ids=["unknown_kid", "bad_signature"]
 )
 
+BOTH_BAD_TOKENS = pytest.mark.parametrize(
+    ("token", "refused_with"),
+    [
+        (UNKNOWN_KID_TOKEN, KeyNotFoundException),
+        (BAD_SIGNATURE_TOKEN, SignatureVerificationException),
+    ],
+    ids=["unknown_kid", "bad_signature"],
+)
+
 
 class Provider:
-    """An OP whose key endpoint counts its requests and can fail with a 404.
+    """An OP whose key endpoint counts its requests and can fail with a 404
+    or answer with an empty key set.
 
     The client does not retry a 404, so one failed download is one request.
     """
@@ -106,6 +116,7 @@ class Provider:
     def __init__(self) -> None:
         self.key = OLD_KEY
         self.failing = False
+        self.empty = False
         self.downloads = 0
         self.before_answer: Callable[[], object] = lambda: None
         self._count_lock = threading.Lock()
@@ -118,7 +129,8 @@ class Provider:
         self.before_answer()
         if self.failing:
             return httpx.Response(404)
-        return httpx.Response(200, json={"keys": [self.key.jwk]})
+        keys = [] if self.empty else [self.key.jwk]
+        return httpx.Response(200, json={"keys": keys})
 
 
 class Rig:
@@ -303,6 +315,40 @@ class TestBurst:
         assert rig.provider.downloads == 1
         assert outcomes == {refused_with: BURST}
 
+    def test_unknown_kid_burst_empty_key_set_downloads_once(
+        self, clocked_rig, monkeypatch
+    ):
+        clocked_rig.provider.empty = True
+        outcomes = _burst(clocked_rig, monkeypatch, UNKNOWN_KID_TOKEN)
+        assert clocked_rig.provider.downloads == 1
+        assert outcomes == {KeyNotFoundException: BURST}
+
+        assert clocked_rig.outcome(UNKNOWN_KID_TOKEN) is KeyNotFoundException
+        assert clocked_rig.provider.downloads == 1
+
+    def test_bad_signature_burst_empty_key_set_downloads_once(
+        self, clocked_rig, monkeypatch
+    ):
+        clocked_rig.provider.empty = True
+        outcomes = _burst(clocked_rig, monkeypatch, BAD_SIGNATURE_TOKEN)
+        assert clocked_rig.provider.downloads == 1
+        assert outcomes == {SignatureVerificationException: BURST}
+
+        late = clocked_rig.outcome(BAD_SIGNATURE_TOKEN)
+        assert late is SignatureVerificationException
+        assert clocked_rig.provider.downloads == 1
+
+    @BOTH_BAD_TOKENS
+    def test_empty_key_set_burst_shared_without_backoff(
+        self, monkeypatch, token, refused_with
+    ):
+        rig = Rig(CacheConfig(jwks_refresh_backoff_base=0, jwks_kid_miss_cooldown=0))
+        rig.provider.empty = True
+        outcomes = _burst(rig, monkeypatch, token)
+        rig.client.close()
+        assert rig.provider.downloads == 1
+        assert outcomes == {refused_with: BURST}
+
     def test_rotation_burst_with_bad_signatures(self, rig, monkeypatch):
         rig.provider.key = NEW_KID_KEY
         outcomes = _burst(rig, monkeypatch, NEW_KID_BAD_SIGNATURE_TOKEN)
@@ -388,6 +434,52 @@ class TestBackoff:
         clocked_rig.provider.downloads = 0
         clocked_rig.validate(GOOD_TOKEN)
         assert clocked_rig.provider.downloads == 0
+
+    def test_empty_key_set_follows_the_backoff_schedule(self, clocked_rig, clock):
+        clocked_rig.provider.empty = True
+        times = _download_times(clocked_rig, clock, until=12)
+        assert times == [0, 1, 3, 7, 12]
+
+    def test_empty_then_failed_answers_count_together(self, clocked_rig, clock):
+        clocked_rig.provider.empty = True
+        clocked_rig.outcome(UNKNOWN_KID_TOKEN)
+        clock[0] += 1
+        clocked_rig.provider.failing = True
+        clocked_rig.outcome(UNKNOWN_KID_TOKEN)
+
+        failure = clocked_rig.cache._jwks_refresh_failures[clocked_rig.cache_key]
+        assert not failure.response.is_successful
+        assert (failure.consecutive, clocked_rig.provider.downloads) == (2, 2)
+
+    def test_good_token_validates_while_empty_answers_back_off(self, clocked_rig):
+        clocked_rig.provider.empty = True
+        clocked_rig.outcome(UNKNOWN_KID_TOKEN)
+        assert clocked_rig.cache_key in clocked_rig.cache._jwks_refresh_failures
+
+        clocked_rig.provider.downloads = 0
+        clocked_rig.validate(GOOD_TOKEN)
+        assert clocked_rig.provider.downloads == 0
+
+    def test_shared_empty_answer_with_entry_evicted(self, clocked_rig):
+        clocked_rig.provider.empty = True
+        retained = clocked_rig.cached_response()
+        args = (JWKS_URL, DiscoveryPolicy(), clocked_rig.client, clocked_rig.cache)
+        # The caller that downloaded, then one that shares its record.
+        for _ in range(2):
+            response, leave_cooldown = sync_tv._refresh_jwks(
+                *args, stale_response=retained
+            )
+            assert response is retained
+            assert leave_cooldown is True
+
+        del clocked_rig.cache._jwks[clocked_rig.cache_key]
+        response, leave_cooldown = sync_tv._refresh_jwks(*args, stale_response=retained)
+        recorded = clocked_rig.cache._jwks_refresh_failures[clocked_rig.cache_key]
+        assert response is recorded.response
+        assert response.is_successful
+        assert not response.keys
+        assert leave_cooldown is True
+        assert clocked_rig.provider.downloads == 1
 
     def test_failure_does_not_hold_back_other_trust_scope(self, clocked_rig, clock):
         with clocked_rig.new_client() as other_client:

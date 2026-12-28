@@ -276,7 +276,7 @@ async def _refresh_jwks(
     same URI while leaving unrelated URIs unblocked. The lock is per event
     loop, so callers on different loops may each download. See
     sync._refresh_jwks for ``stale_response``, ``request_time``, the recorded
-    failures and the cooldown stamp.
+    failures and empty answers, and the cooldown stamp.
 
     A caller cancelled during its download records and stores nothing, and
     the next waiter downloads.
@@ -307,6 +307,10 @@ async def _refresh_jwks(
             cache._jwks_refresh_failures.get(cache_key), seen_failure, request_time
         )
         if shared is not None:
+            # An empty answer left the entry in place, so use its keys, as the
+            # caller that downloaded did.
+            if shared.is_successful and entry is not None and entry.response.keys:
+                return entry.response, True
             return shared, True
 
         logger.info("Forcing JWKS refresh for %s (possible key rotation)", jwks_uri)
@@ -315,9 +319,9 @@ async def _refresh_jwks(
         )
         # Count only the branch that issues the upstream GET, whenever that GET
         # was actually attempted (a 429/5xx re-fetch is still an upstream round
-        # trip). The early returns above hand over another caller's keys or
-        # failure and never reach here; a scheme-rejected refresh does zero
-        # network work and is excluded via _upstream_fetch_attempted.
+        # trip). The early returns above hand over another caller's result and
+        # never reach here; a scheme-rejected refresh does zero network work and
+        # is excluded via _upstream_fetch_attempted.
         fetch_attempted = _upstream_fetch_attempted(jwks_uri, policy)
         if fetch_attempted:
             get_cache_counters().record_jwks_refresh()
@@ -325,7 +329,7 @@ async def _refresh_jwks(
         async with cache._jwks_write_lock():
             if response.is_successful and response.keys:
                 forget_refresh_failure(cache._jwks_refresh_failures, cache_key)
-            elif not response.is_successful and fetch_attempted:
+            elif fetch_attempted:
                 record_refresh_failure(
                     cache._jwks_refresh_failures,
                     cache_key,

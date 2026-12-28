@@ -252,21 +252,23 @@ def _refresh_jwks(
     just-released lock cannot observe its own ``request_time`` as older than
     the entry that thread A just wrote (causing a spurious re-fetch).
 
-    A failed download is recorded, and callers share its response instead of
-    downloading until the backoff has passed. A good one stamps the kid-miss
-    cooldown right after storing the new keys, so a bad token checked against
-    them is held back even before the caller has judged its own token.
+    A failed download, or an answer with no keys, is recorded, and callers
+    share it instead of downloading until the backoff has passed: they get the
+    failed response, or for an empty answer the retained cache entry when
+    there is one. A good download stamps the kid-miss cooldown right after
+    storing the new keys, so a bad token checked against them is held back
+    even before the caller has judged its own token.
 
     Returns:
         ``(response, leave_cooldown)``. Only the caller that downloaded may
         set or clear the kid-miss cooldown, so ``leave_cooldown`` is ``True``
-        when this caller got another's replacement keys or shared failure:
+        when this caller got another's replacement keys or shared record:
         clearing the stamp on those would undo the real refresh's and allow
         another download.
 
         It is also ``True`` when the download returned a successful-but-empty
         body and the retained cache entry is surfaced instead: usable keys
-        are in hand, and an empty response isn't attacker-amplifiable, so
+        are in hand, and the backoff already paces the downloads, so
         stamping it would only wedge legitimate traffic.
     """
     client = _resolve_client(http_client)
@@ -291,6 +293,10 @@ def _refresh_jwks(
             cache._jwks_refresh_failures.get(cache_key), seen_failure, request_time
         )
         if shared is not None:
+            # An empty answer left the entry in place, so use its keys, as the
+            # caller that downloaded did.
+            if shared.is_successful and entry is not None and entry.response.keys:
+                return entry.response, True
             return shared, True
 
         logger.info("Forcing JWKS refresh for %s (possible key rotation)", jwks_uri)
@@ -300,9 +306,7 @@ def _refresh_jwks(
         with cache._jwks_write_lock:
             if response.is_successful and response.keys:
                 forget_refresh_failure(cache._jwks_refresh_failures, cache_key)
-            elif not response.is_successful and _upstream_fetch_attempted(
-                jwks_uri, policy
-            ):
+            elif _upstream_fetch_attempted(jwks_uri, policy):
                 record_refresh_failure(
                     cache._jwks_refresh_failures,
                     cache_key,

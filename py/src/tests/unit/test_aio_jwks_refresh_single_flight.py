@@ -34,6 +34,7 @@ from ..constants import ISSUER
 from ..token_validation_helpers import DISCO_RESPONSE_WITH_JWKS, jwks_cache_key
 from .test_jwks_refresh_single_flight import (
     BAD_SIGNATURE_TOKEN,
+    BOTH_BAD_TOKENS,
     BOTH_ROTATIONS,
     BURST,
     CONFIG,
@@ -65,15 +66,6 @@ pytestmark = pytest.mark.unit
 # The cancelled download, and the one the first waiter makes in its place.
 DOWNLOADS_WITH_ONE_CANCELLED = 2
 
-BOTH_BAD_TOKENS = pytest.mark.parametrize(
-    ("token", "refused_with"),
-    [
-        (UNKNOWN_KID_TOKEN, KeyNotFoundException),
-        (BAD_SIGNATURE_TOKEN, SignatureVerificationException),
-    ],
-    ids=["unknown_kid", "bad_signature"],
-)
-
 
 async def _answer_at_once() -> None:
     pass
@@ -85,6 +77,7 @@ class Provider:
     def __init__(self) -> None:
         self.key = OLD_KEY
         self.failing = False
+        self.empty = False
         self.downloads = 0
         self.before_answer: Callable[[], Awaitable[None]] = _answer_at_once
 
@@ -95,7 +88,8 @@ class Provider:
         await self.before_answer()
         if self.failing:
             return httpx.Response(404)
-        return httpx.Response(200, json={"keys": [self.key.jwk]})
+        keys = [] if self.empty else [self.key.jwk]
+        return httpx.Response(200, json={"keys": keys})
 
 
 class Rig:
@@ -287,6 +281,40 @@ class TestAsyncBurst:
         assert rig.provider.downloads == 1
         assert outcomes == {refused_with: BURST}
 
+    async def test_async_unknown_kid_burst_empty_key_set_downloads_once(
+        self, clocked_rig, monkeypatch
+    ):
+        clocked_rig.provider.empty = True
+        outcomes = await _burst(clocked_rig, monkeypatch, UNKNOWN_KID_TOKEN)
+        assert clocked_rig.provider.downloads == 1
+        assert outcomes == {KeyNotFoundException: BURST}
+
+        assert await clocked_rig.outcome(UNKNOWN_KID_TOKEN) is KeyNotFoundException
+        assert clocked_rig.provider.downloads == 1
+
+    async def test_async_bad_signature_burst_empty_key_set_downloads_once(
+        self, clocked_rig, monkeypatch
+    ):
+        clocked_rig.provider.empty = True
+        outcomes = await _burst(clocked_rig, monkeypatch, BAD_SIGNATURE_TOKEN)
+        assert clocked_rig.provider.downloads == 1
+        assert outcomes == {SignatureVerificationException: BURST}
+
+        late = await clocked_rig.outcome(BAD_SIGNATURE_TOKEN)
+        assert late is SignatureVerificationException
+        assert clocked_rig.provider.downloads == 1
+
+    @BOTH_BAD_TOKENS
+    async def test_async_empty_key_set_burst_shared_without_backoff(
+        self, monkeypatch, token, refused_with
+    ):
+        config = CacheConfig(jwks_refresh_backoff_base=0, jwks_kid_miss_cooldown=0)
+        async with Rig.warmed(config) as rig:
+            rig.provider.empty = True
+            outcomes = await _burst(rig, monkeypatch, token)
+        assert rig.provider.downloads == 1
+        assert outcomes == {refused_with: BURST}
+
     async def test_async_rotation_burst_with_bad_signatures(self, rig, monkeypatch):
         rig.provider.key = NEW_KID_KEY
         outcomes = await _burst(rig, monkeypatch, NEW_KID_BAD_SIGNATURE_TOKEN)
@@ -419,6 +447,60 @@ class TestAsyncBackoff:
         clocked_rig.provider.downloads = 0
         await clocked_rig.validate(GOOD_TOKEN)
         assert clocked_rig.provider.downloads == 0
+
+    async def test_async_empty_key_set_follows_the_backoff_schedule(
+        self, clocked_rig, clock
+    ):
+        clocked_rig.provider.empty = True
+        times = await _download_times(clocked_rig, clock, until=12)
+        assert times == [0, 1, 3, 7, 12]
+
+    async def test_async_empty_then_failed_answers_count_together(
+        self, clocked_rig, clock
+    ):
+        clocked_rig.provider.empty = True
+        await clocked_rig.outcome(UNKNOWN_KID_TOKEN)
+        clock[0] += 1
+        clocked_rig.provider.failing = True
+        await clocked_rig.outcome(UNKNOWN_KID_TOKEN)
+
+        failure = clocked_rig.cache._jwks_refresh_failures[clocked_rig.cache_key]
+        assert not failure.response.is_successful
+        assert (failure.consecutive, clocked_rig.provider.downloads) == (2, 2)
+
+    async def test_async_good_token_validates_while_empty_answers_back_off(
+        self, clocked_rig
+    ):
+        clocked_rig.provider.empty = True
+        await clocked_rig.outcome(UNKNOWN_KID_TOKEN)
+        assert clocked_rig.cache_key in clocked_rig.cache._jwks_refresh_failures
+
+        clocked_rig.provider.downloads = 0
+        await clocked_rig.validate(GOOD_TOKEN)
+        assert clocked_rig.provider.downloads == 0
+
+    async def test_async_shared_empty_answer_with_entry_evicted(self, clocked_rig):
+        clocked_rig.provider.empty = True
+        retained = clocked_rig.cached_response()
+        args = (JWKS_URL, DiscoveryPolicy(), clocked_rig.client, clocked_rig.cache)
+        # The caller that downloaded, then one that shares its record.
+        for _ in range(2):
+            response, leave_cooldown = await aio_tv._refresh_jwks(
+                *args, stale_response=retained
+            )
+            assert response is retained
+            assert leave_cooldown is True
+
+        del clocked_rig.cache._jwks[clocked_rig.cache_key]
+        response, leave_cooldown = await aio_tv._refresh_jwks(
+            *args, stale_response=retained
+        )
+        recorded = clocked_rig.cache._jwks_refresh_failures[clocked_rig.cache_key]
+        assert response is recorded.response
+        assert response.is_successful
+        assert not response.keys
+        assert leave_cooldown is True
+        assert clocked_rig.provider.downloads == 1
 
     async def test_async_failure_does_not_hold_back_other_trust_scope(
         self, clocked_rig, clock

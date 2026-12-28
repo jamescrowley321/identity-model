@@ -268,6 +268,9 @@ def should_attempt_kid_miss_refresh(
 class JwksRefreshFailure:
     """The last failed JWKS download for one cache key.
 
+    A forced refresh answered with an empty key set counts as failed too; its
+    ``response`` is then successful but has no keys.
+
     ``consecutive`` is 1 for the first failure in a row, and ``retry_at`` is
     the ``time.monotonic()`` value before which no new download is made.
     """
@@ -308,7 +311,7 @@ def shared_refresh_failure(
     seen_before_lock: JwksRefreshFailure | None,
     now: float,
 ) -> JwksResponse | None:
-    """The failed response a caller takes instead of downloading, if any.
+    """The recorded response a caller takes instead of downloading, if any.
 
     *seen_before_lock* is the record the caller read before waiting for the
     fetch lock. A different record now means a download failed while it
@@ -329,7 +332,7 @@ def record_refresh_failure(
     config: CacheConfig,
     jitter: float,
 ) -> None:
-    """Record a failed download for *cache_key*, timed from now.
+    """Record a failed or empty download for *cache_key*, timed from now.
 
     Holds at most ``cache_max_entries`` records, dropping the least recently
     recorded. The caller holds its JWKS write lock; the structure lock is
@@ -354,7 +357,8 @@ def forget_refresh_failure(
 ) -> None:
     """Drop the recorded failure for *cache_key*, if any, after a good download.
 
-    Locked as in :func:`record_refresh_failure`.
+    A good download is one that returned keys. Locked as in
+    :func:`record_refresh_failure`.
     """
     with _CACHE_STRUCTURE_LOCK:
         failures.pop(cache_key, None)
