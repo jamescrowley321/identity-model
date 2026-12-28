@@ -21,6 +21,7 @@ from py_identity_model.aio.discovery import (
     get_discovery_document as aio_get_discovery_document,
 )
 from py_identity_model.aio.http_client import get_default_async_http_client
+from py_identity_model.aio.jwks import get_jwks as aio_get_jwks
 from py_identity_model.aio.validation_cache import (
     get_default_async_validation_cache,
 )
@@ -201,6 +202,7 @@ class TestAsyncDiscoAlgorithmAllowlist:
                 disco,
                 get_default_async_http_client(),
                 get_default_async_validation_cache(),
+                stale_response=await aio_get_jwks(JwksRequest(address=JWKS_URL)),
             )
 
         assert exc_info.value.message == (
@@ -240,6 +242,7 @@ class TestAsyncDiscoAlgorithmAllowlist:
             disco,
             get_default_async_http_client(),
             get_default_async_validation_cache(),
+            stale_response=await aio_get_jwks(JwksRequest(address=JWKS_URL)),
         )
 
         assert decoded == CLAIMS

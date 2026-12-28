@@ -468,9 +468,9 @@ class TestAsyncRefreshJwksFreshnessGuard:
             ttl=entry.ttl,
         )
 
-        result, from_retained_cache = await async_refresh_jwks(JWKS_URL)
+        result, leave_cooldown = await async_refresh_jwks(JWKS_URL)
         assert result is not None
-        assert from_retained_cache is False
+        assert leave_cooldown is True
         assert jwks_route.call_count == 1
 
     @pytest.mark.asyncio
@@ -485,9 +485,9 @@ class TestAsyncRefreshJwksFreshnessGuard:
         await async_get_cached_jwks(JWKS_URL)
         assert jwks_route.call_count == 1
 
-        result, from_retained_cache = await async_refresh_jwks(JWKS_URL)
+        result, leave_cooldown = await async_refresh_jwks(JWKS_URL)
         assert result is not None
-        assert from_retained_cache is False
+        assert leave_cooldown is False
         assert jwks_route.call_count == FETCH_AFTER_EXPIRY
 
     @pytest.mark.asyncio
@@ -501,13 +501,13 @@ class TestAsyncRefreshJwksFreshnessGuard:
         await async_refresh_jwks(JWKS_URL)
         assert jwks_route.call_count == FETCH_AFTER_EXPIRY
 
-        result, from_retained_cache = await async_refresh_jwks(
+        result, leave_cooldown = await async_refresh_jwks(
             JWKS_URL, stale_response=stale
         )
 
         assert result is _async_caches()._jwks[jwks_cache_key(JWKS_URL)].response
         assert result is not stale
-        assert from_retained_cache is False
+        assert leave_cooldown is True
         assert jwks_route.call_count == FETCH_AFTER_EXPIRY
 
     @pytest.mark.asyncio

@@ -30,6 +30,7 @@ from py_identity_model.aio.http_client import get_default_async_http_client
 from py_identity_model.aio.id_token import (
     validate_id_token as aio_validate_id_token,
 )
+from py_identity_model.aio.jwks import get_jwks as aio_get_jwks
 from py_identity_model.aio.logout import (
     validate_logout_token as aio_validate_logout_token,
 )
@@ -164,6 +165,9 @@ async def _retry_without_the_flag(
         await aio_get_discovery_document(request),
         get_default_async_http_client(),
         AsyncValidationCache(),
+        stale_response=await aio_get_jwks(
+            JwksRequest(address=DISCO_RESPONSE_WITH_JWKS["jwks_uri"])
+        ),
     )
     return claims
 

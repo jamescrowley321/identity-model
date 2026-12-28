@@ -401,6 +401,18 @@ class TestBackoff:
                 clocked_rig.validate(UNKNOWN_KID_TOKEN, other_client)
             assert clocked_rig.provider.downloads == 1
 
+    def test_shared_failure_leaves_the_cooldown(self, clocked_rig):
+        clocked_rig.provider.failing = True
+        stale = clocked_rig.cached_response()
+        args = (JWKS_URL, DiscoveryPolicy(), clocked_rig.client, clocked_rig.cache)
+        failed, leave_cooldown = sync_tv._refresh_jwks(*args, stale_response=stale)
+        assert leave_cooldown is False
+
+        shared, leave_cooldown = sync_tv._refresh_jwks(*args, stale_response=stale)
+        assert shared is failed
+        assert leave_cooldown is True
+        assert clocked_rig.provider.downloads == 1
+
     def test_scheme_rejected_refresh_is_not_recorded(self, clocked_rig):
         response, _ = sync_tv._refresh_jwks(
             "http://op.example/jwks",
