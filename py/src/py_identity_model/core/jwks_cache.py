@@ -320,11 +320,10 @@ def record_refresh_failure(
     failures: dict[JwksCacheKey, JwksRefreshFailure],
     cache_key: JwksCacheKey,
     response: JwksResponse,
-    now: float,
     config: CacheConfig,
     jitter: float,
 ) -> None:
-    """Record a failed download for *cache_key*.
+    """Record a failed download for *cache_key*, timed from now.
 
     Holds at most ``cache_max_entries`` records, dropping the least recently
     recorded. The caller holds its JWKS write lock; the structure lock is
@@ -337,7 +336,8 @@ def record_refresh_failure(
         failures[cache_key] = JwksRefreshFailure(
             response=response,
             consecutive=consecutive,
-            retry_at=now + refresh_backoff_delay(consecutive, config, jitter),
+            retry_at=time.monotonic()
+            + refresh_backoff_delay(consecutive, config, jitter),
         )
         while len(failures) > config.cache_max_entries:
             del failures[next(iter(failures))]

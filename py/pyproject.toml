@@ -192,10 +192,6 @@ ignore = [
 # The library reads no environment: config_helpers is the one sanctioned
 # reader, and nothing in the library imports it (test_config_helpers.py).
 "src/py_identity_model/config_helpers.py" = ["TID251"]
-# record_refresh_failure is the one write of the refresh-failure state shared by
-# the sync and async paths: the map, the key, the response, and the clock,
-# config and jitter it takes as arguments so it stays deterministic.
-"src/py_identity_model/core/jwks_cache.py" = ["PLR0913"]
 # validate_token is public API: jwt, config, issuer and client, plus
 # the keyword-only cache= and presentation= (RFC 9449 §7.1 / RFC 8705 §3 binding).
 "src/py_identity_model/sync/token_validation.py" = ["PLR0913"]

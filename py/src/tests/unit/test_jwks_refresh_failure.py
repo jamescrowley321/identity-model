@@ -2,8 +2,8 @@
 
 The sync and async validators keep one :class:`JwksRefreshFailure` per JWKS
 cache key. These tests cover how long it holds back the next download, who
-shares it, and how it is recorded and cleared. Times are passed in, so nothing
-sleeps.
+shares it, and how it is recorded and cleared. Times are passed in or the clock
+is patched, so nothing sleeps.
 """
 
 import pytest
@@ -40,6 +40,14 @@ JITTERED_FIRST_DELAY = 1.25
 SECOND = 2
 # The second step, 2 seconds, plus half of HALF_JITTER.
 JITTERED_SECOND_DELAY = 2.5
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """``time.monotonic()`` returns the one value held here, ``NOW`` at first."""
+    now = [NOW]
+    monkeypatch.setattr("time.monotonic", lambda: now[0])
+    return now
 
 
 def _failed_response() -> JwksResponse:
@@ -107,19 +115,20 @@ def test_no_failure_downloads():
 
 def test_other_cache_key_is_not_held_back():
     failures: dict = {}
-    record_refresh_failure(failures, KEY, _failed_response(), NOW, CacheConfig(), 0.0)
+    record_refresh_failure(failures, KEY, _failed_response(), CacheConfig(), 0.0)
     assert shared_refresh_failure(failures.get(OTHER_KEY), None, NOW) is None
 
 
-def test_record_counts_consecutive_failures():
+def test_record_counts_consecutive_failures(clock: list[float]):
     failures: dict = {}
     config = CacheConfig()
     first, second = _failed_response(), _failed_response()
 
-    record_refresh_failure(failures, KEY, first, NOW, config, 0.0)
+    record_refresh_failure(failures, KEY, first, config, 0.0)
     assert failures[KEY] == JwksRefreshFailure(first, 1, NOW + 1.0)
 
-    record_refresh_failure(failures, KEY, second, NOW + 10, config, HALF_JITTER)
+    clock[0] = NOW + 10
+    record_refresh_failure(failures, KEY, second, config, HALF_JITTER)
     assert failures[KEY].response is second
     assert failures[KEY].consecutive == SECOND
     assert failures[KEY].retry_at == NOW + 10 + JITTERED_SECOND_DELAY
@@ -132,9 +141,7 @@ def test_record_drops_oldest_above_max_entries():
 
     # KEY is recorded again, so OTHER_KEY is the oldest when the third arrives.
     for cache_key in (KEY, OTHER_KEY, KEY, third):
-        record_refresh_failure(
-            failures, cache_key, _failed_response(), NOW, config, 0.0
-        )
+        record_refresh_failure(failures, cache_key, _failed_response(), config, 0.0)
 
     assert list(failures) == [KEY, third]
 
