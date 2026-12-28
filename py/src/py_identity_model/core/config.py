@@ -274,12 +274,12 @@ class CacheConfig(_ValidatedConfig):
         jwks_kid_miss_cooldown: Minimum seconds between JWKS refreshes
             triggered by an unknown ``kid``. 0 to 3600; 0 disables the
             cooldown.
-        jwks_refresh_backoff_base: Seconds to wait after a first failed JWKS
-            download; the wait doubles with each further failure, up to 120
-            seconds. 0 to 120.
-        jwks_refresh_max_retries: Failures in a row that back off that way.
-            After them the wait is the longer of ``jwks_kid_miss_cooldown``
-            and the last backoff. 0 to 10.
+        jwks_refresh_backoff_base: Seconds to wait after a first forced JWKS
+            download that fails or returns an empty key set; the wait doubles
+            with each further one, up to 120 seconds. 0 to 120.
+        jwks_refresh_max_retries: Failures (empty key sets included) in a row
+            that back off that way. After them the wait is the longer of
+            ``jwks_kid_miss_cooldown`` and the last backoff. 0 to 10.
         discovery_cache_ttl: Discovery cache lifetime in seconds, used only
             when the response has no ``Cache-Control: max-age``. 60 to 86400.
         cache_max_entries: Most providers held by each of the JWKS cache and

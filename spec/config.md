@@ -53,10 +53,11 @@ Ranges are inclusive unless written `>`.
 - **`jwks_kid_miss_cooldown`**: the minimum time between JWKS refreshes
   triggered by an unknown `kid`. `0` disables the cooldown.
 - **`jwks_refresh_backoff_base`, `jwks_refresh_max_retries`**: the wait between
-  JWKS downloads that keep failing. It starts at the base and doubles, up to
-  120 seconds, for that many failures in a row; after them it is the longer of
-  `jwks_kid_miss_cooldown` and the last step. Up to half as much again is added
-  at random.
+  forced JWKS downloads that keep failing or returning an empty key set. The
+  base is the first wait. Max retries is how many failures in a row double it.
+  Python describes the full behaviour in
+  [Forced JWKS refreshes](../docs/performance.md#forced-jwks-refreshes). Go and
+  Rust do not have these settings yet.
 - **`cache_max_entries`**: one setting, applied separately to the JWKS cache
   and the discovery cache.
 - **Types**: Python takes seconds as `float`; Go takes `time.Duration`; Rust
@@ -143,11 +144,12 @@ exactly one set of settings.
 - **Python:** HTTP clients only send requests and hold no cache. The discovery
   cache, the JWKS cache and the kid-miss cooldown live on a `ValidationCache` /
   `AsyncValidationCache`, which takes a `CacheConfig` and reads
-  `jwks_cache_ttl`, `discovery_cache_ttl`, `cache_max_entries` and
-  `jwks_kid_miss_cooldown` from it. Its state is private. The token validators
-  take `cache=`; without one they use the process-wide default cache, built
-  from `CacheConfig()`, whichever `http_client` is passed. The caller decides
-  how far a cache is shared by which cache it passes; the cache is never
+  `jwks_cache_ttl`, `discovery_cache_ttl`, `cache_max_entries`,
+  `jwks_kid_miss_cooldown` and the JWKS refresh settings from it. Its state is
+  private. The token validators take `cache=`; without one they use the
+  process-wide default cache, built from `CacheConfig()`, whichever
+  `http_client` is passed. The caller decides how far a cache is shared by
+  which cache it passes; the cache is never
   inside the HTTP client. The default cache and the default HTTP clients are rebuilt in a
   forked child.
 - **Go:** the `discovery` and `jwks` packages each have a client that holds its

@@ -14,7 +14,8 @@ Discovery TTL resolution order:
 
 Cache size, the kid-miss cooldown and the refresh backoff also come from the
 validation cache's
-:class:`~py_identity_model.core.config.CacheConfig`. Nothing here reads the
+:class:`~py_identity_model.core.config.CacheConfig`. The backoff applies to
+forced refreshes that fail or return an empty key set. Nothing here reads the
 environment.
 
 Cached documents are keyed by the fetching client's
@@ -80,10 +81,11 @@ MAX_KID_MISS_COOLDOWN_SECONDS: float = 3600.0
 # within one cooldown window per process.
 DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS: float = 5.0
 
-# Backoff between JWKS downloads for one cache key while they keep failing:
-# the wait doubles from the base for up to ``jwks_refresh_max_retries``
-# failures in a row, then settles at the longer of the kid-miss cooldown and
-# the last step. No step exceeds the maximum.
+# Backoff between forced JWKS downloads for one cache key while they keep
+# failing or returning an empty key set: the wait doubles from the base for up
+# to ``jwks_refresh_max_retries`` failures in a row, then settles at the
+# longer of the kid-miss cooldown and the last step. No step exceeds the
+# maximum.
 DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS: float = 1.0
 MIN_JWKS_REFRESH_BACKOFF_BASE_SECONDS: float = 0.0
 MAX_JWKS_REFRESH_BACKOFF_SECONDS: float = 120.0

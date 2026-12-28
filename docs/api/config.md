@@ -5,7 +5,8 @@ The library's settings are on two plain, frozen, typed values:
 - `HTTPConfig`: settings for an HTTP client (timeout, retries, TLS, JWKS size
   limits). `HTTPClient` and `AsyncHTTPClient` take it.
 - `CacheConfig`: settings for a validation cache (cache TTLs, size, kid-miss
-  cooldown). `ValidationCache` and `AsyncValidationCache` take it.
+  cooldown, JWKS refresh backoff). `ValidationCache` and `AsyncValidationCache`
+  take it.
 
 Each consumer takes only the config it reads, so a setting can't be passed
 somewhere that silently ignores it. Passing the other type
@@ -250,6 +251,11 @@ async with AsyncHTTPClient(config=HTTPConfig(http_timeout=10.0)) as client:
 | `CacheConfig` | `jwks_refresh_max_retries` | `int` | `3` | 0 – 10 |
 | `CacheConfig` | `discovery_cache_ttl` | `float` | `3600.0` s, used only when the response has no `Cache-Control: max-age` | 60 – 86400 |
 | `CacheConfig` | `cache_max_entries` | `int` | `64`, applied separately to the JWKS cache and the discovery cache | ≥ 1 |
+
+`jwks_refresh_backoff_base` sets the first wait after a failed or empty forced
+JWKS download. `jwks_refresh_max_retries` sets how many failures in a row keep
+doubling that wait. See
+[Forced JWKS refreshes](../performance.md#forced-jwks-refreshes).
 
 Error messages name the setting and the rule, never the value you passed.
 `ConfigError` is a `ConfigurationException`.

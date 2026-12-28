@@ -68,7 +68,7 @@ class ValidationCache:
         config: Sets the fallback TTLs (``jwks_cache_ttl``,
             ``discovery_cache_ttl``), the size bound (``cache_max_entries``),
             the cooldown (``jwks_kid_miss_cooldown``) and the backoff after
-            failed JWKS refreshes (``jwks_refresh_backoff_base``,
+            failed or empty JWKS refreshes (``jwks_refresh_backoff_base``,
             ``jwks_refresh_max_retries``). ``None`` means ``CacheConfig()``
             defaults.
     """

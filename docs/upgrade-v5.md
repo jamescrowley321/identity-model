@@ -37,6 +37,7 @@ it:
   `http_retry_base_delay`, `ca_bundle`, `jwks_max_size`, `jwks_max_keys`), for
   `HTTPClient` / `AsyncHTTPClient`.
 - `CacheConfig` (`jwks_cache_ttl`, `jwks_kid_miss_cooldown`,
+  `jwks_refresh_backoff_base`, `jwks_refresh_max_retries`,
   `discovery_cache_ttl`, `cache_max_entries`), for `ValidationCache` /
   `AsyncValidationCache`.
 
@@ -221,8 +222,13 @@ clients only send requests and hold no cache.
   call `clear_discovery_cache()` and `clear_jwks_cache()`, or build a fresh
   `ValidationCache`.
 - The cache settings (`jwks_cache_ttl`, `discovery_cache_ttl`,
-  `cache_max_entries`, `jwks_kid_miss_cooldown`) are on the cache's
-  `CacheConfig`. An `HTTPConfig` has no cache settings.
+  `cache_max_entries`, `jwks_kid_miss_cooldown`, `jwks_refresh_backoff_base`,
+  `jwks_refresh_max_retries`) are on the cache's `CacheConfig`. An `HTTPConfig`
+  has no cache settings.
+- Forced JWKS downloads are now shared by a burst of failing tokens, and back
+  off after a failed or empty answer. `jwks_refresh_backoff_base` and
+  `jwks_refresh_max_retries` set the wait. See
+  [Forced JWKS refreshes](performance.md#forced-jwks-refreshes).
 - A `ValidationCache`'s state is private
   ([#1060](https://github.com/jamescrowley321/identity-model/issues/1060)):
   `disco`, `jwks`, `disco_write_lock`, `jwks_write_lock`,
