@@ -9,15 +9,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode, urlparse
 import uuid
 
 import jwt as pyjwt
 
 from ..exceptions import RequestObjectError, RequestObjectErrorKind
+from .authorization_details import normalize_authorization_details
 from .jwt_signing import validate_signing_algorithm
 from .key_strength import enforce_signing_key_strength
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 
 @dataclass(frozen=True)
@@ -121,6 +126,7 @@ def create_request_object(  # noqa: PLR0913  # RFC 9101 §4 request object carri
     code_challenge_method: str | None = None,
     lifetime: int = 300,
     kid: str | None = None,
+    authorization_details: Sequence[Mapping[str, Any]] | None = None,
     **extra_claims: Any,
 ) -> str:
     """Create a signed JWT request object per RFC 9101.
@@ -145,6 +151,10 @@ def create_request_object(  # noqa: PLR0913  # RFC 9101 §4 request object carri
         code_challenge_method: PKCE method (``"S256"`` or ``"plain"``).
         lifetime: JWT validity in seconds (default 300).
         kid: Key ID to include in the JWT header for key lookup.
+        authorization_details: Rich Authorization Requests (RFC 9396): the
+            access to ask for, as a list of objects that each have a string
+            ``type``.  Pass the list itself, not a JSON string: the claim is
+            a JSON array.
         **extra_claims: Additional claims to include in the request object.
             ``request`` and ``request_uri`` are refused (RFC 9101 §4).
 
@@ -158,6 +168,8 @@ def create_request_object(  # noqa: PLR0913  # RFC 9101 §4 request object carri
             *extra_claims* contains a reserved claim name.
         RequestObjectError: ``FORBIDDEN_CLAIM`` if *extra_claims* contains
             ``request`` or ``request_uri``.
+        InvalidArgumentError: If *authorization_details* is not a non-empty
+            array of objects with a string ``type`` (RFC 9396 §2).
         WeakSigningKeyError: If *private_key* is an RSA key under 2048 bits
             (RFC 7518 §3.3, §3.5).
     """
@@ -203,6 +215,11 @@ def create_request_object(  # noqa: PLR0913  # RFC 9101 §4 request object carri
             if value is not None
         }
     )
+
+    if authorization_details is not None:
+        claims["authorization_details"] = normalize_authorization_details(
+            authorization_details
+        )
 
     claims.update(extra_claims)
 

@@ -19,7 +19,7 @@ from dataclasses import InitVar, dataclass, field, replace
 import enum
 from ipaddress import ip_address
 import math
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING, Any, TypeGuard
 from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives.asymmetric import ed448
@@ -45,7 +45,7 @@ from .state_validation import validate_authorize_callback_issuer
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from .authorize_response import AuthorizeCallbackResponse
     from .dpop import DPoPKey
@@ -1466,6 +1466,7 @@ class FAPI2ClientProfile:
         code_challenge: str,
         nonce: str | None = None,
         dpop_key: DPoPKey | None = None,
+        authorization_details: Sequence[Mapping[str, Any]] | None = None,
     ) -> PushedAuthorizationRequest | SignedPushedAuthorizationRequest:
         """Build the pushed authorization request (§5.3.3.2).
 
@@ -1476,7 +1477,14 @@ class FAPI2ClientProfile:
         Message Signing §5.3.2) in a
         :class:`~py_identity_model.core.models.SignedPushedAuthorizationRequest`.
 
+        ``authorization_details`` asks for fine-grained access (RFC 9396)
+        alongside ``scope``: a list of objects that each have a string
+        ``type``.  It is a form field of the plain request and a claim
+        of the signed one.
+
         Raises:
+            InvalidArgumentError: ``authorization_details`` is not a non-empty
+                array of objects with a string ``type`` (RFC 9396 §2).
             FAPIProfileError: The request would not be FAPI 2.0 compliant.
         """
         request = PushedAuthorizationRequest(
@@ -1493,6 +1501,7 @@ class FAPI2ClientProfile:
             dpop_key=dpop_key,
             mtls=self.mtls,
             response_mode=JARM_RESPONSE_MODE if self.jarm else None,
+            authorization_details=authorization_details,
         )
         # Client authentication was checked at construction. The binding is
         # checked against the profile, not the request: a private_key_jwt
@@ -1529,6 +1538,7 @@ class FAPI2ClientProfile:
             code_challenge_method=request.code_challenge_method,
             lifetime=key.lifetime,
             kid=key.kid,
+            authorization_details=request.authorization_details,
             **extra_claims,
         )
         return SignedPushedAuthorizationRequest(

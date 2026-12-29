@@ -39,7 +39,7 @@ Normative keywords (MUST / SHOULD / MAY) follow [RFC 2119](https://www.rfc-edito
 | Advanced | Authz-response `iss` | RFC 9207 | — | implemented | planned | planned |
 | Advanced | Logout (RP-Initiated + Back-Channel) | OIDC RP-Init / BCL | — | implemented | planned | planned |
 | Advanced | FAPI 2.0 request/config validators | FAPI 2.0 Security Profile | — | implemented | planned | planned |
-| Advanced | RAR | RFC 9396 | — | planned | planned | planned |
+| Advanced | RAR | RFC 9396 | — | in-progress | planned | planned |
 | Advanced | CIBA | OpenID CIBA Core | — | planned | planned | planned |
 
 > **`implemented` above means the capability is present in that language's source.** For rows marked ¶, presence is also enforced by each language executing the shared `spec/vectors` vectors (token vectors in its unit suite, HTTP vectors against the node-oidc fixture in its integration target) — `validation`, `id-token`, `revocation`, `userinfo`, `jwks`, `discovery`, `introspection`, `token-exchange`, `client-credentials`, `authorization-code`, `dpop` carry executable vectors (see ¶ below); the other `Vectors` files are prose contracts, so their rows are hand-verified; rows with `—` are code-present but **not yet covered by cross-language vectors** (adding those vectors is P0/P2 of the reconciliation plan). This status column is **hand-maintained and has drifted before** — it long marked Python `planned` for capabilities it already ships — so it should be **regenerated from the internal spec-vector runners**. See `identity-stack-planning` → `_bmad-output/planning-artifacts/identity-model-parity-report-2026-09-05.md` for the full diff and roadmap.
