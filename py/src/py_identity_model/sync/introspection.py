@@ -58,7 +58,7 @@ def _verify_with_discovery(
         # One discovery document supplies the keys, the issuer and the
         # algorithms, so they can't come from two different fetches.
         try:
-            key, _, disco = _discover_and_resolve_key(
+            key, _, disco, _ = _discover_and_resolve_key(
                 token, options.issuer, client, policy, cache
             )
         except KEY_LOOKUP_ERRORS as exc:

@@ -44,6 +44,8 @@ HTTP_KEYS = {
 CACHE_KEYS = {
     "JWKS_CACHE_TTL": "jwks_cache_ttl",
     "KID_MISS_REFRESH_COOLDOWN": "jwks_kid_miss_cooldown",
+    "JWKS_REFRESH_BACKOFF_BASE": "jwks_refresh_backoff_base",
+    "JWKS_REFRESH_MAX_RETRIES": "jwks_refresh_max_retries",
     "DISCO_CACHE_TTL": "discovery_cache_ttl",
     "JWKS_CACHE_MAX_ENTRIES": "cache_max_entries",
 }
@@ -98,6 +100,8 @@ def test_every_setting_is_converted_to_its_type(ca_file):
         "MAX_JWKS_KEYS": "7",
         "JWKS_CACHE_TTL": "600",
         "KID_MISS_REFRESH_COOLDOWN": "0",
+        "JWKS_REFRESH_BACKOFF_BASE": "2.5",
+        "JWKS_REFRESH_MAX_RETRIES": "7",
         "DISCO_CACHE_TTL": "120",
         "JWKS_CACHE_MAX_ENTRIES": "8",
     }
@@ -112,6 +116,8 @@ def test_every_setting_is_converted_to_its_type(ca_file):
     assert cache_config_from_mapping(values) == CacheConfig(
         jwks_cache_ttl=600.0,
         jwks_kid_miss_cooldown=0.0,
+        jwks_refresh_backoff_base=2.5,
+        jwks_refresh_max_retries=7,
         discovery_cache_ttl=120.0,
         cache_max_entries=8,
     )
@@ -199,6 +205,8 @@ def test_prefix_applies_to_every_key_and_alias(ca_file):
             id="int-too-long",
         ),
         ("DISCO_CACHE_TTL", "60s", "must be a number"),
+        ("JWKS_REFRESH_BACKOFF_BASE", "1s", "must be a number"),
+        ("JWKS_REFRESH_MAX_RETRIES", "2.5", "must be an integer"),
     ],
 )
 def test_unconvertible_value_is_a_config_error(key, raw, message):
@@ -214,6 +222,8 @@ def test_unconvertible_value_is_a_config_error(key, raw, message):
         ("HTTP_TIMEOUT", "nan", "must be a finite number"),
         ("JWKS_CACHE_TTL", "1e400", "must be a finite number"),
         ("KID_MISS_REFRESH_COOLDOWN", "3601", "must be at most 3600"),
+        ("JWKS_REFRESH_BACKOFF_BASE", "121", "must be at most 120"),
+        ("JWKS_REFRESH_MAX_RETRIES", "11", "must be at most 10"),
         ("JWKS_CACHE_MAX_ENTRIES", "0", "must be at least 1"),
         ("SSL_CERT_FILE", "/no/such/ca.pem", "must be a path to a readable file"),
     ],

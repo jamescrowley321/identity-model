@@ -12,8 +12,10 @@ Discovery TTL resolution order:
 1. ``Cache-Control: max-age=N`` from the provider's discovery HTTP response
 2. ``CacheConfig.discovery_cache_ttl`` (default: 3600, 1 hour)
 
-Cache size and the kid-miss cooldown also come from the validation cache's
-:class:`~py_identity_model.core.config.CacheConfig`. Nothing here reads the
+Cache size, the kid-miss cooldown and the refresh backoff also come from the
+validation cache's
+:class:`~py_identity_model.core.config.CacheConfig`. The backoff applies to
+forced refreshes that fail or return an empty key set. Nothing here reads the
 environment.
 
 Cached documents are keyed by the fetching client's
@@ -32,6 +34,7 @@ from dataclasses import dataclass, field
 import json
 import os
 import re
+import secrets
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -77,6 +80,17 @@ MAX_KID_MISS_COOLDOWN_SECONDS: float = 3600.0
 # floor between those two — small enough that a real rotation propagates
 # within one cooldown window per process.
 DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS: float = 5.0
+
+# Backoff between forced JWKS downloads for one cache key while they keep
+# failing or returning an empty key set: the wait doubles from the base for up
+# to ``jwks_refresh_max_retries`` failures in a row, then settles at the
+# longer of the kid-miss cooldown and the last step. No step exceeds the
+# maximum.
+DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS: float = 1.0
+MIN_JWKS_REFRESH_BACKOFF_BASE_SECONDS: float = 0.0
+MAX_JWKS_REFRESH_BACKOFF_SECONDS: float = 120.0
+DEFAULT_JWKS_REFRESH_MAX_RETRIES: int = 3
+MAX_JWKS_REFRESH_MAX_RETRIES: int = 10
 
 # Caps the number of distinct (trust scope, jwks_uri) or (trust scope,
 # disco_address, policy) entries each of a validation cache's two caches holds
@@ -250,6 +264,114 @@ def should_attempt_kid_miss_refresh(
     if last is None:
         return True
     return (now - last) >= cooldown
+
+
+@dataclass(frozen=True)
+class JwksRefreshFailure:
+    """The last failed JWKS download for one cache key.
+
+    A forced refresh answered with an empty key set counts as failed too; its
+    ``response`` is then successful but has no keys.
+
+    ``consecutive`` is 1 for the first failure in a row, and ``retry_at`` is
+    the ``time.monotonic()`` value before which no new download is made.
+    """
+
+    response: JwksResponse
+    consecutive: int
+    retry_at: float
+
+
+def refresh_backoff_delay(
+    consecutive: int, config: CacheConfig, jitter: float
+) -> float:
+    """Seconds to wait after failure number *consecutive* (from 1).
+
+    *jitter* is in ``[0, 1)`` and lengthens the wait by up to half.
+    """
+
+    def step(number: int) -> float:
+        doubled = config.jwks_refresh_backoff_base * 2 ** (number - 1)
+        return min(doubled, MAX_JWKS_REFRESH_BACKOFF_SECONDS)
+
+    retries = config.jwks_refresh_max_retries
+    if consecutive <= retries:
+        ceiling = step(consecutive)
+    else:
+        last_step = step(retries) if retries else 0.0
+        ceiling = max(config.jwks_kid_miss_cooldown, last_step)
+    return ceiling * (1 + 0.5 * jitter)
+
+
+def refresh_jitter() -> float:
+    """A random jitter in ``[0, 1)`` for :func:`record_refresh_failure`."""
+    return secrets.SystemRandom().random()
+
+
+def shared_refresh_failure(
+    failure: JwksRefreshFailure | None,
+    seen_before_lock: JwksRefreshFailure | None,
+    now: float,
+) -> JwksResponse | None:
+    """The recorded response a caller takes instead of downloading, if any.
+
+    *seen_before_lock* is the record the caller read before waiting for the
+    fetch lock. A different record now means a download failed while it
+    waited, which it shares however short the backoff is. The two are
+    compared by identity, not by clock readings.
+    """
+    if failure is None:
+        return None
+    if failure is not seen_before_lock or now < failure.retry_at:
+        return failure.response
+    return None
+
+
+def record_refresh_failure(
+    failures: dict[JwksCacheKey, JwksRefreshFailure],
+    cache_key: JwksCacheKey,
+    response: JwksResponse,
+    config: CacheConfig,
+    jitter: float,
+) -> None:
+    """Record a failed or empty download for *cache_key*, timed from now.
+
+    Holds at most ``cache_max_entries`` records, dropping the least recently
+    recorded. The caller holds its JWKS write lock; the structure lock is
+    taken too because the async write lock is per event loop while the
+    records are shared by every loop (#397).
+    """
+    with _CACHE_STRUCTURE_LOCK:
+        previous = failures.pop(cache_key, None)
+        consecutive = previous.consecutive + 1 if previous else 1
+        failures[cache_key] = JwksRefreshFailure(
+            response=response,
+            consecutive=consecutive,
+            retry_at=time.monotonic()
+            + refresh_backoff_delay(consecutive, config, jitter),
+        )
+        while len(failures) > config.cache_max_entries:
+            del failures[next(iter(failures))]
+
+
+def forget_refresh_failure(
+    failures: dict[JwksCacheKey, JwksRefreshFailure], cache_key: JwksCacheKey
+) -> None:
+    """Drop the recorded failure for *cache_key*, if any, after a good download.
+
+    A good download is one that returned keys. Locked as in
+    :func:`record_refresh_failure`.
+    """
+    with _CACHE_STRUCTURE_LOCK:
+        failures.pop(cache_key, None)
+
+
+def jwks_entry_replaced(entry: JwksCacheEntry | None, checked: JwksResponse) -> bool:
+    """True when the cached set is no longer the *checked* one.
+
+    A missing entry counts: the checked set, or its replacement, was evicted.
+    """
+    return entry is None or entry.response is not checked
 
 
 def is_uncacheable(cache_control: str | None) -> bool:
@@ -621,26 +743,38 @@ def store_jwks_response(
 __all__ = [
     "DEFAULT_DISCO_CACHE_TTL_SECONDS",
     "DEFAULT_JWKS_CACHE_TTL_SECONDS",
+    "DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS",
+    "DEFAULT_JWKS_REFRESH_MAX_RETRIES",
     "DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS",
     "DEFAULT_MAX_CACHE_ENTRIES",
     "MAX_CACHE_TTL_SECONDS",
+    "MAX_JWKS_REFRESH_BACKOFF_SECONDS",
+    "MAX_JWKS_REFRESH_MAX_RETRIES",
     "MAX_KID_MISS_COOLDOWN_SECONDS",
     "MIN_CACHE_TTL_SECONDS",
+    "MIN_JWKS_REFRESH_BACKOFF_BASE_SECONDS",
     "MIN_KID_MISS_COOLDOWN_SECONDS",
     "DiscoCacheEntry",
     "JwksCacheEntry",
+    "JwksRefreshFailure",
     "KeyAlgorithmBindings",
     "PendingKeyBinding",
     "apply_disco_cache_outcome",
     "apply_jwks_cache_outcome",
     "clear_cache_locked",
+    "forget_refresh_failure",
     "is_cache_expired",
     "is_uncacheable",
     "is_uncacheable_for_jwks",
+    "jwks_entry_replaced",
     "parse_max_age",
     "pending_key_binding",
+    "record_refresh_failure",
+    "refresh_backoff_delay",
+    "refresh_jitter",
     "resolve_disco_ttl",
     "resolve_ttl",
+    "shared_refresh_failure",
     "should_attempt_kid_miss_refresh",
     "store_jwks_response",
     "touch_cache_entry",

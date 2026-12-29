@@ -254,6 +254,32 @@ def validate_url_scheme(
     )
 
 
+def _upstream_fetch_attempted(address: str, policy: DiscoveryPolicy) -> bool:
+    """Return ``True`` when an upstream fetch was actually attempted for *address*.
+
+    *address* is the URL fetched, or for discovery the issuer it is built
+    from: both share the scheme and host the check reads.
+
+    ``get_discovery_document`` / ``get_jwks`` short-circuit to an *unsuccessful*
+    response **before any network I/O** only when the pre-flight scheme check
+    (:func:`validate_url_scheme`) rejects the address. Every other unsuccessful
+    outcome — a ``429``/``5xx`` upstream response, a connection error/timeout —
+    followed a real network round trip.
+
+    Both users need those round trips *including the failed ones*, so neither
+    can gate on ``response.is_successful``. The fetch-volume counters report an
+    outage by them, and the refresh backoff holds back the next one. A
+    scheme-rejected request did no upstream work and says nothing about the
+    provider, so it is neither counted nor held against it. This re-parses the
+    same policy the fetch applied, with no side effects.
+    """
+    try:
+        validate_url_scheme(address, policy)
+    except ConfigurationException:
+        return False
+    return True
+
+
 __all__ = [
     "DiscoveryLocation",
     "DiscoveryPolicy",

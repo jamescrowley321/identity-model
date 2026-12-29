@@ -22,6 +22,8 @@ Cache settings (:func:`cache_config_from_mapping`, :func:`cache_config_from_env`
 
 - ``jwks_cache_ttl``: ``JWKS_CACHE_TTL``
 - ``jwks_kid_miss_cooldown``: ``KID_MISS_REFRESH_COOLDOWN``
+- ``jwks_refresh_backoff_base``: ``JWKS_REFRESH_BACKOFF_BASE``
+- ``jwks_refresh_max_retries``: ``JWKS_REFRESH_MAX_RETRIES``
 - ``discovery_cache_ttl``: ``DISCO_CACHE_TTL``
 - ``cache_max_entries``: ``JWKS_CACHE_MAX_ENTRIES``
 """
@@ -88,6 +90,8 @@ _HTTP_SETTINGS: tuple[_Setting, ...] = (
 _CACHE_SETTINGS: tuple[_Setting, ...] = (
     _setting("jwks_cache_ttl", "JWKS_CACHE_TTL", kind=float),
     _setting("jwks_kid_miss_cooldown", "KID_MISS_REFRESH_COOLDOWN", kind=float),
+    _setting("jwks_refresh_backoff_base", "JWKS_REFRESH_BACKOFF_BASE", kind=float),
+    _setting("jwks_refresh_max_retries", "JWKS_REFRESH_MAX_RETRIES", kind=int),
     _setting("discovery_cache_ttl", "DISCO_CACHE_TTL", kind=float),
     _setting("cache_max_entries", "JWKS_CACHE_MAX_ENTRIES", kind=int),
 )

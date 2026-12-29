@@ -14,7 +14,7 @@ HTTP client and a `CacheConfig` on a validation cache in Python, options in Go,
 client builder methods in Rust. Python's two configs split the table below:
 `HTTPConfig` holds `http_timeout`, the retry settings, `ca_bundle`,
 `jwks_max_size` and `jwks_max_keys`; `CacheConfig` holds the two TTLs,
-`jwks_kid_miss_cooldown` and `cache_max_entries`.
+`jwks_kid_miss_cooldown`, the JWKS refresh settings and `cache_max_entries`.
 
 Python's `py_identity_model.config_helpers` module (`http_config_from_env`,
 `http_config_from_mapping`, `cache_config_from_env`,
@@ -33,6 +33,8 @@ the library never imports or calls it, so it runs only when a caller calls it.
 | `jwks_max_keys` | `jwks.WithMaxKeys` | `JwksClientBuilder::max_keys` | count | `100` | `≥ 1` |
 | `jwks_cache_ttl` | `jwks.WithCacheTTL` | `JwksClientBuilder::cache_ttl` | seconds | `3600` | `60 – 86400` |
 | `jwks_kid_miss_cooldown` | `jwks.WithRefreshCooldown` | `JwksClientBuilder::refresh_cooldown` | seconds | `5` | `0 – 3600` |
+| `jwks_refresh_backoff_base` | none yet | none yet | seconds | `1` | `0 – 120` |
+| `jwks_refresh_max_retries` | none yet | none yet | count | `3` | `0 – 10` |
 | `discovery_cache_ttl` | `discovery.WithCacheTTL` | `DiscoveryClientBuilder::cache_ttl` | seconds | `3600` | `60 – 86400` |
 | `cache_max_entries` | `discovery.WithMaxCacheEntries`, `jwks.WithMaxCacheEntries` | `DiscoveryClientBuilder::max_cache_entries`, `JwksClientBuilder::max_cache_entries` | count | `64` | `≥ 1` |
 
@@ -50,6 +52,12 @@ Ranges are inclusive unless written `>`.
   no `Cache-Control: max-age` (see [Cache rules](#cache-rules)).
 - **`jwks_kid_miss_cooldown`**: the minimum time between JWKS refreshes
   triggered by an unknown `kid`. `0` disables the cooldown.
+- **`jwks_refresh_backoff_base`, `jwks_refresh_max_retries`**: the wait between
+  forced JWKS downloads that keep failing or returning an empty key set. The
+  base is the first wait. Max retries is how many failures in a row double it.
+  Python describes the full behaviour in
+  [Forced JWKS refreshes](../docs/performance.md#forced-jwks-refreshes). Go and
+  Rust do not have these settings yet.
 - **`cache_max_entries`**: one setting, applied separately to the JWKS cache
   and the discovery cache.
 - **Types**: Python takes seconds as `float`; Go takes `time.Duration`; Rust
@@ -109,6 +117,7 @@ land, Go and Rust differ from this page:
   as given.
 - There is no retry, no `ca_bundle`, and no `jwks_max_size` or
   `jwks_max_keys`. Discovery and JWKS response bodies have a fixed 1 MiB cap.
+- There is no JWKS refresh backoff.
 - They don't read `Cache-Control`. Every response is cached for the configured
   TTL, with no 60 – 86400 clamp.
 - Go has no client type: the `discovery` and `jwks` packages each use one
@@ -135,11 +144,12 @@ exactly one set of settings.
 - **Python:** HTTP clients only send requests and hold no cache. The discovery
   cache, the JWKS cache and the kid-miss cooldown live on a `ValidationCache` /
   `AsyncValidationCache`, which takes a `CacheConfig` and reads
-  `jwks_cache_ttl`, `discovery_cache_ttl`, `cache_max_entries` and
-  `jwks_kid_miss_cooldown` from it. Its state is private. The token validators
-  take `cache=`; without one they use the process-wide default cache, built
-  from `CacheConfig()`, whichever `http_client` is passed. The caller decides
-  how far a cache is shared by which cache it passes; the cache is never
+  `jwks_cache_ttl`, `discovery_cache_ttl`, `cache_max_entries`,
+  `jwks_kid_miss_cooldown` and the JWKS refresh settings from it. Its state is
+  private. The token validators take `cache=`; without one they use the
+  process-wide default cache, built from `CacheConfig()`, whichever
+  `http_client` is passed. The caller decides how far a cache is shared by
+  which cache it passes; the cache is never
   inside the HTTP client. The default cache and the default HTTP clients are rebuilt in a
   forked child.
 - **Go:** the `discovery` and `jwks` packages each have a client that holds its

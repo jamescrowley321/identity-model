@@ -33,6 +33,8 @@ from py_identity_model.core.http_utils import (
 from py_identity_model.core.jwks_cache import (
     DEFAULT_DISCO_CACHE_TTL_SECONDS,
     DEFAULT_JWKS_CACHE_TTL_SECONDS,
+    DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS,
+    DEFAULT_JWKS_REFRESH_MAX_RETRIES,
     DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS,
     DEFAULT_MAX_CACHE_ENTRIES,
 )
@@ -52,6 +54,8 @@ EXPECTED_HTTP_DEFAULTS = {
 EXPECTED_CACHE_DEFAULTS = {
     "jwks_cache_ttl": 3600.0,
     "jwks_kid_miss_cooldown": 5.0,
+    "jwks_refresh_backoff_base": 1.0,
+    "jwks_refresh_max_retries": 3,
     "discovery_cache_ttl": 3600.0,
     "cache_max_entries": 64,
 }
@@ -89,6 +93,8 @@ def test_defaults_match_the_current_readers():
     assert dataclasses.asdict(CacheConfig()) == {
         "jwks_cache_ttl": DEFAULT_JWKS_CACHE_TTL_SECONDS,
         "jwks_kid_miss_cooldown": DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS,
+        "jwks_refresh_backoff_base": DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS,
+        "jwks_refresh_max_retries": DEFAULT_JWKS_REFRESH_MAX_RETRIES,
         "discovery_cache_ttl": DEFAULT_DISCO_CACHE_TTL_SECONDS,
         "cache_max_entries": DEFAULT_MAX_CACHE_ENTRIES,
     }
@@ -108,6 +114,8 @@ def test_typed_values_override_defaults(tmp_path: Path):
     cache = CacheConfig(
         jwks_cache_ttl=60,
         jwks_kid_miss_cooldown=0,
+        jwks_refresh_backoff_base=0,
+        jwks_refresh_max_retries=0,
         discovery_cache_ttl=86400,
         cache_max_entries=1,
     )
@@ -122,6 +130,8 @@ def test_typed_values_override_defaults(tmp_path: Path):
     assert dataclasses.asdict(cache) == {
         "jwks_cache_ttl": 60,
         "jwks_kid_miss_cooldown": 0,
+        "jwks_refresh_backoff_base": 0,
+        "jwks_refresh_max_retries": 0,
         "discovery_cache_ttl": 86400,
         "cache_max_entries": 1,
     }
@@ -148,12 +158,16 @@ def test_upper_bounds_are_inclusive():
         jwks_cache_ttl=86400.0,
         discovery_cache_ttl=86400.0,
         jwks_kid_miss_cooldown=3600.0,
+        jwks_refresh_backoff_base=120.0,
+        jwks_refresh_max_retries=10,
     )
     assert dataclasses.asdict(cfg) == {
         **EXPECTED_CACHE_DEFAULTS,
         "jwks_cache_ttl": 86400.0,
         "discovery_cache_ttl": 86400.0,
         "jwks_kid_miss_cooldown": 3600.0,
+        "jwks_refresh_backoff_base": 120.0,
+        "jwks_refresh_max_retries": 10,
     }
 
 
@@ -175,6 +189,10 @@ def test_upper_bounds_are_inclusive():
         ("jwks_cache_ttl", 86400.1, "must be at most 86400"),
         ("jwks_kid_miss_cooldown", -0.1, "must be at least 0"),
         ("jwks_kid_miss_cooldown", 3600.1, "must be at most 3600"),
+        ("jwks_refresh_backoff_base", -0.1, "must be at least 0"),
+        ("jwks_refresh_backoff_base", 120.1, "must be at most 120"),
+        ("jwks_refresh_max_retries", -1, "must be at least 0"),
+        ("jwks_refresh_max_retries", 11, "must be at most 10"),
         ("discovery_cache_ttl", 59, "must be at least 60"),
         ("discovery_cache_ttl", 86401, "must be at most 86400"),
         ("cache_max_entries", 0, "must be at least 1"),
@@ -199,6 +217,7 @@ def test_out_of_range_value_is_rejected(setting, value, message):
         # A float is not an integer setting.
         ("jwks_max_keys", 2.0, "must be an integer"),
         ("cache_max_entries", 64.0, "must be an integer"),
+        ("jwks_refresh_max_retries", 3.0, "must be an integer"),
         ("http_timeout", math.nan, "must be a finite number"),
         ("jwks_cache_ttl", math.inf, "must be a finite number"),
         ("http_retry_base_delay", None, "must be a number"),

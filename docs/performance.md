@@ -20,8 +20,8 @@ cache stacks live in `sync/token_validation.py` and `aio/token_validation.py`.
 The caches live on a `ValidationCache` (sync) or `AsyncValidationCache`
 (async), never on an HTTP client: each cache object holds one discovery cache,
 one JWKS cache and one kid-miss cooldown map, and its own `CacheConfig` sets
-their TTLs, size and cooldown. HTTP clients only send requests, and their
-`HTTPConfig` has no cache settings.
+their TTLs, size, cooldown and refresh backoff. HTTP clients only send
+requests, and their `HTTPConfig` has no cache settings.
 
 ### What is cached
 
@@ -45,10 +45,9 @@ Both caches share the same policy machinery:
   miss issues exactly one upstream fetch; concurrent requests for the same URI
   wait on the stripe and then read the freshly-cached entry (a
   *double-checked* hit) rather than each hitting the network.
-- **Kid-miss cooldown.** If a JWT's `kid` is absent from the cached JWKS the
-  cache is treated as stale and a refresh is forced (OP key rotation). This is
-  rate-limited per-URI — default 5s (`CacheConfig.jwks_kid_miss_cooldown`) — so an attacker forging tokens with
-  random unknown kids cannot amplify inbound traffic into upstream JWKS fetches.
+- **Forced refresh.** If a JWT's `kid` is absent from the cached JWKS, or its
+  signature fails against the cached key, the JWKS may be downloaded again
+  (OP key rotation). See [Forced JWKS refreshes](#forced-jwks-refreshes).
 - **Per-event-loop locks (async).** The async write/fetch locks are keyed on
   the running event loop via `WeakKeyDictionary` (#399), so a test runner or
   embed that creates a new loop per scope does not hit
@@ -67,6 +66,46 @@ rebuilt in a forked child (gunicorn, uWSGI and `multiprocessing` workers), so
 workers never share a parent's cache state or connections. A cache or client
 you build yourself is not reset: build it after the fork, for example in the
 worker's startup hook.
+
+### Forced JWKS refreshes
+
+A token that fails against the cached keys can force a new download: its `kid`
+is not in the cached JWKS, or its signature does not verify. These forced
+downloads are shared and paced.
+
+**Sharing.** A burst of tokens that fail against the same cached keys shares
+one download. The async client shares it per event loop. A burst that names a
+newly published key can cause two: finding the key clears the cooldown, so a
+token that then fails its signature can download once more.
+
+**After a good download**, the kid-miss cooldown
+(`CacheConfig.jwks_kid_miss_cooldown`, default 5s) holds back the next one.
+The cooldown is cleared when the new keys satisfy the token that caused the
+download.
+
+**After a failed download**, or a `200` answer with an empty key set, the next
+forced download waits. For the n-th failure in a row:
+
+| Failure | Wait |
+|---|---|
+| n ≤ `jwks_refresh_max_retries` | `min(jwks_refresh_backoff_base * 2**(n-1), 120)` seconds |
+| later | the longer of `jwks_kid_miss_cooldown` and the last step above |
+
+- Up to 50% random jitter is added to each wait.
+- Retries continue at the later pace. They never stop for good.
+- A good, non-empty download resets the count.
+- `jwks_refresh_backoff_base` sets the first step. It is a `float` from 0 to
+  120, default 1.0.
+- `jwks_refresh_max_retries` sets how many failures in a row use the doubling
+  steps. It is an `int` from 0 to 10, default 3.
+
+No request sleeps for this wait. During it, a bad token is refused at once, and
+a token whose key is cached still validates. The wait applies only to forced
+downloads, not to the download made when the cache is empty or expired.
+
+The optional [config helpers](api/config.md#the-same-thing-with-a-helper) read
+the two settings from `JWKS_REFRESH_BACKOFF_BASE` and
+`JWKS_REFRESH_MAX_RETRIES`. The library itself reads no environment variables.
 
 ### Clearing Caches
 
@@ -118,7 +157,8 @@ Semantics:
   **miss** — request that had to fetch from upstream;
   **refresh** — a *forced* upstream JWKS re-fetch (kid-miss or
   signature-failure key-rotation recovery). A refresh that coalesces onto
-  another coroutine's in-flight fetch does no upstream work and is not counted.
+  another coroutine's in-flight fetch, or is held back by the backoff, does no
+  upstream work and is not counted.
 - Counters currently cover the **async** cache paths
   (`_get_disco_response` / `_get_cached_jwks` / `_refresh_jwks`). The sync
   stack uses the same TTL/LRU structure but is not yet instrumented.
