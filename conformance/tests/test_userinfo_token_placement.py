@@ -131,10 +131,10 @@ def test_authorize_keeps_the_placement_on_the_session(
                 {"userinfo_token_placement": "form_body", flag: "true"},
                 "userinfo_token_placement_unsupported",
             )
-            for flag in ("fapi2", "jarm", "mtls", "signed_request")
+            for flag in ("fapi2", "jarm", "signed_request")
         ),
     ],
-    ids=["unknown", "fapi2", "jarm", "mtls", "signed_request"],
+    ids=["unknown", "fapi2", "jarm", "signed_request"],
 )
 def test_a_placement_the_flow_cannot_use_is_refused(
     params: dict[str, str], error: str

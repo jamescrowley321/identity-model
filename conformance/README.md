@@ -120,6 +120,8 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `comprehensive-mtls-rp` | `configs/comprehensive-mtls-rp.json` | Comprehensive RP, `self_signed_tls_client_auth`: the token endpoint in `mtls_endpoint_aliases` |
 | `fapi2-rp` | `configs/fapi2-rp.json` | FAPI 2.0 Security Profile RP (PAR + PKCE S256 + private_key_jwt + DPoP + RFC 9207 `iss`) |
 | `fapi2-mtls-rp` | `configs/fapi2-mtls-rp.json` | FAPI 2.0 Security Profile RP, mTLS variant (`self_signed_tls_client_auth` + certificate-bound tokens) |
+| `fapi2-private-key-jwt-mtls-rp` | `configs/fapi2-private-key-jwt-mtls-rp.json` | FAPI 2.0 Security Profile RP, `private_key_jwt` + certificate-bound tokens |
+| `fapi2-mtls-dpop-rp` | `configs/fapi2-mtls-dpop-rp.json` | FAPI 2.0 Security Profile RP, `self_signed_tls_client_auth` + DPoP-bound tokens |
 | `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP (JARM signed authorization responses) |
 | `fastapi-basic-rp` | `configs/fastapi-basic-rp.json` | Basic RP regression for the fastapi-identity-model router (`--rp-url http://localhost:8889`) |
 | `fastapi-config-rp` | `configs/fastapi-config-rp.json` | Config RP regression for the fastapi-identity-model router |
@@ -129,7 +131,7 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `backchannel-logout-rp` | `configs/backchannel-logout-rp.json` | Back-Channel Logout RP |
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
-basic, five config, form-post, refresh-token and three comprehensive plans (`conformance` job), the three FAPI 2.0 plans
+basic, five config, form-post, refresh-token and three comprehensive plans (`conformance` job), the five FAPI 2.0 plans
 (`conformance-fapi2` job), the dynamic and two logout plans
 (`conformance-dynamic-logout` job, locally `make
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
@@ -156,7 +158,7 @@ other jobs' plans.
 | Job (`conformance.yml`) | Artifact | Files |
 |---|---|---|
 | `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp`, `comprehensive-mtls-rp`, `config-client-secret-post-rp`, `config-private-key-jwt-rp`, `config-tls-client-auth-rp`, `config-self-signed-tls-client-auth-rp` (`-latest.json` and `-report.zip`) |
-| `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-message-signing-rp` |
+| `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-private-key-jwt-mtls-rp`, `fapi2-mtls-dpop-rp`, `fapi2-message-signing-rp` |
 | `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
 | `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
 | `conformance-harness (go\|rust)` | `conformance-<harness>-results` | `<harness>-<plan>-latest.json` (not committed) |
@@ -439,9 +441,8 @@ python run_tests.py --plan fapi2-rp \
   --rp-logs-zip results/hosted/fapi2-rp-rp-logs.zip
 ```
 
-The conformance workflow runs all three FAPI 2.0 plans (`fapi2-rp`,
-`fapi2-mtls-rp`, `fapi2-message-signing-rp`) in full on every pull request, in
-the `conformance-fapi2` job.
+The conformance workflow runs all five FAPI 2.0 plans in full on every pull
+request, in the `conformance-fapi2` job.
 
 Variants, as pinned in `configs/`:
 
@@ -449,7 +450,36 @@ Variants, as pinned in `configs/`:
 |---|---|---|
 | `fapi2-rp` | `fapi2-security-profile-final-client-test-plan` | `client_auth_type=private_key_jwt`, `sender_constrain=dpop`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi` |
 | `fapi2-mtls-rp` | `fapi2-security-profile-final-client-test-plan` | `client_auth_type=mtls`, `sender_constrain=mtls`, `authorization_request_type=simple`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi` |
+| `fapi2-private-key-jwt-mtls-rp` | `fapi2-security-profile-final-client-test-plan` | as `fapi2-mtls-rp`, with `client_auth_type=private_key_jwt` |
+| `fapi2-mtls-dpop-rp` | `fapi2-security-profile-final-client-test-plan` | as `fapi2-mtls-rp`, with `sender_constrain=dpop` |
 | `fapi2-message-signing-rp` | `fapi2-message-signing-final-client-test-plan` | `client_auth_type=private_key_jwt`, `sender_constrain=dpop`, `authorization_request_type=simple`, `fapi_request_method=signed_non_repudiation`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi`, `fapi_response_mode=jarm` |
+
+The runner takes the client authentication and the sender constraint from the
+variant, so the RP and the suite cannot be set to different ones, and it fails a
+plan whose variant lacks a supported value for either. They decide where the RP
+presents its certificate:
+
+| Request | The certificate is presented when |
+|---|---|
+| PAR | `client_auth_type=mtls` |
+| Token | `client_auth_type=mtls` or `sender_constrain=mtls` |
+| UserInfo and the `accounts` resource | `sender_constrain=mtls` |
+
+The two DPoP plans run 23 modules. The two `sender_constrain=mtls` plans run 21,
+because the DPoP nonce and `DPoP` scheme modules do not apply.
+
+#### Not tested yet
+
+The suite also certifies these `plain_fapi` and client credentials variants. No
+plan here runs them:
+
+| Variant | Tracked in |
+|---|---|
+| Message Signing (`fapi_client_type=oidc`): every combination of client authentication, sender constraint, `fapi_request_method` and `fapi_response_mode` other than the one above. Unsigned with plain responses is the Security Profile, so it needs no plan | #1407 |
+| Message Signing with `authorization_request_type=rar` | #1408 |
+| `fapi_client_type=plain_oauth` | #1409 |
+| `fapi_profile=fapi_client_credentials_grant` | #1410 |
+| `grant_management=enabled` | not tracked: the library does not support Grant Management |
 
 The FAPI 2.0 plans are regression tests; the library holds no FAPI 2.0
 certification.

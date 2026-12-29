@@ -404,7 +404,7 @@ def test_a_client_secret_client_ignores_the_mtls_alias(
                 {"client_auth_method": SELF_SIGNED, flag: "true"},
                 "client_auth_method_unsupported",
             )
-            for flag in ("fapi2", "jarm", "mtls", "signed_request", "refresh")
+            for flag in ("fapi2", "jarm", "signed_request", "refresh")
         ),
     ],
     ids=lambda value: (
@@ -454,9 +454,9 @@ def test_the_method_is_the_plan_variants(method: str | None) -> None:
     assert config_client_auth_method(config, profile="comprehensive-rp") == method
 
 
-@pytest.mark.parametrize("flag", ["fapi2", "jarm", "mtls", "signed_request"])
+@pytest.mark.parametrize("flag", ["fapi2", "jarm", "signed_request"])
 def test_a_fapi_config_names_no_method(flag: str) -> None:
-    # Its variant has other values ("mtls"), and its own flags set the method.
+    # Its variant has other values ("mtls").
     config = _config("mtls", **{flag: True})
     assert config_client_auth_method(config, profile="fapi2-mtls-rp") is None
 

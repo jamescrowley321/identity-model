@@ -34,6 +34,8 @@ OIDF_RP_PLANS = [
     "config-rp",
     "fapi2-rp",
     "fapi2-mtls-rp",
+    "fapi2-private-key-jwt-mtls-rp",
+    "fapi2-mtls-dpop-rp",
     "fapi2-message-signing-rp",
     "dynamic-rp",
     "rpinitiated-logout-rp",
