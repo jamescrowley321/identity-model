@@ -760,6 +760,34 @@ class InvalidArgumentError(ConfigurationException):
         self.kind = kind
 
 
+class WeakClientSecretError(InvalidArgumentError):
+    """A client secret is too short to be the HMAC key for its algorithm.
+
+    OIDC Core 1.0 §3.1.3.7 step 8 / §10.1 make the UTF-8 octets of the
+    ``client_secret`` the key of a MAC-signed ID Token, and RFC 7518 §3.2
+    requires that key to be at least as long as the hash output: 256, 384 or
+    512 bits for HS256, HS384 or HS512. Raised when the key is built, before
+    any token is checked; ``argument`` is ``"client_secret"`` and ``kind``
+    :attr:`InvalidArgumentKind.INVALID_VALUE`.
+
+    Attributes:
+        algorithm: The HS* algorithm the secret was meant for.
+        bits: The secret's length in bits (8 per UTF-8 octet).
+        min_bits: The length the algorithm needs.
+    """
+
+    def __init__(self, algorithm: str, bits: int, min_bits: int) -> None:
+        super().__init__(
+            "client_secret",
+            InvalidArgumentKind.INVALID_VALUE,
+            f"client_secret is {bits} bits; {algorithm} needs at least "
+            f"{min_bits} (RFC 7518 §3.2)",
+        )
+        self.algorithm = algorithm
+        self.bits = bits
+        self.min_bits = min_bits
+
+
 class DPoPKeyErrorKind(Enum):
     """Why a DPoP key could not be used, set on :attr:`DPoPKeyError.kind`."""
 
@@ -989,6 +1017,7 @@ __all__ = [
     "UntrustedAudienceException",
     "UserInfoException",
     "ValidationException",
+    "WeakClientSecretError",
     "WeakKeyException",
     "WeakSigningKeyError",
 ]

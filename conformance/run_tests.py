@@ -678,12 +678,15 @@ def drive_rp_authorize(
     refresh: bool = False,
     prompt: str | None = None,
     max_age: int | None = None,
+    id_token_signed_response_alg: str | None = None,
 ) -> list[str]:
     """Hit the RP's /authorize endpoint to start an auth flow.
 
     ``prompt`` and ``max_age`` ride on the authorization request when set
     (OIDC Core §3.1.2.1); the form-post-error module requires ``prompt=none``
-    with ``max_age=0``.
+    with ``max_age=0``. ``id_token_signed_response_alg`` is the MAC algorithm
+    the client is registered with: the RP then verifies the ID Token with
+    ``client_secret`` (OIDC Core §3.1.3.7 step 8).
 
     The RP will redirect to the conformance suite's OP, which handles
     the entire flow and redirects back to /callback. We just need to
@@ -715,6 +718,8 @@ def drive_rp_authorize(
         params["prompt"] = prompt
     if max_age is not None:
         params["max_age"] = str(max_age)
+    if id_token_signed_response_alg is not None:
+        params["id_token_signed_response_alg"] = id_token_signed_response_alg
 
     # Follow all redirects through the full auth flow
     seen: list[httpx.Response] = []
@@ -1112,6 +1117,7 @@ def run_test_module(
     refresh: bool = False,
     prompt: str | None = None,
     max_age: int | None = None,
+    id_token_signed_response_alg: str | None = None,
 ) -> TestResult:
     """Execute a single conformance test module.
 
@@ -1252,6 +1258,7 @@ def run_test_module(
                 signed_request=signed_request,
                 prompt=prompt,
                 max_age=max_age,
+                id_token_signed_response_alg=id_token_signed_response_alg,
             )
             earlier.append(_fetch_rp_result(rp_base_url, module_id))
             # Wait briefly for the suite to rotate keys
@@ -1272,6 +1279,7 @@ def run_test_module(
                 signed_request=signed_request,
                 prompt=prompt,
                 max_age=max_age,
+                id_token_signed_response_alg=id_token_signed_response_alg,
             )
         else:
             # Standard auth flow (with optional userinfo skip)
@@ -1292,6 +1300,7 @@ def run_test_module(
                 refresh=refresh,
                 prompt=prompt,
                 max_age=max_age,
+                id_token_signed_response_alg=id_token_signed_response_alg,
             )
 
     # Poll until the test finishes
@@ -1471,6 +1480,7 @@ def run_plan(
 
     try:
         test_names = select_config_modules(test_names, config.get("modules"))
+        mac_algorithms = config_mac_algorithms(config, test_names, profile=profile)
     except ValueError as exc:
         logger.error("%s: %s", config_path, exc)
         sys.exit(1)
@@ -1523,6 +1533,7 @@ def run_plan(
             refresh=refresh,
             prompt=prompt,
             max_age=max_age,
+            id_token_signed_response_alg=mac_algorithms.get(test_name),
         )
         results.append(result)
 
@@ -1553,6 +1564,53 @@ def config_authorize_params(
             f"config 'prompt' / 'max_age' are not sent by the logout flow ({profile})"
         )
     return prompt, max_age
+
+
+def config_mac_algorithms(
+    config: dict, test_names: list[str], *, profile: str
+) -> dict[str, str]:
+    """The MAC ``id_token_signed_response_alg`` each module registers, if any.
+
+    The suite registers the client with its own algorithm per module, whatever
+    the plan config says: ``oidcc-client-test-invalid-sig-hs256`` uses HS256 and
+    signs the ID Token with the client secret, while the other modules of the
+    same plan use the OP's published keys. The config's
+    ``module_id_token_signed_response_alg`` therefore maps a module name to the
+    algorithm. The RP checks the algorithm and the secret's length. A malformed
+    map, a module the plan does not run, or a flow that would drop the algorithm
+    (a logout profile, or a module that sends no authorization request) raises
+    ``ValueError``.
+    """
+    algorithms = config.get("module_id_token_signed_response_alg")
+    if algorithms is None:
+        return {}
+    if not isinstance(algorithms, dict) or not all(
+        isinstance(alg, str) for alg in algorithms.values()
+    ):
+        raise ValueError(
+            "config 'module_id_token_signed_response_alg' must map module names "
+            "to algorithms"
+        )
+    if profile in LOGOUT_PROFILES:
+        raise ValueError(
+            "config 'module_id_token_signed_response_alg' is not used by the "
+            f"logout flow ({profile})"
+        )
+    absent = sorted(set(algorithms) - set(test_names))
+    if absent:
+        raise ValueError(
+            "config 'module_id_token_signed_response_alg' names modules this "
+            "plan does not run: " + ", ".join(absent)
+        )
+    no_id_token = sorted(
+        set(algorithms) & (DISCOVERY_ONLY_TESTS | DYNAMIC_REGISTER_ONLY_TESTS)
+    )
+    if no_id_token:
+        raise ValueError(
+            "config 'module_id_token_signed_response_alg' names modules that "
+            "send no authorization request: " + ", ".join(no_id_token)
+        )
+    return algorithms
 
 
 def select_config_modules(test_names: list[str], modules: object) -> list[str]:

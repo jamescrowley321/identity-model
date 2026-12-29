@@ -4,6 +4,7 @@ Provides both synchronous and asynchronous APIs for OpenID Connect operations.
 """
 
 from .core.cache_metrics import CacheCounters, get_cache_counters
+from .core.client_secret_key import ClientSecretKey
 from .core.config import (
     CacheConfig,
     ClientAuthMethod,
@@ -71,6 +72,7 @@ from .exceptions import (
     UntrustedAudienceException,
     UserInfoException,
     ValidationException,
+    WeakClientSecretError,
     WeakKeyException,
     WeakSigningKeyError,
 )
@@ -269,6 +271,7 @@ __all__ = [
     "ClientReadRequest",
     "ClientRegistrationRequest",
     "ClientRegistrationResponse",
+    "ClientSecretKey",
     "ClientUpdateRequest",
     "ConfigError",
     "ConfigIssue",
@@ -389,6 +392,7 @@ __all__ = [
     "UserInfoResponse",
     "ValidationCache",
     "ValidationException",
+    "WeakClientSecretError",
     "WeakKeyException",
     "WeakSigningKeyError",
     "build_authorization_url",

@@ -15,6 +15,10 @@ import time
 from typing import TYPE_CHECKING
 
 from ..core.cache_metrics import get_cache_counters
+from ..core.client_secret_key import (
+    ClientSecretKey,
+    client_secret_validation_config,
+)
 from ..core.discovery_policy import (
     DiscoveryPolicy,
     _upstream_fetch_attempted,
@@ -597,6 +601,28 @@ async def validate_token(
     return claims
 
 
+async def _validate_mac_signed_jwt(  # the discovery inputs plus the key
+    jwt: str,
+    token_validation_config: TokenValidationConfig,
+    client_secret_key: ClientSecretKey,
+    issuer: str | None,
+    client: AsyncHTTPClient,
+    policy: DiscoveryPolicy,
+    cache: AsyncValidationCache,
+) -> dict:
+    """Verify a MAC-signed ID Token with the client secret (OIDC Core §3.1.3.7 step 8).
+
+    Discovery supplies the issuer ``iss`` must equal; the JWK Set is not
+    fetched, so no OP key can verify the token (RFC 8725 §3.1).
+    """
+    disco_doc_response = await _get_disco_response(issuer, policy, client, cache)
+    validate_disco_response(disco_doc_response)
+    resolved_config = client_secret_validation_config(
+        token_validation_config, client_secret_key, disco_doc_response.issuer
+    )
+    return decode_with_config(jwt, resolved_config)
+
+
 async def _validate_jwt_without_binding(
     jwt: str,
     token_validation_config: TokenValidationConfig,
@@ -605,6 +631,7 @@ async def _validate_jwt_without_binding(
     *,
     cache: AsyncValidationCache | None,
     access_token: bool = False,
+    client_secret_key: ClientSecretKey | None = None,
     reject_kind: Callable[[dict], None] | None = None,
 ) -> tuple[dict, PendingKeyBinding]:
     """Validate a JWT without checking its sender constraint.
@@ -619,6 +646,11 @@ async def _validate_jwt_without_binding(
     checked against. ID Tokens and Logout Tokens check their own required
     claims and are always checked against the discovery issuer.
 
+    With *client_secret_key* (an ID Token MAC-signed with the client secret,
+    OIDC Core §3.1.3.7 step 8), the JWT is verified with that key and its
+    registered algorithm alone; discovery, when on, supplies only the issuer
+    and the JWK Set is never fetched.
+
     *reject_kind* refuses verified claims that belong to another kind of JWT
     (RFC 8725 §3.12). It runs before the caller's ``claims_validator``, which
     must not see such a token.
@@ -627,6 +659,13 @@ async def _validate_jwt_without_binding(
     public entry point commits after its own last check, so a token any check
     refuses binds nothing.
     """
+    if client_secret_key is not None and not token_validation_config.perform_disco:
+        # Manual mode: the key and its algorithm make an ordinary manual config.
+        token_validation_config = client_secret_validation_config(
+            token_validation_config,
+            client_secret_key,
+            token_validation_config.issuer,
+        )
     log_validation_start(jwt, token_validation_config)
     validate_token_config(token_validation_config)
 
@@ -640,6 +679,21 @@ async def _validate_jwt_without_binding(
         # lives, so check here: a closed client must not keep validating.
         client.ensure_open()
         cache = _resolve_cache(cache)
+        if client_secret_key is not None:
+            decoded_token = await _validate_mac_signed_jwt(
+                jwt,
+                token_validation_config,
+                client_secret_key,
+                issuer,
+                client,
+                policy,
+                cache,
+            )
+            if reject_kind is not None:
+                reject_kind(decoded_token)
+            await validate_async_claims(decoded_token, token_validation_config)
+            log_validation_success(decoded_token)
+            return decoded_token, PendingKeyBinding()
         (
             key_dict,
             alg,

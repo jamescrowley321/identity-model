@@ -23,11 +23,14 @@ import jwt as pyjwt
 import pytest
 
 from py_identity_model import (
+    ClientSecretKey,
     TokenValidationConfig,
     validate_id_token,
 )
+from py_identity_model.aio import validate_id_token as aio_validate_id_token
 from py_identity_model.exceptions import (
     IdTokenValidationException,
+    SignatureVerificationException,
     TokenValidationErrorKind,
     TokenValidationException,
 )
@@ -43,6 +46,12 @@ pytestmark = pytest.mark.integration
 # bindings on a real token.
 _LIVE_NONCE = "live-id-token-nonce-9f83c1"
 _LIVE_MAX_AGE = 3600
+
+# Client registered in the node-oidc-provider fixture (provider.js) with
+# ``id_token_signed_response_alg: HS256``. Test-only credentials for a
+# disposable local provider.
+_HS256_CLIENT_ID = "test-hs256-id-token"
+_HS256_CLIENT_SECRET = "test-hs256-id-token-secret-of-32-octets-or-more"
 
 
 def _decode_unverified(id_token: str) -> dict:
@@ -316,3 +325,114 @@ class TestValidateIdTokenLive:
                     access_token=access_token,
                     nonce=id_token_flow["nonce"],
                 )
+
+
+@pytest.fixture(scope="session")
+def hs256_id_token(is_node_oidc_fixture, discovery_document) -> str:
+    """A live ID Token the OP MAC-signed with the client secret."""
+    if not is_node_oidc_fixture:
+        pytest.skip("the HS256 ID Token client is only registered in node-oidc")
+    result = perform_auth_code_flow(
+        discovery=discovery_document,
+        client_id=_HS256_CLIENT_ID,
+        redirect_uri="http://localhost:8080/callback",
+        config=AuthCodeFlowConfig(
+            client_secret=_HS256_CLIENT_SECRET,
+            scope="openid profile email",
+            nonce=_LIVE_NONCE,
+        ),
+    )
+    response = result["token_response"]
+    assert response.is_successful is True, response.error
+    id_token = response.token["id_token"]
+    assert pyjwt.get_unverified_header(id_token)["alg"] == "HS256"
+    return id_token
+
+
+class TestMacSignedIdTokenLive:
+    """A live HS256 ID Token and the client secret (OIDC Core §3.1.3.7 step 8)."""
+
+    def test_client_secret_verifies_the_live_token(
+        self, hs256_id_token, issuer, require_https
+    ):
+        claims = validate_id_token(
+            hs256_id_token,
+            _config_for(_HS256_CLIENT_ID, issuer, require_https),
+            issuer=issuer,
+            nonce=_LIVE_NONCE,
+            client_secret_key=ClientSecretKey(_HS256_CLIENT_SECRET, "HS256"),
+        )
+
+        assert claims == _decode_unverified(hs256_id_token)
+        assert claims["aud"] == _HS256_CLIENT_ID
+
+    def test_another_secret_is_a_signature_failure(
+        self, hs256_id_token, issuer, require_https
+    ):
+        with pytest.raises(SignatureVerificationException) as exc_info:
+            validate_id_token(
+                hs256_id_token,
+                _config_for(_HS256_CLIENT_ID, issuer, require_https),
+                issuer=issuer,
+                nonce=_LIVE_NONCE,
+                client_secret_key=ClientSecretKey("x" * 32, "HS256"),
+            )
+        assert exc_info.value.validation_kind is TokenValidationErrorKind.SIGNATURE
+
+    def test_without_the_opt_in_the_live_token_is_refused(
+        self, hs256_id_token, issuer, require_https
+    ):
+        with pytest.raises(TokenValidationException) as exc_info:
+            validate_id_token(
+                hs256_id_token,
+                _config_for(_HS256_CLIENT_ID, issuer, require_https),
+                issuer=issuer,
+                nonce=_LIVE_NONCE,
+            )
+        assert exc_info.value.validation_kind is TokenValidationErrorKind.KEY_SELECTION
+
+
+class TestAsyncMacSignedIdTokenLive:
+    """The same live HS256 ID Token through the async API."""
+
+    @pytest.mark.asyncio
+    async def test_client_secret_verifies_the_live_token(
+        self, hs256_id_token, issuer, require_https
+    ):
+        claims = await aio_validate_id_token(
+            hs256_id_token,
+            _config_for(_HS256_CLIENT_ID, issuer, require_https),
+            issuer=issuer,
+            nonce=_LIVE_NONCE,
+            client_secret_key=ClientSecretKey(_HS256_CLIENT_SECRET, "HS256"),
+        )
+
+        assert claims == _decode_unverified(hs256_id_token)
+        assert claims["aud"] == _HS256_CLIENT_ID
+
+    @pytest.mark.asyncio
+    async def test_another_secret_is_a_signature_failure(
+        self, hs256_id_token, issuer, require_https
+    ):
+        with pytest.raises(SignatureVerificationException) as exc_info:
+            await aio_validate_id_token(
+                hs256_id_token,
+                _config_for(_HS256_CLIENT_ID, issuer, require_https),
+                issuer=issuer,
+                nonce=_LIVE_NONCE,
+                client_secret_key=ClientSecretKey("x" * 32, "HS256"),
+            )
+        assert exc_info.value.validation_kind is TokenValidationErrorKind.SIGNATURE
+
+    @pytest.mark.asyncio
+    async def test_without_the_opt_in_the_live_token_is_refused(
+        self, hs256_id_token, issuer, require_https
+    ):
+        with pytest.raises(TokenValidationException) as exc_info:
+            await aio_validate_id_token(
+                hs256_id_token,
+                _config_for(_HS256_CLIENT_ID, issuer, require_https),
+                issuer=issuer,
+                nonce=_LIVE_NONCE,
+            )
+        assert exc_info.value.validation_kind is TokenValidationErrorKind.KEY_SELECTION

@@ -92,6 +92,20 @@ async function startProvider() {
         token_endpoint_auth_method: "client_secret_basic",
       },
       {
+        // ID Tokens MAC-signed with the client_secret (OIDC Core 1.0
+        // §3.1.3.7 step 8), used by
+        // src/tests/integration/test_id_token_validation.py. HS256 needs a
+        // secret of at least 32 octets (RFC 7518 §3.2).
+        client_id: "test-hs256-id-token",
+        client_secret: "test-hs256-id-token-secret-of-32-octets-or-more",
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        redirect_uris: ["http://localhost:8080/callback"],
+        scope: "openid profile email",
+        token_endpoint_auth_method: "client_secret_basic",
+        id_token_signed_response_alg: "HS256",
+      },
+      {
         // Public client for pure PKCE testing (no client_secret)
         client_id: "test-pkce-public",
         grant_types: ["authorization_code", "refresh_token"],
@@ -313,6 +327,8 @@ async function startProvider() {
 
     // JWA algorithms — explicit for JAR and DPoP test coverage
     enabledJWA: {
+      // HS256 is off by default; test-hs256-id-token registers it.
+      idTokenSigningAlgValues: ["RS256", "ES256", "HS256"],
       authorizationSigningAlgValues: ["RS256", "ES256"],
       requestObjectSigningAlgValues: ["RS256", "ES256"],
       // PS256 and EdDSA: the FAPI 2.0 §5.4.1 DPoP algorithms besides ES256.

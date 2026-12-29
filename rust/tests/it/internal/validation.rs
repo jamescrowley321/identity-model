@@ -112,6 +112,10 @@ struct TokenSpec {
     /// vector can carry a non-numeric exp/nbf/iat (JWT-020).
     #[serde(default)]
     literal_claims: Map<String, Value>,
+    /// The secret whose UTF-8 octets MAC the token (JWT-021, not run yet).
+    #[allow(dead_code)]
+    #[serde(default)]
+    client_secret: String,
 }
 
 #[derive(Deserialize)]
@@ -132,6 +136,10 @@ struct VectorOptions {
     required_claims: Vec<String>,
     #[serde(default)]
     allowed_algorithms: Vec<String>,
+    /// The client secret and registered algorithm (JWT-021, not run yet).
+    #[allow(dead_code)]
+    #[serde(default)]
+    client_secret_key: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -291,7 +299,10 @@ fn resolve_verification_key(token: &str, jwks: &JsonWebKeySet) -> JsonWebKey {
 /// Validation case ids Rust does not implement yet, each with the issue that
 /// tracks it. They are skipped by name, never silently, and left out of the
 /// coverage check.
-const UNIMPLEMENTED_CASES: &[(&str, &str)] = &[];
+const UNIMPLEMENTED_CASES: &[(&str, &str)] = &[(
+    "JWT-021",
+    "MAC-signed ID Token with the client secret (OIDC Core §3.1.3.7 step 8): #1358",
+)];
 
 fn unimplemented_reason(case_id: &str) -> Option<&'static str> {
     UNIMPLEMENTED_CASES

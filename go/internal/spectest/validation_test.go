@@ -30,7 +30,9 @@ var fallbackNow = time.Unix(1_700_000_000, 0).UTC()
 // unimplementedValidationCases are validation case ids Go does not implement
 // yet, each with the issue that tracks it. They are skipped by name, never
 // silently, and left out of the coverage check.
-var unimplementedValidationCases = map[string]string{}
+var unimplementedValidationCases = map[string]string{
+	"JWT-021": "MAC-signed ID Token with the client secret (OIDC Core §3.1.3.7 step 8): #1358",
+}
 
 // TestValidationSpec drives every vector in validation.json against the
 // Go jwt.Validate implementation, and asserts full coverage of the capability's

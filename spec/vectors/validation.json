@@ -2,7 +2,7 @@
   "capability": "validation",
   "spec": "RFC 7519 (JWT), RFC 7515 (JWS), OIDC Core 1.0 §3.1.3.7",
   "spec_url": "https://www.rfc-editor.org/rfc/rfc7519",
-  "notes": "Vectors are language-neutral: `error` values are canonical codes (malformed, alg_none, unsupported_alg, signature, key_conversion, weak_key, claim_validation, token_type) that each language executor maps to its own error type. Time claims (exp/nbf/iat) are duration strings relative to options.now so minted tokens stay fresh. `literal_claims` are emitted verbatim (no duration resolution) and override `claims`, so a vector can carry a non-numeric exp/nbf/iat (JWT-020). `header_typ` sets the JWS typ header (default JWT). Expected outcomes follow the behaviour of the OIDF-certified py-identity-model reference. JWT-004 is retired and not reused: a nonce is an ID Token rule, not a base-validation option, so its cases live in id-token.json (IDT-005 and the other ID Token nonce cases). A vector with no `allowed_algorithms` runs under each library's default allowlist: RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Rust omits ES512).",
+  "notes": "Vectors are language-neutral: `error` values are canonical codes (malformed, alg_none, unsupported_alg, signature, key_conversion, weak_key, claim_validation, token_type, weak_client_secret) that each language executor maps to its own error type. Time claims (exp/nbf/iat) are duration strings relative to options.now so minted tokens stay fresh. `literal_claims` are emitted verbatim (no duration resolution) and override `claims`, so a vector can carry a non-numeric exp/nbf/iat (JWT-020). `header_typ` sets the JWS typ header (default JWT). Expected outcomes follow the behaviour of the OIDF-certified py-identity-model reference. JWT-004 is retired and not reused: a nonce is an ID Token rule, not a base-validation option, so its cases live in id-token.json (IDT-005 and the other ID Token nonce cases). A vector with no `allowed_algorithms` runs under each library's default allowlist: RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Rust omits ES512). `options.client_secret_key` (`client_secret`, `algorithm`) verifies with the client secret as the HMAC key (OIDC Core §3.1.3.7 step 8) instead of the fixture key set; `token.signing_key: client_secret` MACs the token with `token.client_secret` (JWT-021).",
   "tests": [
     {
       "id": "JWT-001",
@@ -588,6 +588,160 @@
           },
           "options": {"now": "2023-11-14T22:13:20Z", "expected_audience": "test-client"},
           "expect": {"outcome": "reject", "error": "claim_validation", "claim": "nbf"}
+        }
+      ]
+    },
+    {
+      "id": "JWT-021",
+      "title": "Verify a MAC-signed ID Token with the client secret",
+      "given": "A client that registered a MAC-based id_token_signed_response_alg (HS256, HS384 or HS512) and a JWT MAC-signed by the OP",
+      "when": "The token is validated with the client secret as the key",
+      "then": "The key is the octets of the UTF-8 client_secret and only the registered algorithm is accepted: a MAC made with that secret verifies, any other MAC is a signature failure, another algorithm (another HS* or an asymmetric one) is an unsupported algorithm, and a secret shorter than the hash output is refused before any token is checked (weak_client_secret)",
+      "references": [
+        "OIDC Core 1.0 §3.1.3.7 step 8",
+        "OIDC Core 1.0 §10.1",
+        "OIDC Dynamic Client Registration 1.0 §2",
+        "RFC 7518 §3.2",
+        "RFC 8725 §3.1"
+      ],
+      "vectors": [
+        {
+          "name": "hs256-client-secret-accepted",
+          "token": {
+            "signing_key": "client_secret",
+            "alg": "HS256",
+            "claims": {
+              "iss": "https://issuer.example.com",
+              "sub": "user-123",
+              "aud": "test-client",
+              "exp": "1h",
+              "iat": "-1m"
+            },
+            "client_secret": "client-secret-with-at-least-32-octets"
+          },
+          "options": {
+            "now": "2023-11-14T22:13:20Z",
+            "expected_audience": "test-client",
+            "client_secret_key": {
+              "client_secret": "client-secret-with-at-least-32-octets",
+              "algorithm": "HS256"
+            }
+          },
+          "expect": {
+            "outcome": "accept",
+            "claims": {
+              "iss": "https://issuer.example.com",
+              "sub": "user-123",
+              "aud": "test-client"
+            }
+          }
+        },
+        {
+          "name": "other-secret-signature-rejected",
+          "token": {
+            "signing_key": "client_secret",
+            "alg": "HS256",
+            "claims": {
+              "iss": "https://issuer.example.com",
+              "sub": "user-123",
+              "aud": "test-client",
+              "exp": "1h",
+              "iat": "-1m"
+            },
+            "client_secret": "another-client-secret-of-32-octets!!"
+          },
+          "options": {
+            "now": "2023-11-14T22:13:20Z",
+            "expected_audience": "test-client",
+            "client_secret_key": {
+              "client_secret": "client-secret-with-at-least-32-octets",
+              "algorithm": "HS256"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "signature"
+          }
+        },
+        {
+          "name": "unregistered-hs384-rejected",
+          "token": {
+            "signing_key": "client_secret",
+            "alg": "HS384",
+            "claims": {
+              "iss": "https://issuer.example.com",
+              "sub": "user-123",
+              "aud": "test-client",
+              "exp": "1h",
+              "iat": "-1m"
+            },
+            "client_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          "options": {
+            "now": "2023-11-14T22:13:20Z",
+            "expected_audience": "test-client",
+            "client_secret_key": {
+              "client_secret": "client-secret-with-at-least-32-octets",
+              "algorithm": "HS256"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "unsupported_alg"
+          }
+        },
+        {
+          "name": "asymmetric-rs256-rejected",
+          "token": {
+            "signing_key": "fixture",
+            "alg": "RS256",
+            "claims": {
+              "iss": "https://issuer.example.com",
+              "sub": "user-123",
+              "aud": "test-client",
+              "exp": "1h",
+              "iat": "-1m"
+            }
+          },
+          "options": {
+            "now": "2023-11-14T22:13:20Z",
+            "expected_audience": "test-client",
+            "client_secret_key": {
+              "client_secret": "client-secret-with-at-least-32-octets",
+              "algorithm": "HS256"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "unsupported_alg"
+          }
+        },
+        {
+          "name": "short-secret-refused",
+          "token": {
+            "signing_key": "client_secret",
+            "alg": "HS256",
+            "claims": {
+              "iss": "https://issuer.example.com",
+              "sub": "user-123",
+              "aud": "test-client",
+              "exp": "1h",
+              "iat": "-1m"
+            },
+            "client_secret": "client-secret-with-at-least-32-octets"
+          },
+          "options": {
+            "now": "2023-11-14T22:13:20Z",
+            "expected_audience": "test-client",
+            "client_secret_key": {
+              "client_secret": "conformance-rp-secret",
+              "algorithm": "HS256"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "weak_client_secret"
+          }
         }
       ]
     }

@@ -91,6 +91,9 @@ type TokenSpec struct {
 	// LiteralClaims are emitted verbatim, with no duration resolution, and
 	// override Claims — so a vector can carry a non-numeric exp/nbf/iat.
 	LiteralClaims map[string]any `json:"literal_claims,omitempty"`
+	// ClientSecret is the secret whose UTF-8 octets MAC the token when
+	// SigningKey is "client_secret" (JWT-021, not run yet).
+	ClientSecret string `json:"client_secret,omitempty"`
 }
 
 // Options mirrors the language-neutral validation options.
@@ -101,6 +104,15 @@ type Options struct {
 	ClockSkew         string   `json:"clock_skew,omitempty"`
 	RequiredClaims    []string `json:"required_claims,omitempty"`
 	AllowedAlgorithms []string `json:"allowed_algorithms,omitempty"`
+	// ClientSecretKey verifies a MAC-signed ID Token (JWT-021, not run yet).
+	ClientSecretKey *ClientSecretKey `json:"client_secret_key,omitempty"`
+}
+
+// ClientSecretKey is a client secret and the id_token_signed_response_alg the
+// client registered.
+type ClientSecretKey struct {
+	ClientSecret string `json:"client_secret"`
+	Algorithm    string `json:"algorithm"`
 }
 
 // Expect is the asserted outcome of validating the token.

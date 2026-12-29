@@ -40,6 +40,7 @@ from py_identity_model import (
     AuthorizeCallbackValidationResult,
     ClientAuthMethod,
     ClientRegistrationRequest,
+    ClientSecretKey,
     DiscoveryDocumentRequest,
     DiscoveryDocumentResponse,
     DiscoveryErrorKind,
@@ -87,6 +88,7 @@ from py_identity_model.core.parsers import (
 )
 from py_identity_model.exceptions import (
     ConfigurationException,
+    InvalidArgumentError,
     JarmValidationException,
     LogoutStateValidationException,
     LogoutTokenValidationException,
@@ -322,6 +324,10 @@ class AuthSession:
     # Token from the code exchange is validated with it, so the library
     # checks auth_time (§3.1.3.7 step 12).
     max_age: int | None = None
+    # Set when the client registered a MAC-based id_token_signed_response_alg:
+    # the ID Token is then verified with the client secret instead of the OP's
+    # published keys (OIDC Core §3.1.3.7 step 8).
+    client_secret_key: ClientSecretKey | None = None
     # Results populated after callback
     result: dict = field(default_factory=dict)
 
@@ -809,6 +815,12 @@ def authorize(
         description="OIDC Core §3.1.2.1 max_age (seconds) to send on the "
         "authorization request",
     ),
+    id_token_signed_response_alg: str | None = Query(
+        None,
+        description="The MAC algorithm (HS256, HS384 or HS512) the client "
+        "registered for its ID Tokens: they are verified with client_secret "
+        "(OIDC Core §3.1.3.7 step 8). Omit it for the OP's published keys",
+    ),
 ) -> RedirectResponse | JSONResponse:
     """Build an authorization URL and redirect to the OP.
 
@@ -861,6 +873,33 @@ def authorize(
     # the secret from the remembered registration when the client_id matches.
     if _registered_client and client_id == _registered_client.get("client_id"):
         client_secret = _registered_client.get("client_secret", "") or client_secret
+
+    client_secret_key: ClientSecretKey | None = None
+    if id_token_signed_response_alg is not None:
+        # A FAPI 2.0 session has no client secret and accepts PS256, ES256 and
+        # EdDSA only (Security Profile §5.4.1), so refuse the combination
+        # rather than drop the algorithm.
+        if "true" in {
+            fapi2.lower(),
+            jarm.lower(),
+            mtls.lower(),
+            signed_request.lower(),
+        }:
+            return _fapi2_rejected(
+                issuer,
+                test_id,
+                "id_token_alg_unsupported",
+                "id_token_signed_response_alg is not used with fapi2, jarm, "
+                "mtls or signed_request",
+            )
+        try:
+            client_secret_key = ClientSecretKey(
+                client_secret, id_token_signed_response_alg
+            )
+        except InvalidArgumentError as exc:
+            return _fapi2_rejected(
+                issuer, test_id, "invalid_client_secret_key", exc.message
+            )
 
     # Fetch discovery document for this issuer
     try:
@@ -1042,6 +1081,7 @@ def authorize(
         profile=profile,
         refresh=refresh.lower() == "true",
         max_age=max_age,
+        client_secret_key=client_secret_key,
     )
     sessions[state] = session
     if test_id:
@@ -1749,6 +1789,7 @@ def _handle_callback(request_url: str) -> HTMLResponse | JSONResponse:
                 issuer=session.issuer,
                 nonce=session.nonce or None,
                 max_age=session.max_age,
+                client_secret_key=session.client_secret_key,
             )
         except PyIdentityModelException as exc:
             return _reject_id_token(session, exc, "id_token")
@@ -1908,6 +1949,7 @@ def _refresh_tokens(
                 issuer=session.issuer,
                 nonce=RefreshNonce(session.nonce) if session.nonce else None,
                 original_claims=original_claims,
+                client_secret_key=session.client_secret_key,
                 # No max_age: it bounds the original authentication, already
                 # checked on the original ID Token, and §12.2 lets a refreshed
                 # token omit auth_time.
