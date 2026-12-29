@@ -139,6 +139,15 @@ jobs:
             --output conformance/results/comprehensive-form-post-rp-latest.json \
             --verbose
 
+      # The client authenticates with a self-signed certificate at the token
+      # endpoint in mtls_endpoint_aliases (RFC 8705 §5), outside FAPI 2.0.
+      - name: Run Comprehensive mTLS RP conformance tests
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan comprehensive-mtls-rp \
+            --output conformance/results/comprehensive-mtls-rp-latest.json \
+            --verbose
+
       - name: Export HTML results and logs
         if: always()
         run: |
@@ -147,7 +156,7 @@ jobs:
           # Export HTML results for each plan this job ran that produced
           # results. Name the plans: the checkout holds every plan's committed
           # evidence (#1082).
-          for PLAN_NAME in basic-rp config-rp form-post-basic-rp refresh-token-rp comprehensive-rp comprehensive-form-post-rp; do
+          for PLAN_NAME in basic-rp config-rp form-post-basic-rp refresh-token-rp comprehensive-rp comprehensive-form-post-rp comprehensive-mtls-rp; do
             RESULTS_FILE="conformance/results/${PLAN_NAME}-latest.json"
             [ -f "$RESULTS_FILE" ] || continue
             PLAN_ID=$(python3 -c "
@@ -185,12 +194,14 @@ jobs:
             conformance/results/refresh-token-rp-latest.json
             conformance/results/comprehensive-rp-latest.json
             conformance/results/comprehensive-form-post-rp-latest.json
+            conformance/results/comprehensive-mtls-rp-latest.json
             conformance/results/basic-rp-report.zip
             conformance/results/config-rp-report.zip
             conformance/results/form-post-basic-rp-report.zip
             conformance/results/refresh-token-rp-report.zip
             conformance/results/comprehensive-rp-report.zip
             conformance/results/comprehensive-form-post-rp-report.zip
+            conformance/results/comprehensive-mtls-rp-report.zip
             conformance/results/logs/
           retention-days: 30
 
