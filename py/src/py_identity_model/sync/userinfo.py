@@ -12,6 +12,7 @@ from ..core.error_handlers import handle_userinfo_error
 from ..core.models import UserInfoRequest, UserInfoResponse
 from ..core.userinfo_logic import (
     log_userinfo_request,
+    prepare_userinfo_form,
     prepare_userinfo_headers,
     process_userinfo_response,
     validate_userinfo_sub,
@@ -25,13 +26,18 @@ def _request_userinfo(
     client: httpx.Client,
     url: str,
     headers: dict,
+    form: dict[str, str] | None = None,
 ) -> httpx.Response:
     """
     Request UserInfo with retry logic.
 
     Automatically retries on 429 (rate limiting) and 5xx errors with
     exponential backoff. Retry settings come from the client's HTTPConfig.
+    A ``form`` is sent as a form-encoded POST (RFC 6750 §2.2); without one the
+    request is a GET.
     """
+    if form is not None:
+        return client.post(url, headers=headers, data=form)
     return client.get(url, headers=headers)
 
 
@@ -57,7 +63,9 @@ def get_userinfo(
     owned_client = None
     try:
         client, owned_client = resolve_http_client(request.mtls, http_client)
-        response = _request_userinfo(client, request.address, headers)
+        response = _request_userinfo(
+            client, request.address, headers, prepare_userinfo_form(request)
+        )
         if request.dpop_key is not None:
             # RFC 9449 §8: honor a single ``use_dpop_nonce`` challenge by
             # re-minting the proof with the server nonce and retrying once.

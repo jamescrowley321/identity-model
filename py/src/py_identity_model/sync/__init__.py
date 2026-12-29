@@ -77,6 +77,7 @@ from ..core.models import (
     RequestObjectKey,
     TokenErrorKind,
     UserInfoErrorKind,
+    UserInfoTokenPlacement,
 )
 from ..core.mtls import (
     certificate_thumbprint_from_file,
@@ -292,6 +293,7 @@ __all__ = [
     "UserInfoErrorKind",
     "UserInfoRequest",
     "UserInfoResponse",
+    "UserInfoTokenPlacement",
     "ValidationCache",
     "build_authorization_url",
     "build_dpop_headers",

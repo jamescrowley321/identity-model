@@ -270,6 +270,20 @@ class RPEvidence:
 # ---------------------------------------------------------------------------
 
 
+CLIENT_SECRET_BASIC = "client_secret_basic"
+# client_auth_type values of the plans whose client has no secret.
+SECRETLESS_CLIENT_AUTH_METHODS = frozenset(
+    {"private_key_jwt", "tls_client_auth", "self_signed_tls_client_auth"}
+)
+# Where the RP publishes the jwks the suite checks the client against: the
+# assertion key (RFC 7523 §3) or the certificate as x5c (RFC 8705 §2.2). For
+# tls_client_auth the config file registers the certificate subject (§2.1).
+_REGISTERED_JWKS_PATHS = {
+    "private_key_jwt": "/fapi2-jwks",
+    "self_signed_tls_client_auth": "/fapi2-mtls-jwks",
+}
+
+
 class ConformanceSuiteClient:
     """REST API client for the OIDF conformance suite."""
 
@@ -309,6 +323,8 @@ class ConformanceSuiteClient:
         (for ``private_key_jwt`` assertion verification) and set
         ``token_endpoint_auth_method``. For the certified OIDC-client profiles the
         block is just ``{client_id, client_secret}``, so the merge is a no-op.
+        A client whose ``client_auth_type`` uses no secret is registered without
+        one, so the OP has nothing to accept a secret against.
 
         ``server_jwks`` supplies the OP's own signing key set — required by the
         FAPI 2.0 client plan's ``LoadServerJWKs`` step (the certified OIDC-client
@@ -324,6 +340,8 @@ class ConformanceSuiteClient:
         }
         if client_overrides:
             client_config.update(client_overrides)
+        if variant.get("client_auth_type") in SECRETLESS_CLIENT_AUTH_METHODS:
+            client_config.pop("client_secret", None)
         server_config: dict = {"discoveryUrl": ""}
         if server_jwks:
             server_config["jwks"] = server_jwks
@@ -571,11 +589,14 @@ def drive_rp_discover(
     test_id: str,
     test_name: str = "",
     profile: str = "",
+    client_auth_method: str | None = None,
 ) -> list[str]:
     """Hit the RP's /discover endpoint to fetch discovery without starting an auth flow.
 
     Used for Config RP discovery-only tests where the suite only needs to
-    observe the RP fetching the openid-configuration document.
+    observe the RP fetching the openid-configuration document. With an mTLS
+    ``client_auth_method`` the suite advertises the token endpoint on its mTLS
+    origin, which the RP accepts for those methods only.
     """
     params = {
         "issuer": issuer,
@@ -583,6 +604,8 @@ def drive_rp_discover(
         "test_name": test_name,
         "profile": profile,
     }
+    if client_auth_method is not None:
+        params["client_auth_method"] = client_auth_method
 
     with httpx.Client(verify=False, timeout=30.0) as client:
         try:
@@ -679,6 +702,8 @@ def drive_rp_authorize(
     prompt: str | None = None,
     max_age: int | None = None,
     id_token_signed_response_alg: str | None = None,
+    userinfo_token_placement: str | None = None,
+    client_auth_method: str | None = None,
 ) -> list[str]:
     """Hit the RP's /authorize endpoint to start an auth flow.
 
@@ -686,7 +711,10 @@ def drive_rp_authorize(
     (OIDC Core §3.1.2.1); the form-post-error module requires ``prompt=none``
     with ``max_age=0``. ``id_token_signed_response_alg`` is the MAC algorithm
     the client is registered with: the RP then verifies the ID Token with
-    ``client_secret`` (OIDC Core §3.1.3.7 step 8).
+    ``client_secret`` (OIDC Core §3.1.3.7 step 8). ``userinfo_token_placement``
+    is where the RP puts the access token on the UserInfo request (RFC 6750
+    §2.1, §2.2); unset, it uses the Authorization header. ``client_auth_method``
+    is how the RP authenticates at the token endpoint of a plain code flow.
 
     The RP will redirect to the conformance suite's OP, which handles
     the entire flow and redirects back to /callback. We just need to
@@ -720,6 +748,10 @@ def drive_rp_authorize(
         params["max_age"] = str(max_age)
     if id_token_signed_response_alg is not None:
         params["id_token_signed_response_alg"] = id_token_signed_response_alg
+    if userinfo_token_placement is not None:
+        params["userinfo_token_placement"] = userinfo_token_placement
+    if client_auth_method is not None:
+        params["client_auth_method"] = client_auth_method
 
     # Follow all redirects through the full auth flow
     seen: list[httpx.Response] = []
@@ -863,7 +895,7 @@ def _fetch_rp_jwks(rp_base_url: str, path: str = "/fapi2-jwks") -> dict:
     ``/fapi2-mtls-jwks`` (the mTLS client certificate, with x5c). Registering the
     right one with the suite lets the OP verify the RP's ``private_key_jwt``
     assertions or match its TLS-presented certificate. Raises if unreachable —
-    a FAPI2 plan without a registered client key cannot pass.
+    a plan without its registered client key cannot pass.
     """
     with httpx.Client(verify=False, timeout=10.0) as client:
         response = client.get(f"{rp_base_url}{path}")
@@ -1118,6 +1150,8 @@ def run_test_module(
     prompt: str | None = None,
     max_age: int | None = None,
     id_token_signed_response_alg: str | None = None,
+    userinfo_token_placement: str | None = None,
+    client_auth_method: str | None = None,
 ) -> TestResult:
     """Execute a single conformance test module.
 
@@ -1237,6 +1271,7 @@ def run_test_module(
                 test_id=module_id,
                 test_name=test_name,
                 profile=profile,
+                client_auth_method=client_auth_method,
             )
         elif test_type == "auth_double":
             # Double-flow tests (key rotation): drive two sequential auth flows.
@@ -1259,6 +1294,8 @@ def run_test_module(
                 prompt=prompt,
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
             earlier.append(_fetch_rp_result(rp_base_url, module_id))
             # Wait briefly for the suite to rotate keys
@@ -1280,6 +1317,8 @@ def run_test_module(
                 prompt=prompt,
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
         else:
             # Standard auth flow (with optional userinfo skip)
@@ -1301,6 +1340,8 @@ def run_test_module(
                 prompt=prompt,
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
 
     # Poll until the test finishes
@@ -1387,6 +1428,7 @@ def run_plan(
     refresh = bool(config.get("refresh", False))
     try:
         prompt, max_age = config_authorize_params(config, profile=profile)
+        client_auth_method = config_client_auth_method(config, profile=profile)
     except ValueError as exc:
         logger.error("%s: %s", config_path, exc)
         sys.exit(1)
@@ -1446,6 +1488,15 @@ def run_plan(
         # The FAPI 2.0 client plan requires the OP's own signing key set
         # (LoadServerJWKs); mint an ephemeral one for this run.
         server_jwks = _generate_server_signing_jwks()
+    elif client_auth_method in _REGISTERED_JWKS_PATHS:
+        # The suite checks the client against its registered jwks. The RP makes
+        # the keys when it starts, so they cannot be in the config file.
+        client_overrides = {
+            **(client_overrides or {}),
+            "jwks": _fetch_rp_jwks(
+                rp_base_url, _REGISTERED_JWKS_PATHS[client_auth_method]
+            ),
+        }
 
     logger.info("Creating test plan...")
     plan_response = suite.create_plan(
@@ -1481,6 +1532,9 @@ def run_plan(
     try:
         test_names = select_config_modules(test_names, config.get("modules"))
         mac_algorithms = config_mac_algorithms(config, test_names, profile=profile)
+        token_placements = config_userinfo_token_placements(
+            config, test_names, profile=profile
+        )
     except ValueError as exc:
         logger.error("%s: %s", config_path, exc)
         sys.exit(1)
@@ -1508,6 +1562,8 @@ def run_plan(
     client_config = config.get("client", {})
     client_id = client_config.get("client_id", "conformance-rp")
     client_secret = client_config.get("client_secret", "conformance-rp-secret")
+    if client_auth_method in SECRETLESS_CLIENT_AUTH_METHODS:
+        client_secret = ""
 
     # Dynamic RP plans register a client per test module (no pre-configured
     # client_id); flag it so run_test_module drives /register first.
@@ -1534,6 +1590,8 @@ def run_plan(
             prompt=prompt,
             max_age=max_age,
             id_token_signed_response_alg=mac_algorithms.get(test_name),
+            userinfo_token_placement=token_placements.get(test_name),
+            client_auth_method=client_auth_method,
         )
         results.append(result)
 
@@ -1566,6 +1624,70 @@ def config_authorize_params(
     return prompt, max_age
 
 
+def config_client_auth_method(config: dict, *, profile: str) -> str | None:
+    """The client authentication method the RP uses in a plain code flow.
+
+    It is the plan variant's ``client_auth_type``, so the RP and the suite can
+    never be set to different methods; the RP refuses one it does not implement.
+    ``None`` when the variant names none, on a logout plan (its flow sends no
+    method), and on a FAPI 2.0 plan, whose own flags choose it. The logout and
+    dynamic flows authenticate with ``client_secret_basic`` only, so another
+    method there raises ``ValueError``.
+    """
+    if any(config.get(flag) for flag in ("fapi2", "jarm", "mtls", "signed_request")):
+        return None
+    method = config["variant"].get("client_auth_type")
+    logout = profile in LOGOUT_PROFILES
+    if (logout or "dynamic" in config["plan_name"]) and method not in (
+        None,
+        CLIENT_SECRET_BASIC,
+    ):
+        raise ValueError(
+            f"config variant client_auth_type '{method}' is not supported by the "
+            f"logout and dynamic registration flows ({profile})"
+        )
+    return None if logout else method
+
+
+def _config_module_map(
+    config: dict,
+    key: str,
+    *,
+    values: str,
+    test_names: list[str],
+    profile: str,
+    unused_by: frozenset[str],
+    unused_reason: str,
+) -> dict[str, str]:
+    """A config setting that applies to single modules: module name to value.
+
+    ``values`` names the values in the error text. A malformed map, a module the
+    plan does not run, or a flow that would drop the value (a logout profile, or
+    a module in ``unused_by``, which ``unused_reason``) raises ``ValueError``, so
+    a setting is never silently unused.
+    """
+    mapping = config.get(key)
+    if mapping is None:
+        return {}
+    if not isinstance(mapping, dict) or not all(
+        isinstance(value, str) for value in mapping.values()
+    ):
+        raise ValueError(f"config '{key}' must map module names to {values}")
+    if profile in LOGOUT_PROFILES:
+        raise ValueError(f"config '{key}' is not used by the logout flow ({profile})")
+    absent = sorted(set(mapping) - set(test_names))
+    if absent:
+        raise ValueError(
+            f"config '{key}' names modules this plan does not run: " + ", ".join(absent)
+        )
+    unused = sorted(set(mapping) & unused_by)
+    if unused:
+        raise ValueError(
+            f"config '{key}' names modules that {unused_reason}: " + ", ".join(unused)
+        )
+    return mapping
+
+
 def config_mac_algorithms(
     config: dict, test_names: list[str], *, profile: str
 ) -> dict[str, str]:
@@ -1576,41 +1698,42 @@ def config_mac_algorithms(
     signs the ID Token with the client secret, while the other modules of the
     same plan use the OP's published keys. The config's
     ``module_id_token_signed_response_alg`` therefore maps a module name to the
-    algorithm. The RP checks the algorithm and the secret's length. A malformed
-    map, a module the plan does not run, or a flow that would drop the algorithm
-    (a logout profile, or a module that sends no authorization request) raises
-    ``ValueError``.
+    algorithm. The RP checks the algorithm and the secret's length. An entry the
+    run would not use raises ``ValueError`` (:func:`_config_module_map`).
     """
-    algorithms = config.get("module_id_token_signed_response_alg")
-    if algorithms is None:
-        return {}
-    if not isinstance(algorithms, dict) or not all(
-        isinstance(alg, str) for alg in algorithms.values()
-    ):
-        raise ValueError(
-            "config 'module_id_token_signed_response_alg' must map module names "
-            "to algorithms"
-        )
-    if profile in LOGOUT_PROFILES:
-        raise ValueError(
-            "config 'module_id_token_signed_response_alg' is not used by the "
-            f"logout flow ({profile})"
-        )
-    absent = sorted(set(algorithms) - set(test_names))
-    if absent:
-        raise ValueError(
-            "config 'module_id_token_signed_response_alg' names modules this "
-            "plan does not run: " + ", ".join(absent)
-        )
-    no_id_token = sorted(
-        set(algorithms) & (DISCOVERY_ONLY_TESTS | DYNAMIC_REGISTER_ONLY_TESTS)
+    return _config_module_map(
+        config,
+        "module_id_token_signed_response_alg",
+        values="algorithms",
+        test_names=test_names,
+        profile=profile,
+        unused_by=DISCOVERY_ONLY_TESTS | DYNAMIC_REGISTER_ONLY_TESTS,
+        unused_reason="send no authorization request",
     )
-    if no_id_token:
-        raise ValueError(
-            "config 'module_id_token_signed_response_alg' names modules that "
-            "send no authorization request: " + ", ".join(no_id_token)
-        )
-    return algorithms
+
+
+def config_userinfo_token_placements(
+    config: dict, test_names: list[str], *, profile: str
+) -> dict[str, str]:
+    """Where each module's UserInfo request carries the access token, if set.
+
+    ``oidcc-client-test-userinfo-bearer-body`` requires the form body (RFC 6750
+    §2.2) and ``oidcc-client-test-userinfo-bearer-header`` the header, in the
+    same plan, so ``module_userinfo_token_placement`` maps a module name to the
+    placement. The RP checks the value. An entry the run would not use raises
+    ``ValueError`` (:func:`_config_module_map`).
+    """
+    return _config_module_map(
+        config,
+        "module_userinfo_token_placement",
+        values="token placements",
+        test_names=test_names,
+        profile=profile,
+        unused_by=DISCOVERY_ONLY_TESTS
+        | DYNAMIC_REGISTER_ONLY_TESTS
+        | AUTH_NO_USERINFO_TESTS,
+        unused_reason="send no UserInfo request",
+    )
 
 
 def select_config_modules(test_names: list[str], modules: object) -> list[str]:
@@ -1808,7 +1931,7 @@ FASTAPI_PLAN_PREFIX = "fastapi-"
 # ``--resolve-plans`` default for the Python harness. ``make conformance-test``
 # does not call ``--resolve-plans``: it hardcodes these plans for py on the
 # local suite, and only basic-rp, config-rp and form-post-basic-rp when HOSTED
-# is set (refresh-token-rp and the comprehensive plans are local-suite only).
+# is set (the other plans are local-suite only).
 DEFAULT_PY_PLANS = (
     "basic-rp",
     "config-rp",
@@ -1816,6 +1939,11 @@ DEFAULT_PY_PLANS = (
     "refresh-token-rp",
     "comprehensive-rp",
     "comprehensive-form-post-rp",
+    "comprehensive-mtls-rp",
+    "config-client-secret-post-rp",
+    "config-private-key-jwt-rp",
+    "config-tls-client-auth-rp",
+    "config-self-signed-tls-client-auth-rp",
 )
 
 
@@ -2084,10 +2212,18 @@ def main() -> None:
             # code flow, then a refresh whose ID Token must keep the original
             # iss/sub/aud (OIDC Core §12.2)
             "refresh-token-rp",
-            # Comprehensive RP plan (oidcc-client-test-plan, not certifiable),
-            # limited to the modules no certification plan runs (#1334)
+            # Comprehensive RP plan (oidcc-client-test-plan, not certifiable):
+            # the code-flow modules, then the ones that apply only to form_post
+            # or to mTLS client authentication (#1334, #1141)
             "comprehensive-rp",
             "comprehensive-form-post-rp",
+            "comprehensive-mtls-rp",
+            # Config RP plan, once per client authentication method other than
+            # config-rp's client_secret_basic (#1141)
+            "config-client-secret-post-rp",
+            "config-private-key-jwt-rp",
+            "config-tls-client-auth-rp",
+            "config-self-signed-tls-client-auth-rp",
             # fastapi-identity-model package regression plans (same suite
             # plans, driven against the rp-fastapi harness on :8889)
             "fastapi-basic-rp",

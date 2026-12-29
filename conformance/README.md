@@ -109,10 +109,15 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 |------|--------|-------------|
 | `basic-rp` | `configs/basic-rp.json` | Basic RP certification (code flow, client_secret_basic) |
 | `config-rp` | `configs/config-rp.json` | Config RP certification (discovery-based config) |
+| `config-client-secret-post-rp` | `configs/config-client-secret-post-rp.json` | Config RP, `client_secret_post` |
+| `config-private-key-jwt-rp` | `configs/config-private-key-jwt-rp.json` | Config RP, `private_key_jwt` (RFC 7523) |
+| `config-tls-client-auth-rp` | `configs/config-tls-client-auth-rp.json` | Config RP, `tls_client_auth` (RFC 8705 §2.1) |
+| `config-self-signed-tls-client-auth-rp` | `configs/config-self-signed-tls-client-auth-rp.json` | Config RP, `self_signed_tls_client_auth` (RFC 8705 §2.2) |
 | `form-post-basic-rp` | `configs/form-post-basic-rp.json` | Basic RP with `form_post` response mode |
 | `refresh-token-rp` | `configs/refresh-token-rp.json` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
-| `comprehensive-rp` | `configs/comprehensive-rp.json` | Comprehensive RP (`oidcc-client-test-plan`, not certifiable), code flow + `client_secret_basic`, limited to the modules no certification plan runs (see below) |
+| `comprehensive-rp` | `configs/comprehensive-rp.json` | Comprehensive RP (`oidcc-client-test-plan`, not certifiable), code flow + `client_secret_basic`: 26 of the 29 modules that apply (see below) |
 | `comprehensive-form-post-rp` | `configs/comprehensive-form-post-rp.json` | Comprehensive RP, `form_post` response mode: the `login_required` error response |
+| `comprehensive-mtls-rp` | `configs/comprehensive-mtls-rp.json` | Comprehensive RP, `self_signed_tls_client_auth`: the token endpoint in `mtls_endpoint_aliases` |
 | `fapi2-rp` | `configs/fapi2-rp.json` | FAPI 2.0 Security Profile RP (PAR + PKCE S256 + private_key_jwt + DPoP + RFC 9207 `iss`) |
 | `fapi2-mtls-rp` | `configs/fapi2-mtls-rp.json` | FAPI 2.0 Security Profile RP, mTLS variant (`self_signed_tls_client_auth` + certificate-bound tokens) |
 | `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP (JARM signed authorization responses) |
@@ -124,7 +129,7 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `backchannel-logout-rp` | `configs/backchannel-logout-rp.json` | Back-Channel Logout RP |
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
-basic, config, form-post, refresh-token and the two comprehensive plans (`conformance` job), the three FAPI 2.0 plans
+basic, five config, form-post, refresh-token and three comprehensive plans (`conformance` job), the three FAPI 2.0 plans
 (`conformance-fapi2` job), the dynamic and two logout plans
 (`conformance-dynamic-logout` job, locally `make
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
@@ -150,7 +155,7 @@ other jobs' plans.
 
 | Job (`conformance.yml`) | Artifact | Files |
 |---|---|---|
-| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp` (`-latest.json` and `-report.zip`) |
+| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp`, `comprehensive-mtls-rp`, `config-client-secret-post-rp`, `config-private-key-jwt-rp`, `config-tls-client-auth-rp`, `config-self-signed-tls-client-auth-rp` (`-latest.json` and `-report.zip`) |
 | `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-message-signing-rp` |
 | `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
 | `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
@@ -178,11 +183,26 @@ what the two negative modules wait for.
 ### Comprehensive plan coverage
 
 `oidcc-client-test-plan` holds 39 modules, most of them also in the Basic,
-Config and Dynamic plans. A plan config may name the modules it runs in a
+Config and Dynamic plans. 29 apply to `comprehensive-rp`'s variant (static
+client, `client_secret_basic`, `response_type=code`, default response mode,
+plain request), and it runs 26 of them. The other three need a feature the
+library does not have:
+
+- `oidcc-client-test-distributed-claims`: the RP must call the endpoint in
+  `_claim_sources` (OIDC Core §5.6.2, OPTIONAL). Tracked in
+  [#1401](https://github.com/jamescrowley321/identity-model/issues/1401).
+- `oidcc-client-test-discovery-webfinger-acct` and `-url`: WebFinger issuer
+  discovery (OIDC Discovery §2, OPTIONAL). Tracked in
+  [#1330](https://github.com/jamescrowley321/identity-model/issues/1330).
+
+The ten that do not apply need another response type, response mode, client
+registration, request type or client authentication method. The `form_post` and
+mTLS ones run in the two plans below.
+
+A plan config may name the modules it runs in a
 `modules` list: the runner keeps exactly those, and fails the run when a
 listed module is not in the plan for the config's variant. The manifest lists
-the same modules. The plan's variant decides which modules apply, so the
-form_post module has its own config.
+the same modules.
 
 A config may also set `prompt` (a string: space-delimited OIDC Core §3.1.2.1
 values, `none` alone) and `max_age` (a non-negative integer). The RP sends them
@@ -203,18 +223,63 @@ least as long as the hash output (256 bits for HS256, RFC 7518 §3.2), so
 not run, a logout or FAPI 2.0 plan, another algorithm or a shorter secret fails
 the run.
 
+The access token goes in the `Authorization` header of the UserInfo request. For
+a module that requires it as a form-encoded body parameter, map its name to
+`form_body` in `module_userinfo_token_placement`. The RP then sends that module's
+UserInfo request with `UserInfoTokenPlacement.FORM_BODY` (RFC 6750 §2.2). A
+module the plan does not run or that sends no UserInfo request, a logout or FAPI
+2.0 plan, or another value fails the run.
+
+The RP authenticates with the method in the variant's `client_auth_type`; see
+[Client authentication coverage](#client-authentication-coverage).
+
+The table lists the modules no certification plan runs, and `userinfo-signed`,
+which `dynamic-rp` runs with a registered client. The rest have the same
+expectation as in `basic-rp` and `config-rp`.
+
 | Plan | Module | Expect | Reason | Why |
 |---|---|---|---|---|
 | `comprehensive-rp` | `oidcc-client-test-missing-aud` | reject | `invalid_audience` | The ID Token has no `aud`; OIDC Core §3.1.3.7 step 3 |
 | `comprehensive-rp` | `oidcc-client-test-invalid-sig-es256` | reject | `invalid_signature` | ES256 ID Token with a broken signature; §3.1.3.7 step 6 |
 | `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-header` | accept | — | UserInfo access token sent as `Authorization: Bearer` (RFC 6750 §2.1), not as a parameter |
+| `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-body` | accept | — | UserInfo access token sent as the form-encoded `access_token` of a `POST` (RFC 6750 §2.2), without an `Authorization` header |
 | `comprehensive-rp` | `oidcc-client-test-invalid-sig-hs256` | reject | `invalid_signature` | HS256 ID Token with a broken MAC, verified with the client secret; §3.1.3.7 step 8 |
+| `comprehensive-rp` | `oidcc-client-test-aggregated-claims` | accept | — | UserInfo carries `_claim_names` and `_claim_sources`, and the RP still accepts its `sub` and other claims. The aggregated JWT is signed with `alg: none`; the RP neither decodes nor accepts it, so this is not evidence of aggregated claims support (§5.6.2) |
+| `comprehensive-rp` | `oidcc-client-test-userinfo-signed` | accept | — | RS256-signed UserInfo response, verified with the OP's keys (§5.3.2) |
 | `comprehensive-form-post-rp` | `oidcc-client-test-form-post-error` | reject | `login_required` | The RP sends `prompt=none` and `max_age=0` (§3.1.2.1); the OP posts back a `login_required` error (§3.1.2.6) |
+| `comprehensive-mtls-rp` | `oidcc-client-test-mtls-endpoint-aliases` | accept | — | Token request sent with the client certificate to `mtls_endpoint_aliases.token_endpoint` (RFC 8705 §5); the plain `token_endpoint` receives no certificate, so the suite refuses a request there |
 
-`oidcc-client-test-userinfo-bearer-body` and
-`oidcc-client-test-mtls-endpoint-aliases` are not run yet: each needs library or
-harness support that does not exist (a form-body UserInfo token per RFC 6750
-§2.2, and a non-FAPI mTLS client for RFC 8705 §5 aliases).
+### Client authentication coverage
+
+The Config plan runs once for each client authentication method the library
+implements (`ClientAuthMethod`), with the same six modules and expectations. The
+suite checks the client on each token request:
+
+| Plan | Method | The suite checks | Registered client |
+|---|---|---|---|
+| `config-rp` | `client_secret_basic` | client ID and secret in the `Authorization` header | `client_secret` in the config |
+| `config-client-secret-post-rp` | `client_secret_post` | client ID and secret in the form body | `client_secret` in the config |
+| `config-private-key-jwt-rp` | `private_key_jwt` | the assertion's signature, type, claims and `jti` reuse (RFC 7523 §3) | `jwks`, which the runner reads from the RP's `/fapi2-jwks` |
+| `config-tls-client-auth-rp` | `tls_client_auth` | the certificate's subject DN (RFC 8705 §2.1) | `tls_client_auth_subject_dn` in the config |
+| `config-self-signed-tls-client-auth-rp` | `self_signed_tls_client_auth` | the certificate against `x5c` (RFC 8705 §2.2) | `jwks`, which the runner reads from the RP's `/fapi2-mtls-jwks` |
+
+- `client_secret_jwt` is not run: the library does not implement it. `none` is
+  not run: the suite checks nothing for it, so a pass would show nothing.
+- A client whose method uses no secret is registered without one, and the RP is
+  given none.
+- Both mTLS plans use the RP's one self-signed certificate. For
+  `tls_client_auth` the suite compares only the subject and checks no
+  certificate chain, so the plan does not show PKI validation, which is the OP's
+  part.
+- The RP presents the certificate (`MtlsClientAuth`) on the token request only,
+  at the endpoint `resolve_mtls_endpoint` returns. The access token is not
+  certificate-bound, so UserInfo is called without the certificate.
+- In the Config plan the suite puts the plain `token_endpoint` on its mTLS
+  origin and advertises no `mtls_endpoint_aliases`. The library refuses an
+  endpoint outside the issuer's origin by default, so for the two mTLS methods
+  the RP allows that one origin
+  (`DiscoveryPolicy.additional_endpoint_base_addresses`). Every other method
+  keeps the default.
 
 ### Logout coverage
 

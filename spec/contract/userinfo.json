@@ -172,6 +172,37 @@
       }
     },
     {
+      "name": "token_placement",
+      "python": "UserInfoRequest.token_placement (UserInfoTokenPlacement)",
+      "required": "optional",
+      "default": "UserInfoTokenPlacement.AUTHORIZATION_HEADER",
+      "missing": "The token is sent in the Authorization header of a GET. FORM_BODY sends it as the form-encoded access_token parameter of a POST instead; with dpop_key it is InvalidArgumentError (InvalidArgumentKind.CONFLICT) when the request is built.",
+      "spec": [
+        {
+          "ref": "RFC 6750 §2.2",
+          "url": "https://www.rfc-editor.org/rfc/rfc6750#section-2.2"
+        },
+        {
+          "ref": "RFC 9449 §7.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc9449#section-7.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "Header only.",
+        "issues": [
+          1397
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "Header only.",
+        "issues": [
+          1397
+        ]
+      }
+    },
+    {
       "name": "http_client",
       "python": "http_client",
       "required": "optional",

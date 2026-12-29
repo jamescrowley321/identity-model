@@ -10,18 +10,16 @@ keeps the OP's published keys.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 import time
 from urllib.parse import parse_qs, urlsplit
 
 import app as harness_app
+from fake_suite import RunFakePlan
 from fastapi.testclient import TestClient
 import httpx
 import jwt
 import pytest
 import respx
-import run_tests
 from run_tests import (
     DISCOVERY_ONLY_TESTS,
     DYNAMIC_REGISTER_ONLY_TESTS,
@@ -300,94 +298,33 @@ def test_mac_algorithm_on_a_module_without_an_id_token_fails_loudly(
         )
 
 
-class _FakeSuite:
-    """The suite API run_plan / run_test_module drive, without a suite."""
-
-    base_url = "http://suite.test"
-
-    def __init__(self, modules: list[str]) -> None:
-        self._modules = modules
-
-    def create_plan(self, *args: object, **kwargs: object) -> dict:
-        return {"id": "plan-1", "modules": [{"testModule": m} for m in self._modules]}
-
-    def create_test_module(self, test_name: str, plan_id: str) -> dict:
-        return {"id": f"id-{test_name}", "url": ISSUER}
-
-    def get_test_info(self, module_id: str) -> dict:
-        return {"status": "WAITING"}
-
-    def poll_until_done(self, module_id: str) -> dict:
-        return {"status": "FINISHED", "result": "PASSED"}
-
-    def get_test_log(self, module_id: str) -> list:
-        return []
-
-
-def _run_plan(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    modules: list[str],
-    algorithms: dict[str, str],
+def _sent(
+    run_fake_plan: RunFakePlan, modules: list[str], algorithms: dict[str, str]
 ) -> list[tuple[object, object]]:
-    """Run a plan against the fake suite; return (module, algorithm) per flow."""
-    config_path = tmp_path / "plan.json"
-    config_path.write_text(
-        json.dumps(
-            {
-                "plan_name": "oidcc-client-test-plan",
-                "variant": {},
-                "alias": "a",
-                "modules": modules,
-                "module_id_token_signed_response_alg": algorithms,
-            }
-        )
-    )
-    sent: list[tuple[object, object]] = []
-
-    def _drive(**kwargs: object) -> list[str]:
-        sent.append((kwargs["test_name"], kwargs["id_token_signed_response_alg"]))
-        return []
-
-    monkeypatch.setattr(
-        run_tests, "ConformanceSuiteClient", lambda *a, **k: _FakeSuite(modules)
-    )
-    monkeypatch.setattr(run_tests, "drive_rp_authorize", _drive)
-    monkeypatch.setattr(run_tests, "_clear_rp_cache", lambda url: None)
-    monkeypatch.setattr(run_tests, "_fetch_rp_result", lambda url, mid: None)
-    monkeypatch.setattr(run_tests.time, "sleep", lambda s: None)
-    monkeypatch.setattr(
-        run_tests,
-        "load_manifest",
-        lambda profile: {
-            m: run_tests.ModuleExpectation(expect="accept") for m in modules
-        },
-    )
-    run_tests.run_plan(str(config_path), profile="comprehensive-rp")
-    return sent
+    """Run a plan against the fake suite; return (module, value) per flow."""
+    flows = run_fake_plan(modules, {"module_id_token_signed_response_alg": algorithms})
+    return [(flow["test_name"], flow["id_token_signed_response_alg"]) for flow in flows]
 
 
 def test_run_plan_sends_the_algorithm_to_its_module_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    run_fake_plan: RunFakePlan,
 ) -> None:
-    sent = _run_plan(
-        tmp_path, monkeypatch, [ES256_MODULE, HS256_MODULE], {HS256_MODULE: "HS256"}
-    )
+    sent = _sent(run_fake_plan, [ES256_MODULE, HS256_MODULE], {HS256_MODULE: "HS256"})
     assert dict(sent) == {ES256_MODULE: None, HS256_MODULE: "HS256"}
 
 
 def test_run_plan_sends_the_algorithm_on_both_flows_of_a_double_module(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    run_fake_plan: RunFakePlan,
 ) -> None:
     module = "oidcc-client-test-signing-key-rotation"
-    sent = _run_plan(tmp_path, monkeypatch, [module], {module: "HS256"})
+    sent = _sent(run_fake_plan, [module], {module: "HS256"})
     assert sent == [(module, "HS256"), (module, "HS256")]
 
 
 def test_run_plan_exits_on_an_algorithm_for_a_module_it_does_not_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    run_fake_plan: RunFakePlan, caplog: pytest.LogCaptureFixture
 ) -> None:
     with pytest.raises(SystemExit) as exc:
-        _run_plan(tmp_path, monkeypatch, [ES256_MODULE], {HS256_MODULE: "HS256"})
+        _sent(run_fake_plan, [ES256_MODULE], {HS256_MODULE: "HS256"})
     assert exc.value.code == 1
     assert HS256_MODULE in caplog.text

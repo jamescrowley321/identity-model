@@ -57,7 +57,9 @@ http {
         }
     }
 
-    # mTLS listener (FAPI 2.0 client_auth_type=mtls / sender_constrain=mtls).
+    # mTLS listener (FAPI 2.0 client_auth_type=mtls / sender_constrain=mtls, and
+    # client_auth_type=tls_client_auth / self_signed_tls_client_auth of the OIDC
+    # plans).
     # The suite advertises its mtls_endpoint_aliases on IM_CONF_MTLS_PORT (BASE_MTLS_URL);
     # this block requests the client certificate and forwards it to the suite as
     # the X-Ssl-Cert header (URL-encoded PEM) that ExtractClientCertificateFrom

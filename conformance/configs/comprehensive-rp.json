@@ -12,10 +12,35 @@
     "oidcc-client-test-missing-aud",
     "oidcc-client-test-invalid-sig-es256",
     "oidcc-client-test-userinfo-bearer-header",
-    "oidcc-client-test-invalid-sig-hs256"
+    "oidcc-client-test-userinfo-bearer-body",
+    "oidcc-client-test-invalid-sig-hs256",
+    "oidcc-client-test",
+    "oidcc-client-test-invalid-iss",
+    "oidcc-client-test-missing-sub",
+    "oidcc-client-test-invalid-aud",
+    "oidcc-client-test-missing-iat",
+    "oidcc-client-test-kid-absent-single-jwks",
+    "oidcc-client-test-kid-absent-multiple-jwks",
+    "oidcc-client-test-idtoken-sig-rs256",
+    "oidcc-client-test-idtoken-sig-none",
+    "oidcc-client-test-invalid-sig-rs256",
+    "oidcc-client-test-userinfo-invalid-sub",
+    "oidcc-client-test-nonce-invalid",
+    "oidcc-client-test-scope-userinfo-claims",
+    "oidcc-client-test-client-secret-basic",
+    "oidcc-client-test-discovery-openid-config",
+    "oidcc-client-test-discovery-jwks-uri-keys",
+    "oidcc-client-test-discovery-issuer-mismatch",
+    "oidcc-client-test-signing-key-rotation-just-before-signing",
+    "oidcc-client-test-signing-key-rotation",
+    "oidcc-client-test-userinfo-signed",
+    "oidcc-client-test-aggregated-claims"
   ],
   "module_id_token_signed_response_alg": {
     "oidcc-client-test-invalid-sig-hs256": "HS256"
+  },
+  "module_userinfo_token_placement": {
+    "oidcc-client-test-userinfo-bearer-body": "form_body"
   },
   "client": {
     "client_id": "conformance-rp",

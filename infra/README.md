@@ -91,6 +91,7 @@ Pre-registered clients: `test-client-credentials`, `test-auth-code`, and
 `test-pkce-public` (public, PKCE) are **mirrored** across node-oidc-provider
 and IdentityServer so the same `TEST_CLIENT_ID`/`TEST_CLIENT_SECRET` work
 against both. `test-opaque` (opaque tokens for introspection/revocation),
+`test-userinfo` (auth-code tokens the UserInfo endpoint accepts),
 `test-device`, `test-token-exchange`, and `test-private-key-jwt` are
 **node-oidc-provider only**. Keycloak registers `py-identity-model-client`,
 `test-auth-code`, and `test-pkce-public` in the imported `py-identity-model`

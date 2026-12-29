@@ -463,9 +463,9 @@ HARNESS_COMPOSE = $(CONFORMANCE_COMPOSE) -f conformance/docker-compose.$(HARNESS
 .PHONY: conformance-test
 conformance-test: $(if $(filter py,$(HARNESS)),$(if $(HOSTED),,conformance-up)) ## Run conformance tests (HARNESS=py|go|rust, default py; HOSTED=1 for hosted suite)
 ifeq ($(HARNESS),py)
-	@if [ -n "$$PLANS" ]; then echo "PLANS is for HARNESS=go|rust; the py harness runs basic-rp config-rp form-post-basic-rp, plus refresh-token-rp comprehensive-rp comprehensive-form-post-rp on the local suite only (Dynamic/logout: make conformance-test-dynamic-logout)"; exit 1; fi
+	@if [ -n "$$PLANS" ]; then echo "PLANS is for HARNESS=go|rust; the py harness runs basic-rp config-rp form-post-basic-rp, plus refresh-token-rp comprehensive-rp comprehensive-form-post-rp comprehensive-mtls-rp config-client-secret-post-rp config-private-key-jwt-rp config-tls-client-auth-rp config-self-signed-tls-client-auth-rp on the local suite only (Dynamic/logout: make conformance-test-dynamic-logout)"; exit 1; fi
 ifdef HOSTED
-	@# refresh-token-rp and the comprehensive plans are local-suite only: their hosted runs are not wired yet.
+	@# The other plans are local-suite only: their hosted runs are not wired yet.
 	$(UVCONF) python conformance/run_tests.py --plan basic-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/basic-rp-latest.json --export-zip conformance/results/hosted/basic-rp-export.zip --rp-logs-zip conformance/results/hosted/basic-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
 	$(UVCONF) python conformance/run_tests.py --plan config-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/config-rp-latest.json --export-zip conformance/results/hosted/config-rp-export.zip --rp-logs-zip conformance/results/hosted/config-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
 	$(UVCONF) python conformance/run_tests.py --plan form-post-basic-rp --suite-url "$(CONFORMANCE_SERVER)" --output conformance/results/hosted/form-post-basic-rp-latest.json --export-zip conformance/results/hosted/form-post-basic-rp-export.zip --rp-logs-zip conformance/results/hosted/form-post-basic-rp-rp-logs.zip --publish "$(or $(PUBLISH),none)" --verbose
@@ -477,6 +477,11 @@ else
 	$(UVCONF) python conformance/run_tests.py --plan refresh-token-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/refresh-token-rp-latest.json --verbose
 	$(UVCONF) python conformance/run_tests.py --plan comprehensive-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/comprehensive-rp-latest.json --verbose
 	$(UVCONF) python conformance/run_tests.py --plan comprehensive-form-post-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/comprehensive-form-post-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan comprehensive-mtls-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/comprehensive-mtls-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan config-client-secret-post-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/config-client-secret-post-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan config-private-key-jwt-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/config-private-key-jwt-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan config-tls-client-auth-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/config-tls-client-auth-rp-latest.json --verbose
+	$(UVCONF) python conformance/run_tests.py --plan config-self-signed-tls-client-auth-rp $(LOCAL_SUITE) --rp-url "$(CONFORMANCE_RP_URL)" --output conformance/results/config-self-signed-tls-client-auth-rp-latest.json --verbose
 	@echo "Conformance tests complete. Results in conformance/results/"
 endif
 else

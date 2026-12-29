@@ -106,6 +106,19 @@ async function startProvider() {
         id_token_signed_response_alg: "HS256",
       },
       {
+        // Auth-code client whose access tokens the UserInfo endpoint accepts,
+        // because defaultResource excludes this client: a token issued for
+        // urn:test:api is refused there. Used by
+        // src/tests/integration/test_userinfo.py.
+        client_id: "test-userinfo",
+        client_secret: "test-userinfo-secret",
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        redirect_uris: ["http://localhost:8080/callback"],
+        scope: "openid profile email",
+        token_endpoint_auth_method: "client_secret_basic",
+      },
+      {
         // Public client for pure PKCE testing (no client_secret)
         client_id: "test-pkce-public",
         grant_types: ["authorization_code", "refresh_token"],
@@ -238,10 +251,13 @@ async function startProvider() {
         // Default to urn:test:api so tokens are issued as JWTs.
         // This allows integration tests to validate tokens without
         // explicitly passing a resource parameter.
-        // Exception: test-opaque client gets no resource → opaque tokens
-        // for introspection/revocation testing.
+        // Exceptions: these clients get no resource → opaque tokens, for
+        // introspection/revocation (test-opaque) and the UserInfo endpoint
+        // (test-userinfo).
         defaultResource: (ctx) => {
-          if (ctx.oidc?.client?.clientId === "test-opaque") return undefined;
+          if (["test-opaque", "test-userinfo"].includes(ctx.oidc?.client?.clientId)) {
+            return undefined;
+          }
           return "urn:test:api";
         },
         getResourceServerInfo: (ctx, resourceIndicator) => {

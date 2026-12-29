@@ -105,6 +105,36 @@ jobs:
             --output conformance/results/config-rp-latest.json \
             --verbose
 
+      # The Config plan once per client authentication method the library
+      # implements; config-rp above is client_secret_basic.
+      - name: Run Config RP conformance tests (client_secret_post)
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan config-client-secret-post-rp \
+            --output conformance/results/config-client-secret-post-rp-latest.json \
+            --verbose
+
+      - name: Run Config RP conformance tests (private_key_jwt)
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan config-private-key-jwt-rp \
+            --output conformance/results/config-private-key-jwt-rp-latest.json \
+            --verbose
+
+      - name: Run Config RP conformance tests (tls_client_auth)
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan config-tls-client-auth-rp \
+            --output conformance/results/config-tls-client-auth-rp-latest.json \
+            --verbose
+
+      - name: Run Config RP conformance tests (self_signed_tls_client_auth)
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan config-self-signed-tls-client-auth-rp \
+            --output conformance/results/config-self-signed-tls-client-auth-rp-latest.json \
+            --verbose
+
       - name: Run Form Post Basic RP conformance tests
         run: |
           uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
@@ -121,10 +151,10 @@ jobs:
             --output conformance/results/refresh-token-rp-latest.json \
             --verbose
 
-      # oidcc-client-test-plan (Comprehensive, not certifiable), limited to
-      # the modules no certification plan runs: missing aud, a bad ES256
-      # signature, UserInfo Bearer header (RFC 6750 §2.1), and a form_post
-      # login_required error response.
+      # oidcc-client-test-plan (Comprehensive, not certifiable): every module
+      # that applies to the code flow with client_secret_basic, except the ones
+      # conformance/README.md lists as needing a feature the library lacks. The
+      # two steps after it run the form_post and mTLS modules.
       - name: Run Comprehensive RP conformance tests
         run: |
           uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
@@ -139,6 +169,15 @@ jobs:
             --output conformance/results/comprehensive-form-post-rp-latest.json \
             --verbose
 
+      # The client authenticates with a self-signed certificate at the token
+      # endpoint in mtls_endpoint_aliases (RFC 8705 §5), outside FAPI 2.0.
+      - name: Run Comprehensive mTLS RP conformance tests
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan comprehensive-mtls-rp \
+            --output conformance/results/comprehensive-mtls-rp-latest.json \
+            --verbose
+
       - name: Export HTML results and logs
         if: always()
         run: |
@@ -147,7 +186,7 @@ jobs:
           # Export HTML results for each plan this job ran that produced
           # results. Name the plans: the checkout holds every plan's committed
           # evidence (#1082).
-          for PLAN_NAME in basic-rp config-rp form-post-basic-rp refresh-token-rp comprehensive-rp comprehensive-form-post-rp; do
+          for PLAN_NAME in basic-rp config-rp form-post-basic-rp refresh-token-rp comprehensive-rp comprehensive-form-post-rp comprehensive-mtls-rp config-client-secret-post-rp config-private-key-jwt-rp config-tls-client-auth-rp config-self-signed-tls-client-auth-rp; do
             RESULTS_FILE="conformance/results/${PLAN_NAME}-latest.json"
             [ -f "$RESULTS_FILE" ] || continue
             PLAN_ID=$(python3 -c "
@@ -185,12 +224,22 @@ jobs:
             conformance/results/refresh-token-rp-latest.json
             conformance/results/comprehensive-rp-latest.json
             conformance/results/comprehensive-form-post-rp-latest.json
+            conformance/results/comprehensive-mtls-rp-latest.json
+            conformance/results/config-client-secret-post-rp-latest.json
+            conformance/results/config-private-key-jwt-rp-latest.json
+            conformance/results/config-tls-client-auth-rp-latest.json
+            conformance/results/config-self-signed-tls-client-auth-rp-latest.json
             conformance/results/basic-rp-report.zip
             conformance/results/config-rp-report.zip
             conformance/results/form-post-basic-rp-report.zip
             conformance/results/refresh-token-rp-report.zip
             conformance/results/comprehensive-rp-report.zip
             conformance/results/comprehensive-form-post-rp-report.zip
+            conformance/results/comprehensive-mtls-rp-report.zip
+            conformance/results/config-client-secret-post-rp-report.zip
+            conformance/results/config-private-key-jwt-rp-report.zip
+            conformance/results/config-tls-client-auth-rp-report.zip
+            conformance/results/config-self-signed-tls-client-auth-rp-report.zip
             conformance/results/logs/
           retention-days: 30
 

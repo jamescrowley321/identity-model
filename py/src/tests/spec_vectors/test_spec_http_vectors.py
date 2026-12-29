@@ -45,6 +45,7 @@ from py_identity_model.core.discovery_policy import DiscoveryLocation, Discovery
 from py_identity_model.core.models import (
     AuthorizationCodeTokenRequest,
     UserInfoErrorKind,
+    UserInfoTokenPlacement,
 )
 from py_identity_model.core.token_validation_logic import validate_jwks_response
 from py_identity_model.exceptions import (
@@ -233,6 +234,9 @@ def _userinfo_call(base: str, inp: dict) -> Any:
             address=base + "/userinfo",
             token=inp["token"],
             expected_sub=inp["expected_sub"],
+            token_placement=UserInfoTokenPlacement(
+                inp.get("token_placement", "authorization_header")
+            ),
         )
     )
 

@@ -58,7 +58,7 @@ services:
       - BASE_URL=https://localhost.emobix.co.uk:${IM_CONF_SUITE_PORT:-8443}
       # mTLS endpoints live on a second port; advertise them on the nginx alias
       # host (not the image default localhost:8444) so the RP container can reach
-      # them through the proxy for the FAPI 2.0 mtls variant.
+      # them through the proxy for the plans that use mTLS.
       - BASE_MTLS_URL=https://localhost.emobix.co.uk:${IM_CONF_MTLS_PORT:-8444}
       - MONGODB_HOST=mongodb
       - SPRING_PROFILES_ACTIVE=dev

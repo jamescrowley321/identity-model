@@ -1,0 +1,59 @@
+{
+  "plan": "config-self-signed-tls-client-auth-rp",
+  "harness": "py",
+  "plan_id": "ITIexNbHJLVlZ",
+  "suite_url": "https://localhost.emobix.co.uk:8443",
+  "results": [
+    {
+      "test": "oidcc-client-test-discovery-openid-config",
+      "status": "PASSED",
+      "test_id": "DzCLXEgvfrORAsC",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=DzCLXEgvfrORAsC",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-discovery-jwks-uri-keys",
+      "status": "PASSED",
+      "test_id": "f0ktlZfy4AF3yWD",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=f0ktlZfy4AF3yWD",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-discovery-issuer-mismatch",
+      "status": "PASSED",
+      "test_id": "7A2XN65B5wQ1f59",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=7A2XN65B5wQ1f59",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-idtoken-sig-none",
+      "status": "SKIPPED",
+      "test_id": "lnrGMebuYS7nFkU",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=lnrGMebuYS7nFkU",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-signing-key-rotation-just-before-signing",
+      "status": "PASSED",
+      "test_id": "iWvkdwhhxL7fhdp",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=iWvkdwhhxL7fhdp",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-signing-key-rotation",
+      "status": "PASSED",
+      "test_id": "kQdEq7T88SB86Il",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=kQdEq7T88SB86Il",
+      "detail": ""
+    }
+  ],
+  "summary": {
+    "total": 6,
+    "passed": 5,
+    "warning": 0,
+    "failed": 0,
+    "review": 0,
+    "skipped": 1
+  },
+  "all_passed": true
+}

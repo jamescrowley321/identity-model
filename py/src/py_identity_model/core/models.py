@@ -1607,6 +1607,21 @@ class TokenRevocationResponse(BaseResponse):
 # ============================================================================
 
 
+class UserInfoTokenPlacement(Enum):
+    """Where a UserInfo request carries the access token.
+
+    A request uses exactly one of these (RFC 6750 §2).
+    """
+
+    AUTHORIZATION_HEADER = "authorization_header"
+    """``GET`` with the token in the ``Authorization`` header (RFC 6750 §2.1),
+    the method OIDC Core 1.0 §5.3.1 recommends."""
+
+    FORM_BODY = "form_body"
+    """``POST`` with the token as the form-encoded ``access_token`` body
+    parameter and no ``Authorization`` header (RFC 6750 §2.2)."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class UserInfoRequest(BaseRequest):
     """Request for the OpenID Connect UserInfo endpoint.
@@ -1641,12 +1656,25 @@ class UserInfoRequest(BaseRequest):
         mtls: When set, the UserInfo/resource request presents this client
             certificate at the TLS layer (RFC 8705) — required to use an mTLS
             certificate-bound access token at the resource server.
+        token_placement: Where the access token is sent, a
+            :class:`UserInfoTokenPlacement`.  The default is the
+            ``Authorization`` header.  Use
+            :attr:`UserInfoTokenPlacement.FORM_BODY` only when the header
+            cannot reach the endpoint (RFC 6750 §2.2).  Anything else raises
+            :class:`~py_identity_model.exceptions.InvalidArgumentError`
+            (``InvalidArgumentKind.INVALID_TYPE``) when the request is built.
+            ``FORM_BODY`` with a ``dpop_key`` is refused the same way
+            (``InvalidArgumentKind.CONFLICT``): a DPoP-bound token is sent in
+            the header with the ``DPoP`` scheme (RFC 9449 §7.1).
     """
 
     token: str = field(repr=False)
     expected_sub: str = field(kw_only=True)
     dpop_key: DPoPKey | None = None
     mtls: MtlsClientAuth | None = None
+    token_placement: UserInfoTokenPlacement = (
+        UserInfoTokenPlacement.AUTHORIZATION_HEADER
+    )
 
     def __post_init__(self) -> None:
         # Refused when the request is built, so no request is ever sent with
@@ -1660,6 +1688,24 @@ class UserInfoRequest(BaseRequest):
                     InvalidArgumentKind.MISSING,
                     f"UserInfoRequest.{name} must not be empty",
                 )
+        if not isinstance(self.token_placement, UserInfoTokenPlacement):
+            raise InvalidArgumentError(
+                "token_placement",
+                InvalidArgumentKind.INVALID_TYPE,
+                "UserInfoRequest.token_placement must be a UserInfoTokenPlacement, "
+                f"got {type(self.token_placement).__name__}",
+            )
+        if (
+            self.token_placement is UserInfoTokenPlacement.FORM_BODY
+            and self.dpop_key is not None
+        ):
+            raise InvalidArgumentError(
+                "token_placement",
+                InvalidArgumentKind.CONFLICT,
+                "UserInfoRequest.token_placement FORM_BODY cannot be used with "
+                "dpop_key: a DPoP-bound token is sent in the Authorization header "
+                "(RFC 9449 §7.1)",
+            )
 
 
 class UserInfoErrorKind(Enum):

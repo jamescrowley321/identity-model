@@ -58,6 +58,7 @@ from py_identity_model import (
     TokenValidationConfig,
     UserInfoErrorKind,
     UserInfoRequest,
+    UserInfoTokenPlacement,
     build_authorization_url,
     build_end_session_url,
     clear_jwks_cache,
@@ -279,6 +280,10 @@ request_objects: dict[str, str] = {}
 # ---------------------------------------------------------------------------
 
 
+def _is_mtls_method(method: ClientAuthMethod | None) -> bool:
+    return method is not None and method.is_mtls
+
+
 @dataclass
 class AuthSession:
     """Tracks per-flow state between /authorize and /callback."""
@@ -328,8 +333,22 @@ class AuthSession:
     # the ID Token is then verified with the client secret instead of the OP's
     # published keys (OIDC Core §3.1.3.7 step 8).
     client_secret_key: ClientSecretKey | None = None
+    # Where the UserInfo request carries the access token (RFC 6750 §2.1, §2.2).
+    userinfo_token_placement: UserInfoTokenPlacement = (
+        UserInfoTokenPlacement.AUTHORIZATION_HEADER
+    )
+    # How the client authenticates at the token endpoint in the plain code flow.
+    # ``None`` leaves the choice to the library (the client secret when there is
+    # one). With an mTLS method the token request presents the client
+    # certificate; unlike ``mtls`` above, nothing else in the flow does.
+    client_auth_method: ClientAuthMethod | None = None
     # Results populated after callback
     result: dict = field(default_factory=dict)
+
+    @property
+    def certificate_auth(self) -> bool:
+        """Whether the client authenticates with its TLS certificate."""
+        return self.mtls or _is_mtls_method(self.client_auth_method)
 
 
 # state -> AuthSession
@@ -445,16 +464,20 @@ def _fapi2_request_object_key() -> RequestObjectKey:
     )
 
 
-# mTLS client certificate (FAPI 2.0 client_auth_type=mtls / sender_constrain=mtls)
+# mTLS client certificate (FAPI 2.0 client_auth_type=mtls / sender_constrain=mtls,
+# and client_auth_type=tls_client_auth / self_signed_tls_client_auth of the OIDC
+# plans)
 # ---------------------------------------------------------------------------
 #
-# For the mTLS variant the RP authenticates + sender-constrains with a client
-# certificate (RFC 8705) instead of private_key_jwt + DPoP. We mint one
+# For the FAPI 2.0 mTLS variant the RP authenticates + sender-constrains with a
+# client certificate (RFC 8705) instead of private_key_jwt + DPoP; for the OIDC
+# variant it authenticates the token request with the certificate. We mint one
 # self-signed cert at startup, write it to PEM files (the library's MtlsClientAuth
 # takes file paths for httpx's cert=), and publish its public half as the client
 # JWKS (with x5c) at /fapi2-mtls-jwks so the runner registers it for
 # self_signed_tls_client_auth — the OP then matches the presented TLS cert
-# against that registered key.
+# against that registered key. For tls_client_auth the plan config registers the
+# certificate's subject instead.
 
 _FAPI2_MTLS_KID = "fapi2-mtls-rp-key"
 
@@ -510,12 +533,19 @@ _FAPI2_MTLS_CERT_PATH, _FAPI2_MTLS_KEY_PATH, _FAPI2_MTLS_JWKS = (
 )
 
 
-def _fapi2_mtls_auth() -> MtlsClientAuth:
-    """mTLS client-auth config presenting the RP's self-signed client cert."""
+def _fapi2_mtls_auth(
+    auth_method: ClientAuthMethod = ClientAuthMethod.SELF_SIGNED_TLS_CLIENT_AUTH,
+) -> MtlsClientAuth:
+    """mTLS client-auth config presenting the RP's self-signed client cert.
+
+    The OIDC plans use the same certificate for ``tls_client_auth``: the suite
+    compares only its subject with the registered one (RFC 8705 §2.1) and does
+    not validate a chain.
+    """
     return MtlsClientAuth(
         certificate_path=_FAPI2_MTLS_CERT_PATH,
         private_key_path=_FAPI2_MTLS_KEY_PATH,
-        auth_method=ClientAuthMethod.SELF_SIGNED_TLS_CLIENT_AUTH,
+        auth_method=auth_method,
     )
 
 
@@ -569,7 +599,7 @@ def fapi2_jwks() -> JSONResponse:
 
 @app.get("/fapi2-mtls-jwks", response_model=None)
 def fapi2_mtls_jwks() -> JSONResponse:
-    """Public JWKS (with x5c) for the RP's mTLS client certificate (FAPI 2.0).
+    """Public JWKS (with x5c) for the RP's mTLS client certificate.
 
     The runner registers this as the client's ``jwks`` so the OP can match the
     TLS-presented certificate under ``self_signed_tls_client_auth`` (RFC 8705).
@@ -584,6 +614,11 @@ def discover(
     test_id: str = Query("", description="Test module ID for result tracking"),
     test_name: str = Query("", description="Test module name for RP log capture"),
     profile: str = Query("", description="Profile/plan name for RP log capture"),
+    client_auth_method: str | None = Query(
+        None,
+        description="The client's token endpoint authentication method: an mTLS "
+        "method accepts endpoints on the suite's mTLS origin",
+    ),
 ) -> JSONResponse:
     """Fetch discovery document (and JWKS) without starting an auth flow.
 
@@ -591,6 +626,14 @@ def discover(
     observe the RP fetching the openid-configuration endpoint.
     """
     _set_active_test(profile, test_name)
+    auth_method: ClientAuthMethod | None = None
+    if client_auth_method is not None:
+        try:
+            auth_method = ClientAuthMethod(client_auth_method)
+        except ValueError as exc:
+            return _fapi2_rejected(
+                issuer, test_id, "invalid_client_auth_method", str(exc)
+            )
     http_client = _get_http_client()
     try:
         # Rejects a non-issuer (e.g. a discovery URL) before any request.
@@ -610,7 +653,7 @@ def discover(
             status_code=400,
             content={"error": "invalid_issuer", "detail": "Invalid issuer URL"},
         )
-    policy = DiscoveryPolicy(require_https=False, validate_issuer=True)
+    policy = _discovery_policy(mtls=_is_mtls_method(auth_method))
     disco = get_discovery_document(
         DiscoveryDocumentRequest(issuer=issuer, policy=policy),
         http_client=http_client,
@@ -821,6 +864,19 @@ def authorize(
         "registered for its ID Tokens: they are verified with client_secret "
         "(OIDC Core §3.1.3.7 step 8). Omit it for the OP's published keys",
     ),
+    userinfo_token_placement: str | None = Query(
+        None,
+        description="Where the UserInfo request carries the access token: "
+        "authorization_header (the default, RFC 6750 §2.1) or form_body (§2.2)",
+    ),
+    client_auth_method: str | None = Query(
+        None,
+        description="How the plain code flow authenticates the client at the "
+        "token endpoint: client_secret_basic, client_secret_post, "
+        "private_key_jwt, or tls_client_auth / self_signed_tls_client_auth "
+        "(RFC 8705 §2) at the token endpoint in mtls_endpoint_aliases (§5) when "
+        "there is one. Omit it to use client_secret when there is one",
+    ),
 ) -> RedirectResponse | JSONResponse:
     """Build an authorization URL and redirect to the OP.
 
@@ -847,6 +903,29 @@ def authorize(
             "refresh=true supports client_secret authentication only, not "
             "fapi2, jarm, mtls or signed_request",
         )
+    auth_method: ClientAuthMethod | None = None
+    if client_auth_method is not None:
+        try:
+            auth_method = ClientAuthMethod(client_auth_method)
+        except ValueError as exc:
+            return _fapi2_rejected(
+                issuer, test_id, "invalid_client_auth_method", str(exc)
+            )
+        auth_method_error = _client_auth_method_error(
+            auth_method,
+            fapi_flow="true"
+            in {
+                fapi2.lower(),
+                jarm.lower(),
+                mtls.lower(),
+                signed_request.lower(),
+            },
+            refresh=refresh.lower() == "true",
+        )
+        if auth_method_error is not None:
+            return _fapi2_rejected(
+                issuer, test_id, "client_auth_method_unsupported", auth_method_error
+            )
     prompt_error = _prompt_param_error(
         prompt,
         max_age,
@@ -901,6 +980,31 @@ def authorize(
                 issuer, test_id, "invalid_client_secret_key", exc.message
             )
 
+    token_placement = UserInfoTokenPlacement.AUTHORIZATION_HEADER
+    if userinfo_token_placement is not None:
+        # A FAPI 2.0 session has its own UserInfo request (a DPoP-bound token
+        # stays in the header, RFC 9449 §7.1), so refuse the combination rather
+        # than drop the placement.
+        if "true" in {
+            fapi2.lower(),
+            jarm.lower(),
+            mtls.lower(),
+            signed_request.lower(),
+        }:
+            return _fapi2_rejected(
+                issuer,
+                test_id,
+                "userinfo_token_placement_unsupported",
+                "userinfo_token_placement is not used with fapi2, jarm, mtls or "
+                "signed_request",
+            )
+        try:
+            token_placement = UserInfoTokenPlacement(userinfo_token_placement)
+        except ValueError as exc:
+            return _fapi2_rejected(
+                issuer, test_id, "invalid_userinfo_token_placement", str(exc)
+            )
+
     # Fetch discovery document for this issuer
     try:
         # Rejects a non-issuer (e.g. a discovery URL) before any request.
@@ -920,7 +1024,9 @@ def authorize(
             status_code=400,
             content={"error": "invalid_issuer", "detail": "Invalid issuer URL"},
         )
-    policy = _discovery_policy(mtls=mtls.lower() == "true")
+    policy = _discovery_policy(
+        mtls=mtls.lower() == "true" or _is_mtls_method(auth_method)
+    )
     disco = get_discovery_document(
         DiscoveryDocumentRequest(issuer=issuer, policy=policy),
         http_client=http_client,
@@ -1082,6 +1188,8 @@ def authorize(
         refresh=refresh.lower() == "true",
         max_age=max_age,
         client_secret_key=client_secret_key,
+        userinfo_token_placement=token_placement,
+        client_auth_method=auth_method,
     )
     sessions[state] = session
     if test_id:
@@ -1103,6 +1211,35 @@ def authorize(
     )
     logger.info("Redirecting to OP: %s", auth_url)
     return RedirectResponse(url=auth_url, status_code=302)
+
+
+# The client authentication methods the plain code flow implements.
+_PLAIN_FLOW_CLIENT_AUTH_METHODS = frozenset(
+    {
+        ClientAuthMethod.CLIENT_SECRET_BASIC,
+        ClientAuthMethod.CLIENT_SECRET_POST,
+        ClientAuthMethod.PRIVATE_KEY_JWT,
+        ClientAuthMethod.TLS_CLIENT_AUTH,
+        ClientAuthMethod.SELF_SIGNED_TLS_CLIENT_AUTH,
+    }
+)
+
+
+def _client_auth_method_error(
+    method: ClientAuthMethod, *, fapi_flow: bool, refresh: bool
+) -> str | None:
+    """Why the flow cannot authenticate with ``method``, or ``None``.
+
+    A FAPI 2.0 flow takes its method from its own flags, and the refresh request
+    authenticates with the client secret only, so either would drop the method.
+    """
+    if method not in _PLAIN_FLOW_CLIENT_AUTH_METHODS:
+        return f"the harness does not implement {method.value}"
+    if fapi_flow:
+        return "client_auth_method is not used with fapi2, jarm, mtls or signed_request"
+    if refresh and not method.uses_client_secret:
+        return f"refresh=true supports client_secret only, not {method.value}"
+    return None
 
 
 def _prompt_param_error(
@@ -1289,7 +1426,7 @@ def _fetch_and_validate_discovery(
             content="<h1>Invalid Issuer</h1><p>Discovery URL is invalid</p>",
             status_code=400,
         )
-    policy = _discovery_policy(mtls=session.mtls)
+    policy = _discovery_policy(mtls=session.certificate_auth)
     disco = get_discovery_document(
         DiscoveryDocumentRequest(issuer=issuer, policy=policy),
         http_client=http_client,
@@ -1368,12 +1505,13 @@ def _client_for_session(
 ) -> HTTPClient | None:
     """The HTTP client to pass a client-authenticating request.
 
-    mTLS sessions pass ``None``: the library builds a short-lived cert client
-    from the given client's ``Config``, not from its wrapped verify-disabled
-    ``httpx.Client``, so passing the shared client would not carry
-    ``verify=False`` over. Every other session reuses the shared client.
+    Sessions that authenticate with the client certificate pass ``None``: the
+    library builds a short-lived cert client from the given client's ``Config``,
+    not from its wrapped verify-disabled ``httpx.Client``, so passing the shared
+    client would not carry ``verify=False`` over. Every other session reuses the
+    shared client.
     """
-    return None if session.mtls else http_client
+    return None if session.certificate_auth else http_client
 
 
 def _build_auth_code_token_request(
@@ -1382,14 +1520,39 @@ def _build_auth_code_token_request(
     """Build the auth-code token exchange request for a session.
 
     FAPI 2.0 sessions build it from their profile (mTLS at the OP's mtls token
-    endpoint, or ``private_key_jwt`` + DPoP); the rest use the (optional) client
-    secret.
+    endpoint, or ``private_key_jwt`` + DPoP). A plain session with an mTLS
+    method presents the client certificate at the token endpoint in the OP's
+    ``mtls_endpoint_aliases`` (RFC 8705 §5) and sends no secret; one with
+    ``private_key_jwt`` signs an assertion (RFC 7523); the rest use the
+    (optional) client secret.
     """
     if session.fapi_profile is not None:
         return session.fapi_profile.authorization_code_token_request(
             code=code,
             code_verifier=session.code_verifier,
             dpop_key=session.dpop_key,
+        )
+    method = session.client_auth_method
+    if method is not None and method.is_mtls:
+        return AuthorizationCodeTokenRequest(
+            address=resolve_mtls_endpoint(disco, "token_endpoint"),
+            client_id=session.client_id,
+            code=code,
+            redirect_uri=session.redirect_uri,
+            code_verifier=session.code_verifier,
+            mtls=_fapi2_mtls_auth(method),
+            client_auth_method=method,
+        )
+    if method is ClientAuthMethod.PRIVATE_KEY_JWT:
+        return AuthorizationCodeTokenRequest(
+            address=disco.token_endpoint,
+            client_id=session.client_id,
+            code=code,
+            redirect_uri=session.redirect_uri,
+            code_verifier=session.code_verifier,
+            # A successful discovery response always has issuer (§3 REQUIRED).
+            private_key_jwt=_fapi2_private_key_jwt(disco.issuer or ""),
+            client_auth_method=method,
         )
     return AuthorizationCodeTokenRequest(
         address=disco.token_endpoint,
@@ -1398,6 +1561,7 @@ def _build_auth_code_token_request(
         redirect_uri=session.redirect_uri,
         code_verifier=session.code_verifier,
         client_secret=session.client_secret if session.client_secret else None,
+        client_auth_method=method,
     )
 
 
@@ -1443,8 +1607,10 @@ def _fetch_userinfo(
                     session.dpop_key if (session.fapi2 and not session.mtls) else None
                 ),
                 mtls=_fapi2_mtls_auth() if session.mtls else None,
+                token_placement=session.userinfo_token_placement,
             ),
-            http_client=_client_for_session(session, http_client),
+            # Only a certificate-bound token needs the certificate here.
+            http_client=None if session.mtls else http_client,
         )
     except PyIdentityModelException as exc:
         logger.warning("UserInfo exception: %s", exc)
@@ -1528,7 +1694,7 @@ def _id_token_validation_config(
         audience=session.client_id,
         issuer=disco.issuer,
         options={"verify_exp": True, "require": ["sub", "iat"]},
-        require_https=False,
+        discovery_policy=_discovery_policy(mtls=session.certificate_auth),
     )
 
 
@@ -1933,6 +2099,7 @@ def _refresh_tokens(
             client_id=session.client_id,
             refresh_token=refresh_token_value,
             client_secret=session.client_secret or None,
+            client_auth_method=session.client_auth_method,
         ),
         http_client=_client_for_session(session, http_client),
     )
@@ -2194,8 +2361,8 @@ def _discovery_policy(*, mtls: bool) -> DiscoveryPolicy:
 
     The suite serves its mTLS endpoints from a second origin
     (``SUITE_MTLS_BASE_URL``). Without ``mtls_endpoint_aliases`` it advertises
-    them as the plain endpoints, so an mTLS flow allows that origin as an
-    endpoint authority (RFC 8705 §5).
+    them as the plain endpoints, so a flow whose client authenticates with its
+    certificate allows that origin as an endpoint authority (RFC 8705 §5).
     """
     return DiscoveryPolicy(
         require_https=False,
