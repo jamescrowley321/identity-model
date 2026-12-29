@@ -910,5 +910,10 @@
         "login_required"
       ]
     }
+  },
+  "comprehensive-mtls-rp": {
+    "oidcc-client-test-mtls-endpoint-aliases": {
+      "expect": "accept"
+    }
   }
 }

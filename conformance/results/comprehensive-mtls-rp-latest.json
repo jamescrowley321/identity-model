@@ -1,0 +1,24 @@
+{
+  "plan": "comprehensive-mtls-rp",
+  "harness": "py",
+  "plan_id": "vJs1WTvhidZQn",
+  "suite_url": "https://localhost.emobix.co.uk:8443",
+  "results": [
+    {
+      "test": "oidcc-client-test-mtls-endpoint-aliases",
+      "status": "PASSED",
+      "test_id": "4kFCyHNWDY4VCFB",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=4kFCyHNWDY4VCFB",
+      "detail": ""
+    }
+  ],
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "warning": 0,
+    "failed": 0,
+    "review": 0,
+    "skipped": 0
+  },
+  "all_passed": true
+}

@@ -680,6 +680,7 @@ def drive_rp_authorize(
     max_age: int | None = None,
     id_token_signed_response_alg: str | None = None,
     userinfo_token_placement: str | None = None,
+    client_auth_method: str | None = None,
 ) -> list[str]:
     """Hit the RP's /authorize endpoint to start an auth flow.
 
@@ -689,7 +690,8 @@ def drive_rp_authorize(
     the client is registered with: the RP then verifies the ID Token with
     ``client_secret`` (OIDC Core §3.1.3.7 step 8). ``userinfo_token_placement``
     is where the RP puts the access token on the UserInfo request (RFC 6750
-    §2.1, §2.2); unset, it uses the Authorization header.
+    §2.1, §2.2); unset, it uses the Authorization header. ``client_auth_method``
+    is how the RP authenticates at the token endpoint of a plain code flow.
 
     The RP will redirect to the conformance suite's OP, which handles
     the entire flow and redirects back to /callback. We just need to
@@ -725,6 +727,8 @@ def drive_rp_authorize(
         params["id_token_signed_response_alg"] = id_token_signed_response_alg
     if userinfo_token_placement is not None:
         params["userinfo_token_placement"] = userinfo_token_placement
+    if client_auth_method is not None:
+        params["client_auth_method"] = client_auth_method
 
     # Follow all redirects through the full auth flow
     seen: list[httpx.Response] = []
@@ -868,7 +872,7 @@ def _fetch_rp_jwks(rp_base_url: str, path: str = "/fapi2-jwks") -> dict:
     ``/fapi2-mtls-jwks`` (the mTLS client certificate, with x5c). Registering the
     right one with the suite lets the OP verify the RP's ``private_key_jwt``
     assertions or match its TLS-presented certificate. Raises if unreachable —
-    a FAPI2 plan without a registered client key cannot pass.
+    a plan without its registered client key cannot pass.
     """
     with httpx.Client(verify=False, timeout=10.0) as client:
         response = client.get(f"{rp_base_url}{path}")
@@ -1124,6 +1128,7 @@ def run_test_module(
     max_age: int | None = None,
     id_token_signed_response_alg: str | None = None,
     userinfo_token_placement: str | None = None,
+    client_auth_method: str | None = None,
 ) -> TestResult:
     """Execute a single conformance test module.
 
@@ -1266,6 +1271,7 @@ def run_test_module(
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
                 userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
             earlier.append(_fetch_rp_result(rp_base_url, module_id))
             # Wait briefly for the suite to rotate keys
@@ -1288,6 +1294,7 @@ def run_test_module(
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
                 userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
         else:
             # Standard auth flow (with optional userinfo skip)
@@ -1310,6 +1317,7 @@ def run_test_module(
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
                 userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
 
     # Poll until the test finishes
@@ -1396,6 +1404,7 @@ def run_plan(
     refresh = bool(config.get("refresh", False))
     try:
         prompt, max_age = config_authorize_params(config, profile=profile)
+        client_auth_method = config_client_auth_method(config, profile=profile)
     except ValueError as exc:
         logger.error("%s: %s", config_path, exc)
         sys.exit(1)
@@ -1455,6 +1464,14 @@ def run_plan(
         # The FAPI 2.0 client plan requires the OP's own signing key set
         # (LoadServerJWKs); mint an ephemeral one for this run.
         server_jwks = _generate_server_signing_jwks()
+    elif client_auth_method == SELF_SIGNED_TLS_CLIENT_AUTH:
+        # The suite matches the certificate the RP presents against an x5c in
+        # the client's jwks (RFC 8705 §2.2). The RP makes the certificate when
+        # it starts, so it cannot be in the config file.
+        client_overrides = {
+            **(client_overrides or {}),
+            "jwks": _fetch_rp_jwks(rp_base_url, "/fapi2-mtls-jwks"),
+        }
 
     logger.info("Creating test plan...")
     plan_response = suite.create_plan(
@@ -1520,6 +1537,8 @@ def run_plan(
     client_config = config.get("client", {})
     client_id = client_config.get("client_id", "conformance-rp")
     client_secret = client_config.get("client_secret", "conformance-rp-secret")
+    if client_auth_method == SELF_SIGNED_TLS_CLIENT_AUTH:
+        client_secret = ""
 
     # Dynamic RP plans register a client per test module (no pre-configured
     # client_id); flag it so run_test_module drives /register first.
@@ -1547,6 +1566,7 @@ def run_plan(
             max_age=max_age,
             id_token_signed_response_alg=mac_algorithms.get(test_name),
             userinfo_token_placement=token_placements.get(test_name),
+            client_auth_method=client_auth_method,
         )
         results.append(result)
 
@@ -1577,6 +1597,35 @@ def config_authorize_params(
             f"config 'prompt' / 'max_age' are not sent by the logout flow ({profile})"
         )
     return prompt, max_age
+
+
+CLIENT_SECRET_BASIC = "client_secret_basic"
+SELF_SIGNED_TLS_CLIENT_AUTH = "self_signed_tls_client_auth"
+
+
+def config_client_auth_method(config: dict, *, profile: str) -> str | None:
+    """The client authentication method the RP uses in a plain code flow.
+
+    It is the plan variant's ``client_auth_type``, so the RP and the suite can
+    never be set to different methods; the RP refuses one it does not implement.
+    ``None`` when the variant names none, on a logout plan (its flow sends no
+    method), and on a FAPI 2.0 plan, whose own flags choose it. The logout and
+    dynamic flows authenticate with ``client_secret_basic`` only, so another
+    method there raises ``ValueError``.
+    """
+    if any(config.get(flag) for flag in ("fapi2", "jarm", "mtls", "signed_request")):
+        return None
+    method = config["variant"].get("client_auth_type")
+    logout = profile in LOGOUT_PROFILES
+    if (logout or "dynamic" in config["plan_name"]) and method not in (
+        None,
+        CLIENT_SECRET_BASIC,
+    ):
+        raise ValueError(
+            f"config variant client_auth_type '{method}' is not supported by the "
+            f"logout and dynamic registration flows ({profile})"
+        )
+    return None if logout else method
 
 
 def _config_module_map(
@@ -1869,6 +1918,7 @@ DEFAULT_PY_PLANS = (
     "refresh-token-rp",
     "comprehensive-rp",
     "comprehensive-form-post-rp",
+    "comprehensive-mtls-rp",
 )
 
 
@@ -2141,6 +2191,7 @@ def main() -> None:
             # limited to the modules no certification plan runs (#1334)
             "comprehensive-rp",
             "comprehensive-form-post-rp",
+            "comprehensive-mtls-rp",
             # fastapi-identity-model package regression plans (same suite
             # plans, driven against the rp-fastapi harness on :8889)
             "fastapi-basic-rp",

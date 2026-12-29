@@ -113,6 +113,7 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `refresh-token-rp` | `configs/refresh-token-rp.json` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
 | `comprehensive-rp` | `configs/comprehensive-rp.json` | Comprehensive RP (`oidcc-client-test-plan`, not certifiable), code flow + `client_secret_basic`, limited to the modules no certification plan runs (see below) |
 | `comprehensive-form-post-rp` | `configs/comprehensive-form-post-rp.json` | Comprehensive RP, `form_post` response mode: the `login_required` error response |
+| `comprehensive-mtls-rp` | `configs/comprehensive-mtls-rp.json` | Comprehensive RP, `self_signed_tls_client_auth`: the token endpoint in `mtls_endpoint_aliases` |
 | `fapi2-rp` | `configs/fapi2-rp.json` | FAPI 2.0 Security Profile RP (PAR + PKCE S256 + private_key_jwt + DPoP + RFC 9207 `iss`) |
 | `fapi2-mtls-rp` | `configs/fapi2-mtls-rp.json` | FAPI 2.0 Security Profile RP, mTLS variant (`self_signed_tls_client_auth` + certificate-bound tokens) |
 | `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP (JARM signed authorization responses) |
@@ -124,7 +125,7 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `backchannel-logout-rp` | `configs/backchannel-logout-rp.json` | Back-Channel Logout RP |
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
-basic, config, form-post, refresh-token and the two comprehensive plans (`conformance` job), the three FAPI 2.0 plans
+basic, config, form-post, refresh-token and the three comprehensive plans (`conformance` job), the three FAPI 2.0 plans
 (`conformance-fapi2` job), the dynamic and two logout plans
 (`conformance-dynamic-logout` job, locally `make
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
@@ -150,7 +151,7 @@ other jobs' plans.
 
 | Job (`conformance.yml`) | Artifact | Files |
 |---|---|---|
-| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp` (`-latest.json` and `-report.zip`) |
+| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp`, `comprehensive-mtls-rp` (`-latest.json` and `-report.zip`) |
 | `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-message-signing-rp` |
 | `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
 | `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
@@ -210,6 +211,14 @@ UserInfo request with `UserInfoTokenPlacement.FORM_BODY` (RFC 6750 §2.2). A
 module the plan does not run or that sends no UserInfo request, a logout or FAPI
 2.0 plan, or another value fails the run.
 
+The RP authenticates with the method in the variant's `client_auth_type`. The
+harness implements `client_secret_basic` and `self_signed_tls_client_auth`; the RP
+refuses any other. For `self_signed_tls_client_auth` (RFC 8705 §2.2) the runner
+registers the RP's certificate as the client's `jwks`, and the RP presents it on
+the token request (`MtlsClientAuth`) at the endpoint `resolve_mtls_endpoint`
+returns. The access token is not certificate-bound, so UserInfo is called on the
+plain endpoint without the certificate.
+
 | Plan | Module | Expect | Reason | Why |
 |---|---|---|---|---|
 | `comprehensive-rp` | `oidcc-client-test-missing-aud` | reject | `invalid_audience` | The ID Token has no `aud`; OIDC Core §3.1.3.7 step 3 |
@@ -218,9 +227,7 @@ module the plan does not run or that sends no UserInfo request, a logout or FAPI
 | `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-body` | accept | — | UserInfo access token sent as the form-encoded `access_token` of a `POST` (RFC 6750 §2.2), without an `Authorization` header |
 | `comprehensive-rp` | `oidcc-client-test-invalid-sig-hs256` | reject | `invalid_signature` | HS256 ID Token with a broken MAC, verified with the client secret; §3.1.3.7 step 8 |
 | `comprehensive-form-post-rp` | `oidcc-client-test-form-post-error` | reject | `login_required` | The RP sends `prompt=none` and `max_age=0` (§3.1.2.1); the OP posts back a `login_required` error (§3.1.2.6) |
-
-`oidcc-client-test-mtls-endpoint-aliases` is not run yet: it needs harness
-support that does not exist (a non-FAPI mTLS client for RFC 8705 §5 aliases).
+| `comprehensive-mtls-rp` | `oidcc-client-test-mtls-endpoint-aliases` | accept | — | Token request sent with the client certificate to `mtls_endpoint_aliases.token_endpoint` (RFC 8705 §5); the plain `token_endpoint` receives no certificate, so the suite refuses a request there |
 
 ### Logout coverage
 

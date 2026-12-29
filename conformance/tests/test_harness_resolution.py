@@ -41,6 +41,7 @@ OIDF_RP_PLANS = [
     "refresh-token-rp",
     "comprehensive-rp",
     "comprehensive-form-post-rp",
+    "comprehensive-mtls-rp",
 ]
 HARNESS_PLANS = harness_plans()
 PLAN_CONFIG = {
@@ -176,7 +177,7 @@ def test_parse_plan_list(spec, plans):
     assert parse_plan_list(spec) == plans
 
 
-def test_python_default_plans_are_the_local_six():
+def test_python_default_plans_are_the_local_seven():
     assert resolve_plans(Harness.PY, "") == list(DEFAULT_PY_PLANS)
     assert list(DEFAULT_PY_PLANS) == [
         "basic-rp",
@@ -185,6 +186,7 @@ def test_python_default_plans_are_the_local_six():
         "refresh-token-rp",
         "comprehensive-rp",
         "comprehensive-form-post-rp",
+        "comprehensive-mtls-rp",
     ]
 
 
