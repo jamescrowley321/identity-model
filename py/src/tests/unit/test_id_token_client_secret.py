@@ -185,6 +185,11 @@ class TestClientSecretValidationConfig:
             issuer=ISSUER,
         )
 
+    def test_repr_never_shows_the_key(self):
+        key = ClientSecretKey(_SECRET_256, "HS256")
+        resolved = client_secret_validation_config(_config(), key, ISSUER)
+        assert key.jwk()["k"] not in repr(resolved)
+
     def test_algorithms_listing_the_registered_alg_are_narrowed_to_it(self):
         key = ClientSecretKey(_SECRET_256, "HS256")
         resolved = client_secret_validation_config(
@@ -509,6 +514,18 @@ class TestAsyncValidateIdTokenWithClientSecret:
         assert exc_info.value.message == TOKEN_ISSUERS_WITHOUT_DISCOVERY_MESSAGE
 
 
+async def _validate_with(*, use_aio: bool, token: str, config: TokenValidationConfig):
+    """Validate *token* with the client secret through the sync or aio API."""
+    key = ClientSecretKey(_SECRET_256, "HS256")
+    if use_aio:
+        return await aio_validate_id_token(
+            token, config, issuer=ISSUER, nonce=None, client_secret_key=key
+        )
+    return validate_id_token(
+        token, config, issuer=ISSUER, nonce=None, client_secret_key=key
+    )
+
+
 _LOGOUT_EVENTS = {"http://schemas.openid.net/event/backchannel-logout": {}}
 
 
@@ -522,17 +539,6 @@ class TestAnotherKindOfJwtIsRefusedWithTheClientSecret:
         yield
         clear_discovery_cache()
         await aio_clear_discovery_cache()
-
-    @staticmethod
-    async def _validate(*, use_aio: bool, token: str, config: TokenValidationConfig):
-        key = ClientSecretKey(_SECRET_256, "HS256")
-        if use_aio:
-            return await aio_validate_id_token(
-                token, config, issuer=ISSUER, nonce=None, client_secret_key=key
-            )
-        return validate_id_token(
-            token, config, issuer=ISSUER, nonce=None, client_secret_key=key
-        )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("use_aio", [False, True], ids=["sync", "aio"])
@@ -548,7 +554,7 @@ class TestAnotherKindOfJwtIsRefusedWithTheClientSecret:
         )
         token = _mac_token(_SECRET_256, events=_LOGOUT_EVENTS)
         with pytest.raises(IdTokenValidationException) as exc_info:
-            await self._validate(use_aio=use_aio, token=token, config=config)
+            await _validate_with(use_aio=use_aio, token=token, config=config)
         assert exc_info.value.validation_kind is TokenValidationErrorKind.TOKEN_TYPE
         assert seen == []
 
@@ -564,7 +570,7 @@ class TestAnotherKindOfJwtIsRefusedWithTheClientSecret:
             headers={"typ": "at+jwt"},
         )
         with pytest.raises(IdTokenValidationException) as exc_info:
-            await self._validate(use_aio=use_aio, token=token, config=_config())
+            await _validate_with(use_aio=use_aio, token=token, config=_config())
         assert exc_info.value.validation_kind is TokenValidationErrorKind.TOKEN_TYPE
         assert not respx.calls.called
 
@@ -574,7 +580,33 @@ class TestAnotherKindOfJwtIsRefusedWithTheClientSecret:
     async def test_the_kind_check_switch_covers_the_client_secret(self, use_aio: bool):
         _mock_discovery_only()
         token = _mac_token(_SECRET_256, events=_LOGOUT_EVENTS)
-        claims = await self._validate(
+        claims = await _validate_with(
             use_aio=use_aio, token=token, config=_config(check_token_kind=False)
         )
         assert claims == pyjwt.decode(token, options={"verify_signature": False})
+
+
+class TestConflictingConfigIsRefusedBeforeAnyRequest:
+    """A config that contradicts the client secret fails before discovery."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_aio", [False, True], ids=["sync", "aio"])
+    @pytest.mark.parametrize(
+        "overrides",
+        [{"algorithms": ["RS256"]}, {"key": {"kty": "oct", "k": "c2VjcmV0"}}],
+        ids=["algorithms-without-the-registered-one", "configured-key"],
+    )
+    @respx.mock
+    async def test_conflict(self, use_aio: bool, overrides: dict):
+        _mock_discovery_only()
+        with pytest.raises(InvalidArgumentError) as exc_info:
+            await _validate_with(
+                use_aio=use_aio,
+                token=_mac_token(_SECRET_256),
+                config=_config(**overrides),
+            )
+        assert (exc_info.value.argument, exc_info.value.kind) == (
+            "client_secret_key",
+            InvalidArgumentKind.CONFLICT,
+        )
+        assert not respx.calls.called

@@ -607,7 +607,7 @@ def validate_token(
     return claims
 
 
-def _validate_with_client_secret(  # the discovery inputs plus the key
+def _validate_mac_signed_jwt(  # the discovery inputs plus the key
     jwt: str,
     token_validation_config: TokenValidationConfig,
     client_secret_key: ClientSecretKey,
@@ -686,7 +686,7 @@ def _validate_jwt_without_binding(
         client.ensure_open()
         cache = _resolve_cache(cache)
         if client_secret_key is not None:
-            decoded_token = _validate_with_client_secret(
+            decoded_token = _validate_mac_signed_jwt(
                 jwt,
                 token_validation_config,
                 client_secret_key,

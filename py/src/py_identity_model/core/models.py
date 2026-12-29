@@ -1991,7 +1991,8 @@ class TokenValidationConfig:
     """
 
     perform_disco: bool
-    key: dict | JsonWebKey | None = None
+    # An ``oct`` or private JWK is a secret, so the key stays out of ``repr``.
+    key: dict | JsonWebKey | None = field(default=None, repr=False)
     audience: str | None = None
     algorithms: list[str] | None = None
     issuer: str | list[str] | None = None
