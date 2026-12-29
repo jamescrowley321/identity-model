@@ -12,10 +12,14 @@
     "oidcc-client-test-missing-aud",
     "oidcc-client-test-invalid-sig-es256",
     "oidcc-client-test-userinfo-bearer-header",
+    "oidcc-client-test-userinfo-bearer-body",
     "oidcc-client-test-invalid-sig-hs256"
   ],
   "module_id_token_signed_response_alg": {
     "oidcc-client-test-invalid-sig-hs256": "HS256"
+  },
+  "module_userinfo_token_placement": {
+    "oidcc-client-test-userinfo-bearer-body": "form_body"
   },
   "client": {
     "client_id": "conformance-rp",

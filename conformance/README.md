@@ -203,18 +203,24 @@ least as long as the hash output (256 bits for HS256, RFC 7518 §3.2), so
 not run, a logout or FAPI 2.0 plan, another algorithm or a shorter secret fails
 the run.
 
+The access token goes in the `Authorization` header of the UserInfo request. For
+a module that requires it as a form-encoded body parameter, map its name to
+`form_body` in `module_userinfo_token_placement`. The RP then sends that module's
+UserInfo request with `UserInfoTokenPlacement.FORM_BODY` (RFC 6750 §2.2). A
+module the plan does not run or that sends no UserInfo request, a logout or FAPI
+2.0 plan, or another value fails the run.
+
 | Plan | Module | Expect | Reason | Why |
 |---|---|---|---|---|
 | `comprehensive-rp` | `oidcc-client-test-missing-aud` | reject | `invalid_audience` | The ID Token has no `aud`; OIDC Core §3.1.3.7 step 3 |
 | `comprehensive-rp` | `oidcc-client-test-invalid-sig-es256` | reject | `invalid_signature` | ES256 ID Token with a broken signature; §3.1.3.7 step 6 |
 | `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-header` | accept | — | UserInfo access token sent as `Authorization: Bearer` (RFC 6750 §2.1), not as a parameter |
+| `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-body` | accept | — | UserInfo access token sent as the form-encoded `access_token` of a `POST` (RFC 6750 §2.2), without an `Authorization` header |
 | `comprehensive-rp` | `oidcc-client-test-invalid-sig-hs256` | reject | `invalid_signature` | HS256 ID Token with a broken MAC, verified with the client secret; §3.1.3.7 step 8 |
 | `comprehensive-form-post-rp` | `oidcc-client-test-form-post-error` | reject | `login_required` | The RP sends `prompt=none` and `max_age=0` (§3.1.2.1); the OP posts back a `login_required` error (§3.1.2.6) |
 
-`oidcc-client-test-userinfo-bearer-body` and
-`oidcc-client-test-mtls-endpoint-aliases` are not run yet: each needs library or
-harness support that does not exist (a form-body UserInfo token per RFC 6750
-§2.2, and a non-FAPI mTLS client for RFC 8705 §5 aliases).
+`oidcc-client-test-mtls-endpoint-aliases` is not run yet: it needs harness
+support that does not exist (a non-FAPI mTLS client for RFC 8705 §5 aliases).
 
 ### Logout coverage
 

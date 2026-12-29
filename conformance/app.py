@@ -58,6 +58,7 @@ from py_identity_model import (
     TokenValidationConfig,
     UserInfoErrorKind,
     UserInfoRequest,
+    UserInfoTokenPlacement,
     build_authorization_url,
     build_end_session_url,
     clear_jwks_cache,
@@ -328,6 +329,10 @@ class AuthSession:
     # the ID Token is then verified with the client secret instead of the OP's
     # published keys (OIDC Core §3.1.3.7 step 8).
     client_secret_key: ClientSecretKey | None = None
+    # Where the UserInfo request carries the access token (RFC 6750 §2.1, §2.2).
+    userinfo_token_placement: UserInfoTokenPlacement = (
+        UserInfoTokenPlacement.AUTHORIZATION_HEADER
+    )
     # Results populated after callback
     result: dict = field(default_factory=dict)
 
@@ -821,6 +826,11 @@ def authorize(
         "registered for its ID Tokens: they are verified with client_secret "
         "(OIDC Core §3.1.3.7 step 8). Omit it for the OP's published keys",
     ),
+    userinfo_token_placement: str | None = Query(
+        None,
+        description="Where the UserInfo request carries the access token: "
+        "authorization_header (the default, RFC 6750 §2.1) or form_body (§2.2)",
+    ),
 ) -> RedirectResponse | JSONResponse:
     """Build an authorization URL and redirect to the OP.
 
@@ -899,6 +909,31 @@ def authorize(
         except InvalidArgumentError as exc:
             return _fapi2_rejected(
                 issuer, test_id, "invalid_client_secret_key", exc.message
+            )
+
+    token_placement = UserInfoTokenPlacement.AUTHORIZATION_HEADER
+    if userinfo_token_placement is not None:
+        # A FAPI 2.0 session has its own UserInfo request (a DPoP-bound token
+        # stays in the header, RFC 9449 §7.1), so refuse the combination rather
+        # than drop the placement.
+        if "true" in {
+            fapi2.lower(),
+            jarm.lower(),
+            mtls.lower(),
+            signed_request.lower(),
+        }:
+            return _fapi2_rejected(
+                issuer,
+                test_id,
+                "userinfo_token_placement_unsupported",
+                "userinfo_token_placement is not used with fapi2, jarm, mtls or "
+                "signed_request",
+            )
+        try:
+            token_placement = UserInfoTokenPlacement(userinfo_token_placement)
+        except ValueError as exc:
+            return _fapi2_rejected(
+                issuer, test_id, "invalid_userinfo_token_placement", str(exc)
             )
 
     # Fetch discovery document for this issuer
@@ -1082,6 +1117,7 @@ def authorize(
         refresh=refresh.lower() == "true",
         max_age=max_age,
         client_secret_key=client_secret_key,
+        userinfo_token_placement=token_placement,
     )
     sessions[state] = session
     if test_id:
@@ -1443,6 +1479,7 @@ def _fetch_userinfo(
                     session.dpop_key if (session.fapi2 and not session.mtls) else None
                 ),
                 mtls=_fapi2_mtls_auth() if session.mtls else None,
+                token_placement=session.userinfo_token_placement,
             ),
             http_client=_client_for_session(session, http_client),
         )

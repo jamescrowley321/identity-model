@@ -1,41 +1,48 @@
 {
   "plan": "comprehensive-rp",
   "harness": "py",
-  "plan_id": "mEfslboizJRsV",
+  "plan_id": "zf0Nhe8fHCA2k",
   "suite_url": "https://localhost.emobix.co.uk:8443",
   "results": [
     {
       "test": "oidcc-client-test-missing-aud",
       "status": "PASSED",
-      "test_id": "Ctybeu59UamGV8K",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Ctybeu59UamGV8K",
+      "test_id": "sh8jOorQ2MqY6zU",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=sh8jOorQ2MqY6zU",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-userinfo-bearer-header",
       "status": "PASSED",
-      "test_id": "DDjRLVa2V2IsSOl",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=DDjRLVa2V2IsSOl",
+      "test_id": "Ewu2eMHNNljaA0b",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=Ewu2eMHNNljaA0b",
+      "detail": ""
+    },
+    {
+      "test": "oidcc-client-test-userinfo-bearer-body",
+      "status": "PASSED",
+      "test_id": "kVF5bgokPGxEGzD",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=kVF5bgokPGxEGzD",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-invalid-sig-hs256",
       "status": "PASSED",
-      "test_id": "IGl4CLNMus012aJ",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=IGl4CLNMus012aJ",
+      "test_id": "GmalESrFKMhE0jC",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=GmalESrFKMhE0jC",
       "detail": ""
     },
     {
       "test": "oidcc-client-test-invalid-sig-es256",
       "status": "PASSED",
-      "test_id": "8obcF0H0exxYSCM",
-      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=8obcF0H0exxYSCM",
+      "test_id": "je9vRSaqyoz1fL2",
+      "log_url": "https://localhost.emobix.co.uk:8443/log-detail.html?log=je9vRSaqyoz1fL2",
       "detail": ""
     }
   ],
   "summary": {
-    "total": 4,
-    "passed": 4,
+    "total": 5,
+    "passed": 5,
     "warning": 0,
     "failed": 0,
     "review": 0,

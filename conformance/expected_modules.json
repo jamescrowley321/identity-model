@@ -893,6 +893,9 @@
     "oidcc-client-test-userinfo-bearer-header": {
       "expect": "accept"
     },
+    "oidcc-client-test-userinfo-bearer-body": {
+      "expect": "accept"
+    },
     "oidcc-client-test-invalid-sig-hs256": {
       "expect": "reject",
       "reasons": [

@@ -679,6 +679,7 @@ def drive_rp_authorize(
     prompt: str | None = None,
     max_age: int | None = None,
     id_token_signed_response_alg: str | None = None,
+    userinfo_token_placement: str | None = None,
 ) -> list[str]:
     """Hit the RP's /authorize endpoint to start an auth flow.
 
@@ -686,7 +687,9 @@ def drive_rp_authorize(
     (OIDC Core §3.1.2.1); the form-post-error module requires ``prompt=none``
     with ``max_age=0``. ``id_token_signed_response_alg`` is the MAC algorithm
     the client is registered with: the RP then verifies the ID Token with
-    ``client_secret`` (OIDC Core §3.1.3.7 step 8).
+    ``client_secret`` (OIDC Core §3.1.3.7 step 8). ``userinfo_token_placement``
+    is where the RP puts the access token on the UserInfo request (RFC 6750
+    §2.1, §2.2); unset, it uses the Authorization header.
 
     The RP will redirect to the conformance suite's OP, which handles
     the entire flow and redirects back to /callback. We just need to
@@ -720,6 +723,8 @@ def drive_rp_authorize(
         params["max_age"] = str(max_age)
     if id_token_signed_response_alg is not None:
         params["id_token_signed_response_alg"] = id_token_signed_response_alg
+    if userinfo_token_placement is not None:
+        params["userinfo_token_placement"] = userinfo_token_placement
 
     # Follow all redirects through the full auth flow
     seen: list[httpx.Response] = []
@@ -1118,6 +1123,7 @@ def run_test_module(
     prompt: str | None = None,
     max_age: int | None = None,
     id_token_signed_response_alg: str | None = None,
+    userinfo_token_placement: str | None = None,
 ) -> TestResult:
     """Execute a single conformance test module.
 
@@ -1259,6 +1265,7 @@ def run_test_module(
                 prompt=prompt,
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
             )
             earlier.append(_fetch_rp_result(rp_base_url, module_id))
             # Wait briefly for the suite to rotate keys
@@ -1280,6 +1287,7 @@ def run_test_module(
                 prompt=prompt,
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
             )
         else:
             # Standard auth flow (with optional userinfo skip)
@@ -1301,6 +1309,7 @@ def run_test_module(
                 prompt=prompt,
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
             )
 
     # Poll until the test finishes
@@ -1481,6 +1490,9 @@ def run_plan(
     try:
         test_names = select_config_modules(test_names, config.get("modules"))
         mac_algorithms = config_mac_algorithms(config, test_names, profile=profile)
+        token_placements = config_userinfo_token_placements(
+            config, test_names, profile=profile
+        )
     except ValueError as exc:
         logger.error("%s: %s", config_path, exc)
         sys.exit(1)
@@ -1534,6 +1546,7 @@ def run_plan(
             prompt=prompt,
             max_age=max_age,
             id_token_signed_response_alg=mac_algorithms.get(test_name),
+            userinfo_token_placement=token_placements.get(test_name),
         )
         results.append(result)
 
@@ -1566,6 +1579,45 @@ def config_authorize_params(
     return prompt, max_age
 
 
+def _config_module_map(
+    config: dict,
+    key: str,
+    *,
+    values: str,
+    test_names: list[str],
+    profile: str,
+    unused_by: frozenset[str],
+    unused_reason: str,
+) -> dict[str, str]:
+    """A config setting that applies to single modules: module name to value.
+
+    ``values`` names the values in the error text. A malformed map, a module the
+    plan does not run, or a flow that would drop the value (a logout profile, or
+    a module in ``unused_by``, which ``unused_reason``) raises ``ValueError``, so
+    a setting is never silently unused.
+    """
+    mapping = config.get(key)
+    if mapping is None:
+        return {}
+    if not isinstance(mapping, dict) or not all(
+        isinstance(value, str) for value in mapping.values()
+    ):
+        raise ValueError(f"config '{key}' must map module names to {values}")
+    if profile in LOGOUT_PROFILES:
+        raise ValueError(f"config '{key}' is not used by the logout flow ({profile})")
+    absent = sorted(set(mapping) - set(test_names))
+    if absent:
+        raise ValueError(
+            f"config '{key}' names modules this plan does not run: " + ", ".join(absent)
+        )
+    unused = sorted(set(mapping) & unused_by)
+    if unused:
+        raise ValueError(
+            f"config '{key}' names modules that {unused_reason}: " + ", ".join(unused)
+        )
+    return mapping
+
+
 def config_mac_algorithms(
     config: dict, test_names: list[str], *, profile: str
 ) -> dict[str, str]:
@@ -1576,41 +1628,42 @@ def config_mac_algorithms(
     signs the ID Token with the client secret, while the other modules of the
     same plan use the OP's published keys. The config's
     ``module_id_token_signed_response_alg`` therefore maps a module name to the
-    algorithm. The RP checks the algorithm and the secret's length. A malformed
-    map, a module the plan does not run, or a flow that would drop the algorithm
-    (a logout profile, or a module that sends no authorization request) raises
-    ``ValueError``.
+    algorithm. The RP checks the algorithm and the secret's length. An entry the
+    run would not use raises ``ValueError`` (:func:`_config_module_map`).
     """
-    algorithms = config.get("module_id_token_signed_response_alg")
-    if algorithms is None:
-        return {}
-    if not isinstance(algorithms, dict) or not all(
-        isinstance(alg, str) for alg in algorithms.values()
-    ):
-        raise ValueError(
-            "config 'module_id_token_signed_response_alg' must map module names "
-            "to algorithms"
-        )
-    if profile in LOGOUT_PROFILES:
-        raise ValueError(
-            "config 'module_id_token_signed_response_alg' is not used by the "
-            f"logout flow ({profile})"
-        )
-    absent = sorted(set(algorithms) - set(test_names))
-    if absent:
-        raise ValueError(
-            "config 'module_id_token_signed_response_alg' names modules this "
-            "plan does not run: " + ", ".join(absent)
-        )
-    no_id_token = sorted(
-        set(algorithms) & (DISCOVERY_ONLY_TESTS | DYNAMIC_REGISTER_ONLY_TESTS)
+    return _config_module_map(
+        config,
+        "module_id_token_signed_response_alg",
+        values="algorithms",
+        test_names=test_names,
+        profile=profile,
+        unused_by=DISCOVERY_ONLY_TESTS | DYNAMIC_REGISTER_ONLY_TESTS,
+        unused_reason="send no authorization request",
     )
-    if no_id_token:
-        raise ValueError(
-            "config 'module_id_token_signed_response_alg' names modules that "
-            "send no authorization request: " + ", ".join(no_id_token)
-        )
-    return algorithms
+
+
+def config_userinfo_token_placements(
+    config: dict, test_names: list[str], *, profile: str
+) -> dict[str, str]:
+    """Where each module's UserInfo request carries the access token, if set.
+
+    ``oidcc-client-test-userinfo-bearer-body`` requires the form body (RFC 6750
+    §2.2) and ``oidcc-client-test-userinfo-bearer-header`` the header, in the
+    same plan, so ``module_userinfo_token_placement`` maps a module name to the
+    placement. The RP checks the value. An entry the run would not use raises
+    ``ValueError`` (:func:`_config_module_map`).
+    """
+    return _config_module_map(
+        config,
+        "module_userinfo_token_placement",
+        values="token placements",
+        test_names=test_names,
+        profile=profile,
+        unused_by=DISCOVERY_ONLY_TESTS
+        | DYNAMIC_REGISTER_ONLY_TESTS
+        | AUTH_NO_USERINFO_TESTS,
+        unused_reason="send no UserInfo request",
+    )
 
 
 def select_config_modules(test_names: list[str], modules: object) -> list[str]:
