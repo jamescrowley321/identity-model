@@ -15,7 +15,7 @@ FAPI 2.0 mandates:
 
 from __future__ import annotations
 
-from dataclasses import InitVar, dataclass, field
+from dataclasses import InitVar, dataclass, field, replace
 import enum
 from ipaddress import ip_address
 import math
@@ -132,7 +132,14 @@ class FAPIViolationCode(enum.Enum):
     SENDER_CONSTRAINT_MISSING = "sender_constraint_missing"
     """Neither a DPoP key nor mTLS sender-constrains the tokens (§5.3.3.1)."""
     MTLS_WITH_DPOP = "mtls_with_dpop"
-    """An mTLS client also passed a DPoP key."""
+    """A DPoP key was passed to a client whose tokens are bound to its
+    certificate."""
+    SENDER_CONSTRAINT_TYPE_INVALID = "sender_constraint_type_invalid"
+    """A profile's ``sender_constraint`` is not ``DPoPSenderConstraint`` or
+    ``MtlsSenderConstraint``."""
+    SENDER_CONSTRAINT_CERTIFICATE_MISMATCH = "sender_constraint_certificate_mismatch"
+    """An mTLS client's ``sender_constraint`` names another certificate than
+    its ``client_auth``; one TLS connection presents one certificate."""
     ASSERTION_AUDIENCE_NOT_ISSUER = "assertion_audience_not_issuer"
     """The ``private_key_jwt`` assertion ``aud`` would not be the issuer
     (§5.3.3.1)."""
@@ -345,8 +352,10 @@ def validate_fapi_authorization_request(
     violation, because its claims cannot be read.  The request's
     client authentication and DPoP key are checked as in
     :func:`validate_fapi_client_config`, without the assertion-audience check
-    (that needs the issuer).  Like that function it checks the specification
-    and is wider than :class:`FAPI2ClientProfile`.
+    (that needs the issuer).  It sees only the request, so a
+    ``private_key_jwt`` request from a client whose certificate binds its
+    tokens at the token endpoint reports ``SENDER_CONSTRAINT_MISSING``;
+    :class:`FAPI2ClientProfile` knows the binding and checks it instead.
 
     Args:
         request: The pushed authorization request (RFC 9126) to send.
@@ -360,10 +369,7 @@ def validate_fapi_authorization_request(
             request.request, request.client_id, native_app=native_app
         )
     else:
-        violations = _authorization_parameter_violations(
-            {name: getattr(request, name) for name in _AUTHORIZATION_PARAMETERS},
-            native_app=native_app,
-        )
+        violations = _request_parameter_violations(request, native_app=native_app)
     violations.extend(
         _client_violations(
             private_key_jwt=request.private_key_jwt,
@@ -391,6 +397,16 @@ _AUTHORIZATION_PARAMETERS = (
     "nonce",
     "redirect_uri",
 )
+
+
+def _request_parameter_violations(
+    request: PushedAuthorizationRequest, *, native_app: bool
+) -> list[FAPIViolation]:
+    """The §5.3.3.2 parameters of an unsigned pushed authorization request."""
+    return _authorization_parameter_violations(
+        {name: getattr(request, name) for name in _AUTHORIZATION_PARAMETERS},
+        native_app=native_app,
+    )
 
 
 def _authorization_parameter_violations(
@@ -662,14 +678,11 @@ def validate_fapi_client_config(
     violation.  JWT algorithms and the ``private_key_jwt`` key are limited by
     §5.4.1: RSA keys of at least 2048 bits and Ed25519 for EdDSA.
 
-    This checks the specification, so it is wider than
-    :class:`FAPI2ClientProfile`.  It accepts two combinations §5.3.3.1
-    allows and the profile refuses: ``private_key_jwt`` with mTLS-bound
-    tokens, and mTLS client authentication with a DPoP key.  It does not see
-    the discovery document or the redirect URI, so it also skips the
-    profile's checks that the server supports the chosen methods, that the
-    issuer and endpoints are ``https`` URLs, and that the redirect URI is
-    allowed.  Build a :class:`FAPI2ClientProfile` to get every check.
+    Client authentication and the sender constraint are checked separately,
+    so any §5.3.3.1 pair passes.  This does not see the discovery document or
+    the redirect URI, so it skips :class:`FAPI2ClientProfile`'s checks that
+    the server supports the chosen methods, that the issuer and endpoints are
+    ``https`` URLs, and that the redirect URI is allowed.  Build a :class:`FAPI2ClientProfile` to get every check.
 
     Args:
         issuer: The authorization server's issuer identifier.
@@ -977,6 +990,7 @@ def _server_support_violations(
     *,
     private_key_jwt: PrivateKeyJwt | None,
     mtls: MtlsClientAuth | None,
+    binding_certificate: MtlsClientAuth | None,
 ) -> list[FAPIViolation]:
     """The server must support the client's chosen auth and token binding.
 
@@ -1006,38 +1020,62 @@ def _server_support_violations(
                     "token_endpoint_auth_signing_alg_values_supported",
                 )
             )
-        dpop_algs = _str_values(discovery.dpop_signing_alg_values_supported)
-        if not dpop_algs & FAPI2_ALLOWED_SIGNING_ALGORITHMS:
-            violations.append(
-                FAPIViolation(
-                    code=FAPIViolationCode.SERVER_DPOP_ALG_UNSUPPORTED,
-                    message="Server does not advertise DPoP with one of "
-                    f"{_fapi_algorithms()} (dpop_signing_alg_values_supported); a "
-                    "private_key_jwt client binds its tokens with DPoP",
-                )
+    # RFC 8705 §2.1 and §2.2 share one request shape; the PKI and self-signed
+    # variants differ only in how the server checks the cert.
+    if mtls is not None and not methods & _MTLS_AUTH_METHODS:
+        violations.append(
+            FAPIViolation(
+                code=FAPIViolationCode.SERVER_CLIENT_AUTH_UNSUPPORTED,
+                message="Server does not advertise an mTLS client authentication "
+                "method (tls_client_auth or self_signed_tls_client_auth) in "
+                "token_endpoint_auth_methods_supported",
             )
-    if mtls is not None:
-        # RFC 8705 §2.1 and §2.2 share one request shape; the PKI and
-        # self-signed variants differ only in how the server checks the cert.
-        if not methods & _MTLS_AUTH_METHODS:
-            violations.append(
-                FAPIViolation(
-                    code=FAPIViolationCode.SERVER_CLIENT_AUTH_UNSUPPORTED,
-                    message="Server does not advertise an mTLS client authentication "
-                    "method (tls_client_auth or self_signed_tls_client_auth) in "
-                    "token_endpoint_auth_methods_supported",
-                )
-            )
-        if discovery.tls_client_certificate_bound_access_tokens is not True:
-            violations.append(
-                FAPIViolation(
-                    code=FAPIViolationCode.SERVER_SENDER_CONSTRAINT_UNSUPPORTED,
-                    message="Server does not advertise tls_client_certificate_bound_access_"
-                    "tokens: true; an mTLS client binds its tokens to its "
-                    "certificate",
-                )
-            )
+        )
+    violations.extend(
+        _binding_support_violations(
+            discovery, mtls=mtls, binding_certificate=binding_certificate
+        )
+    )
     return violations
+
+
+def _binding_support_violations(
+    discovery: DiscoveryDocumentResponse,
+    *,
+    mtls: MtlsClientAuth | None,
+    binding_certificate: MtlsClientAuth | None,
+) -> list[FAPIViolation]:
+    """The server must advertise the binding the client uses."""
+    if binding_certificate is None:
+        dpop_algs = _str_values(discovery.dpop_signing_alg_values_supported)
+        if dpop_algs & FAPI2_ALLOWED_SIGNING_ALGORITHMS:
+            return []
+        reason = (
+            "a private_key_jwt client binds its tokens with DPoP"
+            if mtls is None
+            else "the profile's sender_constraint is DPoP"
+        )
+        return [
+            FAPIViolation(
+                code=FAPIViolationCode.SERVER_DPOP_ALG_UNSUPPORTED,
+                message="Server does not advertise DPoP with one of "
+                f"{_fapi_algorithms()} (dpop_signing_alg_values_supported); {reason}",
+            )
+        ]
+    if discovery.tls_client_certificate_bound_access_tokens is True:
+        return []
+    reason = (
+        "the profile's sender_constraint is a certificate"
+        if mtls is None
+        else "an mTLS client binds its tokens to its certificate"
+    )
+    return [
+        FAPIViolation(
+            code=FAPIViolationCode.SERVER_SENDER_CONSTRAINT_UNSUPPORTED,
+            message="Server does not advertise "
+            f"tls_client_certificate_bound_access_tokens: true; {reason}",
+        )
+    ]
 
 
 # JARM (OAuth 2.0 JWT Secured Authorization Response Mode) §2.3.4: "jwt" picks
@@ -1047,6 +1085,11 @@ JARM_RESPONSE_MODE = "jwt"
 _MTLS_WITH_DPOP = FAPIViolation(
     code=FAPIViolationCode.MTLS_WITH_DPOP,
     message="An mTLS client's tokens are bound to its certificate; do not also pass a DPoP key",
+)
+_MTLS_CONSTRAINT_WITH_DPOP = FAPIViolation(
+    code=FAPIViolationCode.MTLS_WITH_DPOP,
+    message="The profile's sender_constraint binds its tokens to a certificate; do "
+    "not also pass a DPoP key",
 )
 
 
@@ -1072,23 +1115,94 @@ def _raise_on(violations: list[FAPIViolation]) -> None:
 
 
 @dataclass(frozen=True, kw_only=True)
+class DPoPSenderConstraint:
+    """Bind a :class:`FAPI2ClientProfile`'s tokens with DPoP (RFC 9449).
+
+    The key is the flow's own, so it is passed to each request builder as
+    ``dpop_key``.
+    """
+
+
+@dataclass(frozen=True, kw_only=True)
+class MtlsSenderConstraint:
+    """Bind a :class:`FAPI2ClientProfile`'s tokens to a certificate (RFC 8705 §3).
+
+    Attributes:
+        certificate_path: Filesystem path to the PEM-encoded client
+            certificate.
+        private_key_path: Filesystem path to the PEM-encoded private key.
+            Left out of ``repr``.
+        password: Optional password for an encrypted private key. Left out of
+            ``repr``.
+    """
+
+    certificate_path: str
+    private_key_path: str = field(repr=False)
+    password: str | None = field(default=None, repr=False)
+
+
+def _binding_certificate(
+    sender_constraint: DPoPSenderConstraint | MtlsSenderConstraint | None,
+    mtls: MtlsClientAuth | None,
+) -> MtlsClientAuth | None:
+    """The certificate tokens are bound to, or ``None`` when DPoP binds them.
+
+    Raises:
+        FAPIProfileError: The constraint has the wrong type, or names another
+            certificate than the one an mTLS client authenticates with.
+    """
+    if sender_constraint is None:
+        return mtls
+    if isinstance(sender_constraint, DPoPSenderConstraint):
+        return None
+    if not isinstance(sender_constraint, MtlsSenderConstraint):
+        raise FAPIProfileError(
+            [
+                FAPIViolation(
+                    code=FAPIViolationCode.SENDER_CONSTRAINT_TYPE_INVALID,
+                    message="sender_constraint must be DPoPSenderConstraint or "
+                    "MtlsSenderConstraint (FAPI 2.0 Security Profile §5.3.3.1)",
+                )
+            ]
+        )
+    certificate = MtlsClientAuth(
+        certificate_path=sender_constraint.certificate_path,
+        private_key_path=sender_constraint.private_key_path,
+        password=sender_constraint.password,
+    )
+    if mtls is None:
+        return certificate
+    if replace(certificate, auth_method=mtls.auth_method) != mtls:
+        raise FAPIProfileError(
+            [
+                FAPIViolation(
+                    code=FAPIViolationCode.SENDER_CONSTRAINT_CERTIFICATE_MISMATCH,
+                    message="sender_constraint must name the client_auth certificate, "
+                    "key and password: one TLS connection presents one certificate",
+                )
+            ]
+        )
+    return mtls
+
+
+@dataclass(frozen=True, kw_only=True)
 class FAPI2ClientProfile:
     """A fail-closed FAPI 2.0 Security Profile client.
 
     Construction raises :class:`FAPIProfileError` unless the discovery
     document passes :func:`validate_fapi_discovery`, the client authenticates
-    with ``private_key_jwt`` (tokens DPoP-bound) or mTLS (tokens bound to the
-    certificate), and the redirect URI is ``https`` (or an ``http`` loopback
-    URI for a native app).  The issuer and endpoints come from the discovery
+    with ``private_key_jwt`` or mTLS, the server advertises that method and
+    the token binding the client uses, and the redirect URI is ``https`` (or
+    an ``http`` loopback URI for a native app).  The issuer and endpoints come from the discovery
     document, never from the caller, and must be ``https`` URLs with a
     host.  A ``PrivateKeyJwt`` whose ``issuer`` is not the discovery issuer
     is refused (§5.3.3.1, RFC 10070 §4).
 
-    The profile is narrower than the specification: a client uses exactly
-    one of ``private_key_jwt`` (tokens DPoP-bound) or mTLS (tokens bound to
-    the certificate), so it refuses ``private_key_jwt`` with mTLS-bound tokens
-    and mTLS with a DPoP key, which :func:`validate_fapi_client_config`
-    accepts because §5.3.3.1 allows them.
+    Tokens are bound with DPoP or to a client certificate (§5.3.3.1).
+    ``sender_constraint`` says which, separately from ``client_auth``.  Left
+    out, a ``private_key_jwt`` client uses DPoP and an mTLS client its own
+    certificate.  A client uses one binding: a DPoP key is required on every
+    request of a DPoP-bound client and refused for a certificate-bound one.
 
     The request builders fix the FAPI parameters (PAR,
     ``response_type=code``, PKCE ``S256``) and raise on anything that would
@@ -1100,9 +1214,12 @@ class FAPI2ClientProfile:
     response with ``token_type`` other than ``DPoP`` fails instead of handing
     the client a Bearer token.  The profile is immutable.
 
-    For an mTLS client the PAR and token endpoints (refresh included) are the
-    server's ``mtls_endpoint_aliases`` when it advertises them (RFC 8705 §5,
-    FAPI 2.0 Security Profile §5.2.2.1).
+    Where a request presents a certificate, its endpoint is the server's
+    ``mtls_endpoint_aliases`` entry when it advertises one (RFC 8705 §5,
+    FAPI 2.0 Security Profile §5.2.2.1).  That is PAR and the token endpoint
+    (refresh included) for an mTLS client, and only the token endpoint for a
+    ``private_key_jwt`` client with certificate-bound tokens: its PAR request
+    neither authenticates with the certificate nor returns a token.
 
     With ``request_object_key`` the pushed authorization request is a signed
     request object (FAPI 2.0 Message Signing §5.3.2): ``aud`` is the issuer,
@@ -1122,13 +1239,18 @@ class FAPI2ClientProfile:
         scope: The scope the client requests.
         request_object_key: Sign the pushed authorization request as a JAR
             request object (RFC 9101) with this key.
+        sender_constraint: ``DPoPSenderConstraint`` or
+            ``MtlsSenderConstraint``; ``None`` derives it from
+            ``client_auth``.  For an mTLS client an ``MtlsSenderConstraint``
+            must name the ``client_auth`` certificate.
 
     Attributes:
         issuer: The issuer from the discovery document.
         authorization_endpoint: Where the browser is sent with the request_uri.
         pushed_authorization_request_endpoint: The PAR endpoint (the mTLS
             alias for an mTLS client, RFC 8705 §5).
-        token_endpoint: The token endpoint (the mTLS alias for an mTLS client).
+        token_endpoint: The token endpoint (the mTLS alias when the client
+            presents a certificate there).
         dpop_signing_algorithms: The §5.4.1 algorithms the server advertises
             in ``dpop_signing_alg_values_supported``; a request's DPoP key
             must use one of them.
@@ -1138,6 +1260,9 @@ class FAPI2ClientProfile:
         private_key_jwt: ``client_auth``, for a
             ``private_key_jwt`` client.
         mtls: ``client_auth`` for an mTLS client.
+        binding_certificate: The certificate the tokens are bound to, or
+            ``None`` when DPoP binds them.  Present it wherever the access
+            token is used, for example as ``UserInfoRequest.mtls``.
     """
 
     discovery: InitVar[DiscoveryDocumentResponse]
@@ -1148,6 +1273,7 @@ class FAPI2ClientProfile:
     jarm: bool = False
     scope: str = "openid"
     request_object_key: RequestObjectKey | None = None
+    sender_constraint: DPoPSenderConstraint | MtlsSenderConstraint | None = None
     issuer: str = field(init=False)
     authorization_endpoint: str = field(init=False)
     pushed_authorization_request_endpoint: str = field(init=False)
@@ -1156,6 +1282,7 @@ class FAPI2ClientProfile:
     request_object_signing_algorithms: tuple[str, ...] | None = field(init=False)
     private_key_jwt: PrivateKeyJwt | None = field(init=False)
     mtls: MtlsClientAuth | None = field(init=False)
+    binding_certificate: MtlsClientAuth | None = field(init=False)
 
     def __post_init__(self, discovery: DiscoveryDocumentResponse) -> None:
         _raise_on(validate_fapi_discovery(discovery).violations)
@@ -1179,8 +1306,11 @@ class FAPI2ClientProfile:
                 ]
             )
 
-        def endpoint(name: str) -> str:
-            if mtls is not None:
+        binding_certificate = _binding_certificate(self.sender_constraint, mtls)
+
+        def endpoint(name: str, certificate: MtlsClientAuth | None) -> str:
+            # RFC 8705 §5: the alias is for a client doing mutual TLS there.
+            if certificate is not None:
                 return resolve_mtls_endpoint(discovery, name) or ""
             return getattr(discovery, name) or ""
 
@@ -1191,9 +1321,9 @@ class FAPI2ClientProfile:
             "issuer": issuer,
             "authorization_endpoint": discovery.authorization_endpoint or "",
             "pushed_authorization_request_endpoint": endpoint(
-                "pushed_authorization_request_endpoint"
+                "pushed_authorization_request_endpoint", mtls
             ),
-            "token_endpoint": endpoint("token_endpoint"),
+            "token_endpoint": endpoint("token_endpoint", mtls or binding_certificate),
             "dpop_signing_algorithms": tuple(
                 sorted(
                     _str_values(discovery.dpop_signing_alg_values_supported)
@@ -1207,6 +1337,7 @@ class FAPI2ClientProfile:
             ),
             "private_key_jwt": private_key_jwt,
             "mtls": mtls,
+            "binding_certificate": binding_certificate,
         }
         for name, value in derived.items():
             object.__setattr__(self, name, value)
@@ -1257,7 +1388,10 @@ class FAPI2ClientProfile:
         violations.extend(_assertion_audience_violations(private_key_jwt, issuer))
         violations.extend(
             _server_support_violations(
-                discovery, private_key_jwt=private_key_jwt, mtls=mtls
+                discovery,
+                private_key_jwt=private_key_jwt,
+                mtls=mtls,
+                binding_certificate=binding_certificate,
             )
         )
         violations.extend(
@@ -1276,15 +1410,23 @@ class FAPI2ClientProfile:
         """Algorithms to accept for ID Tokens, JARM responses and DPoP (§5.4.1)."""
         return sorted(FAPI2_ALLOWED_SIGNING_ALGORITHMS)
 
-    def _dpop_violations(self, dpop_key: DPoPKey | None) -> list[FAPIViolation]:
-        """Check the request's DPoP key against this client and server."""
+    def _binding_violations(self, dpop_key: DPoPKey | None) -> list[FAPIViolation]:
+        """Check the request's DPoP key against this client's binding and server.
+
+        Only ``binding_certificate`` counts as an mTLS binding: a certificate
+        that just authenticates the client does not replace the DPoP key.
+        """
+        violations = _sender_constraint_request_violations(
+            dpop_key=dpop_key, mtls=self.binding_certificate
+        )
         if dpop_key is None:
-            return []
-        violations: list[FAPIViolation] = []
-        if self.mtls is not None:
-            violations.append(_MTLS_WITH_DPOP)
+            return violations
+        if self.binding_certificate is not None:
+            violations.append(
+                _MTLS_WITH_DPOP if self.mtls is not None else _MTLS_CONSTRAINT_WITH_DPOP
+            )
         elif (
-            # A non-FAPI algorithm is already reported by _client_violations.
+            # A non-FAPI algorithm is already reported above.
             dpop_key.algorithm in FAPI2_ALLOWED_SIGNING_ALGORITHMS
             and dpop_key.algorithm not in self.dpop_signing_algorithms
         ):
@@ -1328,7 +1470,7 @@ class FAPI2ClientProfile:
         """Build the pushed authorization request (§5.3.3.2).
 
         ``response_type`` is ``code`` and the PKCE method ``S256``; a JARM
-        profile asks for ``response_mode=jwt``.  A ``private_key_jwt`` client
+        profile asks for ``response_mode=jwt``.  A DPoP-bound client
         must pass the flow's ``dpop_key``.  With ``request_object_key`` the
         parameters are sent as a signed request object (RFC 9126 §3, FAPI 2.0
         Message Signing §5.3.2) in a
@@ -1352,12 +1494,13 @@ class FAPI2ClientProfile:
             mtls=self.mtls,
             response_mode=JARM_RESPONSE_MODE if self.jarm else None,
         )
+        # Client authentication was checked at construction. The binding is
+        # checked against the profile, not the request: a private_key_jwt
+        # client's certificate binds tokens and is not sent to PAR.
         _raise_on(
             [
-                *validate_fapi_authorization_request(
-                    request, native_app=self.native_app
-                ).violations,
-                *self._dpop_violations(dpop_key),
+                *_request_parameter_violations(request, native_app=self.native_app),
+                *self._binding_violations(dpop_key),
             ]
         )
         if self.request_object_key is None:
@@ -1437,17 +1580,14 @@ class FAPI2ClientProfile:
     ) -> AuthorizationCodeTokenRequest:
         """Build the authorization code token request.
 
-        A ``private_key_jwt`` client must pass the flow's ``dpop_key``.
+        A DPoP-bound client must pass the flow's ``dpop_key``.
 
         Raises:
             FAPIProfileError: The request would not be FAPI 2.0 compliant.
         """
         # Client authentication was checked at construction and the types
         # are frozen; only the per-request DPoP key needs checking.
-        violations = [
-            *_sender_constraint_request_violations(dpop_key=dpop_key, mtls=self.mtls),
-            *self._dpop_violations(dpop_key),
-        ]
+        violations = self._binding_violations(dpop_key)
         if not code_verifier:
             violations.append(
                 FAPIViolation(
@@ -1464,7 +1604,7 @@ class FAPI2ClientProfile:
             code_verifier=code_verifier,
             private_key_jwt=self.private_key_jwt,
             dpop_key=dpop_key,
-            mtls=self.mtls,
+            mtls=self.mtls or self.binding_certificate,
             require_dpop_token_type=dpop_key is not None,
         )
 
@@ -1477,19 +1617,17 @@ class FAPI2ClientProfile:
     ) -> RefreshTokenRequest:
         """Build the refresh token request.
 
-        A ``private_key_jwt`` client must pass the flow's ``dpop_key`` so the
-        refreshed access token stays bound to it (§5.3.3.1, RFC 9449 §5).  An
-        mTLS client's request goes to the token endpoint's mTLS alias.
+        A DPoP-bound client must pass the flow's ``dpop_key`` so the
+        refreshed access token stays bound to it (§5.3.3.1, RFC 9449 §5).  A
+        client that presents a certificate sends the request to the token
+        endpoint's mTLS alias.
 
         Raises:
             FAPIProfileError: The request would not be FAPI 2.0 compliant.
         """
         # Client authentication was checked at construction and the types
         # are frozen; only the per-request DPoP key needs checking.
-        violations = [
-            *_sender_constraint_request_violations(dpop_key=dpop_key, mtls=self.mtls),
-            *self._dpop_violations(dpop_key),
-        ]
+        violations = self._binding_violations(dpop_key)
         if not isinstance(refresh_token, str) or not refresh_token.strip():
             violations.append(
                 FAPIViolation(
@@ -1504,7 +1642,7 @@ class FAPI2ClientProfile:
             refresh_token=refresh_token,
             scope=scope,
             private_key_jwt=self.private_key_jwt,
-            mtls=self.mtls,
+            mtls=self.mtls or self.binding_certificate,
             dpop_key=dpop_key,
             require_dpop_token_type=dpop_key is not None,
         )
@@ -1517,11 +1655,13 @@ __all__ = [
     "FAPI2_MAX_REQUEST_OBJECT_LIFETIME",
     "FAPI2_REQUIRED_PKCE_METHOD",
     "FAPI2_REQUIRED_RESPONSE_TYPE",
+    "DPoPSenderConstraint",
     "FAPI2ClientProfile",
     "FAPIProfileError",
     "FAPIValidationResult",
     "FAPIViolation",
     "FAPIViolationCode",
+    "MtlsSenderConstraint",
     "validate_fapi_authorization_request",
     "validate_fapi_client_config",
     "validate_fapi_discovery",

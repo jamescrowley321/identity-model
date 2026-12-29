@@ -50,11 +50,13 @@ from ..core.fapi import (
     FAPI2_MAX_REQUEST_OBJECT_LIFETIME,
     FAPI2_REQUIRED_PKCE_METHOD,
     FAPI2_REQUIRED_RESPONSE_TYPE,
+    DPoPSenderConstraint,
     FAPI2ClientProfile,
     FAPIProfileError,
     FAPIValidationResult,
     FAPIViolation,
     FAPIViolationCode,
+    MtlsSenderConstraint,
     validate_fapi_authorization_request,
     validate_fapi_client_config,
     validate_fapi_discovery,
@@ -229,6 +231,7 @@ __all__ = [
     "DPoPProofRequest",
     "DPoPReplayCache",
     "DPoPReplayCheck",
+    "DPoPSenderConstraint",
     "DPoPValidationError",
     "DPoPVerificationOptions",
     # Device Authorization Grant
@@ -263,6 +266,7 @@ __all__ = [
     "JwksResponse",
     # mTLS (RFC 8705)
     "MtlsClientAuth",
+    "MtlsSenderConstraint",
     # PAR
     "PrivateKeyJwt",
     "PushedAuthorizationRequest",
