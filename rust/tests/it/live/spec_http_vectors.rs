@@ -60,6 +60,8 @@ const NOT_IMPLEMENTED_CASES: &[(&str, &str)] = &[
     ("INTR-007", "#1030"),
     // The RFC 8414 metadata location.
     ("DISC-013", "#1155"),
+    // The UserInfo access token in the form body (RFC 6750 §2.2).
+    ("UI-010", "#1397"),
 ];
 
 #[test]

@@ -483,7 +483,79 @@
           }
         }
       ]
+    },
+    {
+      "id": "UI-010",
+      "title": "Access token in the form body",
+      "given": "A userinfo_endpoint and a caller that asks for the form-encoded body method instead of the Authorization header",
+      "when": "Fetch is invoked with the form body placement",
+      "then": "The request is a POST with exactly one form-encoded access_token parameter and no Authorization header (a client MUST NOT use more than one method per request), and the response is checked against the expected subject as usual",
+      "references": [
+        "RFC 6750 §2",
+        "RFC 6750 §2.2",
+        "§5.3.1",
+        "§5.3.2"
+      ],
+      "vectors": [
+        {
+          "name": "form-body-token",
+          "input": {
+            "token": "the-token",
+            "expected_sub": "248289761001",
+            "token_placement": "form_body"
+          },
+          "http": {
+            "/userinfo": {
+              "status": 200,
+              "body_fixture": "userinfo/standard-claims.json"
+            }
+          },
+          "expect_request": {
+            "path": "/userinfo",
+            "method": "POST",
+            "headers": {
+              "authorization": "",
+              "content-type": "application/x-www-form-urlencoded"
+            },
+            "form": {
+              "access_token": "the-token"
+            }
+          },
+          "expect": {
+            "outcome": "accept"
+          }
+        },
+        {
+          "name": "form-body-subject-mismatch",
+          "input": {
+            "token": "the-token",
+            "expected_sub": "another-subject",
+            "token_placement": "form_body"
+          },
+          "http": {
+            "/userinfo": {
+              "status": 200,
+              "body_fixture": "userinfo/standard-claims.json"
+            }
+          },
+          "expect_request": {
+            "path": "/userinfo",
+            "method": "POST",
+            "headers": {
+              "authorization": "",
+              "content-type": "application/x-www-form-urlencoded"
+            },
+            "form": {
+              "access_token": "the-token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "subject_mismatch"
+          }
+        }
+      ]
     }
   ],
-  "notes": "HTTP vectors. Each vector gives the call `input` (`token`, and `expected_sub`, the ID Token `sub`, which every call requires: OIDC Core 1.0 §5.3.2), the canned `http` responses keyed by request path (`body_fixture` is relative to spec/test-fixtures/), the request the client must send (`expect_request`), and the outcome (`expect`). An accept may carry `claims` (standard §5.1 claims, each of which MUST be a typed field with that value) and `custom_claims` (non-standard claims, each of which MUST be reachable in the response claim map with that value). A reject carries `error: subject_mismatch`, `error: missing_sub` (a 200 response with no non-empty string `sub` claim), `error: unverifiable_sub` (a signed or encrypted `application/jwt` response; the client cannot verify it, so it must fail rather than compare an unverified `sub`; `unverified_jwt_fixture` names the fixture the JWT exposed on the error MUST equal, byte for byte), or the HTTP `status` of the error response plus the `www_authenticate` challenge when the endpoint sent one. An empty `expected_sub` is a configuration error raised before any request (`CFG-016` in configuration-errors.json), so no HTTP vector covers it. The custom HTTP client and timeout requirement is an API-shape contract, not data; see spec/capabilities.md. UI-008 is retired (it was that contract) and is not reused."
+  "notes": "HTTP vectors. Each vector gives the call `input` (`token`; `expected_sub`, the ID Token `sub`, which every call requires: OIDC Core 1.0 §5.3.2; and optionally `token_placement`, `authorization_header` (the default) or `form_body`, RFC 6750 §2.1 / §2.2), the canned `http` responses keyed by request path (`body_fixture` is relative to spec/test-fixtures/), the request the client must send (`expect_request`), and the outcome (`expect`). An accept may carry `claims` (standard §5.1 claims, each of which MUST be a typed field with that value) and `custom_claims` (non-standard claims, each of which MUST be reachable in the response claim map with that value). A reject carries `error: subject_mismatch`, `error: missing_sub` (a 200 response with no non-empty string `sub` claim), `error: unverifiable_sub` (a signed or encrypted `application/jwt` response; the client cannot verify it, so it must fail rather than compare an unverified `sub`; `unverified_jwt_fixture` names the fixture the JWT exposed on the error MUST equal, byte for byte), or the HTTP `status` of the error response plus the `www_authenticate` challenge when the endpoint sent one. An empty `expected_sub` is a configuration error raised before any request (`CFG-016` in configuration-errors.json), so no HTTP vector covers it. The custom HTTP client and timeout requirement is an API-shape contract, not data; see spec/capabilities.md. UI-008 is retired (it was that contract) and is not reused."
 }
