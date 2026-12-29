@@ -22,7 +22,13 @@ import jwt
 import pytest
 import respx
 import run_tests
-from run_tests import LOGOUT_PROFILES, config_mac_algorithms, drive_rp_authorize
+from run_tests import (
+    DISCOVERY_ONLY_TESTS,
+    DYNAMIC_REGISTER_ONLY_TESTS,
+    LOGOUT_PROFILES,
+    config_mac_algorithms,
+    drive_rp_authorize,
+)
 
 from py_identity_model import ClientSecretKey, DiscoveryDocumentResponse
 
@@ -275,6 +281,22 @@ def test_mac_algorithms_on_a_logout_profile_fail_loudly(profile: str) -> None:
             {"module_id_token_signed_response_alg": {HS256_MODULE: "HS256"}},
             [HS256_MODULE],
             profile=profile,
+        )
+
+
+@pytest.mark.parametrize(
+    "module",
+    sorted(DISCOVERY_ONLY_TESTS | DYNAMIC_REGISTER_ONLY_TESTS),
+)
+def test_mac_algorithm_on_a_module_without_an_id_token_fails_loudly(
+    module: str,
+) -> None:
+    # No authorization request is driven, so the algorithm would be dropped.
+    with pytest.raises(ValueError, match=module):
+        config_mac_algorithms(
+            {"module_id_token_signed_response_alg": {module: "HS256"}},
+            [module],
+            profile="comprehensive-rp",
         )
 
 

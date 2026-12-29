@@ -1577,8 +1577,9 @@ def config_mac_algorithms(
     same plan use the OP's published keys. The config's
     ``module_id_token_signed_response_alg`` therefore maps a module name to the
     algorithm. The RP checks the algorithm and the secret's length. A malformed
-    map, a module the plan does not run, or a logout profile (whose flow would
-    drop it) raises ``ValueError``.
+    map, a module the plan does not run, or a flow that would drop the algorithm
+    (a logout profile, or a module that sends no authorization request) raises
+    ``ValueError``.
     """
     algorithms = config.get("module_id_token_signed_response_alg")
     if algorithms is None:
@@ -1600,6 +1601,14 @@ def config_mac_algorithms(
         raise ValueError(
             "config 'module_id_token_signed_response_alg' names modules this "
             "plan does not run: " + ", ".join(absent)
+        )
+    no_id_token = sorted(
+        set(algorithms) & (DISCOVERY_ONLY_TESTS | DYNAMIC_REGISTER_ONLY_TESTS)
+    )
+    if no_id_token:
+        raise ValueError(
+            "config 'module_id_token_signed_response_alg' names modules that "
+            "send no authorization request: " + ", ".join(no_id_token)
         )
     return algorithms
 
