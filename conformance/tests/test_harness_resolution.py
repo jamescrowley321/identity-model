@@ -42,6 +42,10 @@ OIDF_RP_PLANS = [
     "comprehensive-rp",
     "comprehensive-form-post-rp",
     "comprehensive-mtls-rp",
+    "config-client-secret-post-rp",
+    "config-private-key-jwt-rp",
+    "config-tls-client-auth-rp",
+    "config-self-signed-tls-client-auth-rp",
 ]
 HARNESS_PLANS = harness_plans()
 PLAN_CONFIG = {
@@ -177,7 +181,7 @@ def test_parse_plan_list(spec, plans):
     assert parse_plan_list(spec) == plans
 
 
-def test_python_default_plans_are_the_local_seven():
+def test_python_default_plans_are_the_local_suite_ones():
     assert resolve_plans(Harness.PY, "") == list(DEFAULT_PY_PLANS)
     assert list(DEFAULT_PY_PLANS) == [
         "basic-rp",
@@ -187,6 +191,10 @@ def test_python_default_plans_are_the_local_seven():
         "comprehensive-rp",
         "comprehensive-form-post-rp",
         "comprehensive-mtls-rp",
+        "config-client-secret-post-rp",
+        "config-private-key-jwt-rp",
+        "config-tls-client-auth-rp",
+        "config-self-signed-tls-client-auth-rp",
     ]
 
 

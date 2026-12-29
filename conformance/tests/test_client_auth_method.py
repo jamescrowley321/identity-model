@@ -1,11 +1,11 @@
-"""Tests for the client authentication method of the plain code flow (#1355).
+"""Tests for the client authentication method of the plain code flow (#1355, #1141).
 
-``oidcc-client-test-mtls-endpoint-aliases`` requires a client that authenticates
-with its certificate (``self_signed_tls_client_auth``, RFC 8705 §2.2) at the
-token endpoint in ``mtls_endpoint_aliases`` (§5), outside the FAPI 2.0 profile.
-The runner takes the method from the plan's ``client_auth_type`` variant,
-registers the RP certificate and names the method to the RP; the RP passes it to
-the library's token request.
+The Config plan runs once per method the library implements, and
+``oidcc-client-test-mtls-endpoint-aliases`` requires a certificate (RFC 8705
+§2.2) at the token endpoint in ``mtls_endpoint_aliases`` (§5), all outside the
+FAPI 2.0 profile. The runner takes the method from the plan's
+``client_auth_type`` variant, registers what the OP checks the client against
+and names the method to the RP; the RP passes it to the library's token request.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ from run_tests import LOGOUT_PROFILES, config_client_auth_method, drive_rp_autho
 from py_identity_model import (
     AuthorizationCodeTokenRequest,
     ClientAuthMethod,
+    DiscoveryDocumentResponse,
+    MtlsClientAuth,
     request_authorization_code_token,
 )
 
@@ -40,6 +42,9 @@ MTLS_ORIGIN = "https://mtls.op-client-auth.example.com/"
 CLIENT_ID = "conformance-rp"
 SECRET = "conformance-rp-secret"
 SELF_SIGNED = "self_signed_tls_client_auth"
+TLS = "tls_client_auth"
+PRIVATE_KEY_JWT = "private_key_jwt"
+SECRET_POST = "client_secret_post"
 _OP_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
@@ -58,21 +63,22 @@ class FlowRun:
 
 
 @pytest.fixture(autouse=True)
-def _no_leftover_sessions() -> Iterator[None]:
+def _no_leftover_state() -> Iterator[None]:
+    # The runner clears the library's caches before each module: a document
+    # cached by an earlier test would hide a refused discovery.
+    harness_app.clear_cache()
     harness_app.sessions.clear()
     yield
+    harness_app.clear_cache()
     harness_app.sessions.clear()
 
 
-def _run_flow(
-    monkeypatch: pytest.MonkeyPatch, aliases: dict | None, **params: str
-) -> FlowRun:
-    """Drive /authorize and /callback against a mocked OP."""
+def _mock_discovery(token_origin: str = ISSUER, aliases: dict | None = None) -> None:
     disco = {
         "issuer": ISSUER,
         "jwks_uri": f"{ISSUER}jwks",
         "authorization_endpoint": f"{ISSUER}auth",
-        "token_endpoint": f"{ISSUER}token",
+        "token_endpoint": f"{token_origin}token",
         "userinfo_endpoint": f"{ISSUER}userinfo",
         "response_types_supported": ["code"],
         "subject_types_supported": ["public"],
@@ -80,11 +86,22 @@ def _run_flow(
     }
     if aliases is not None:
         disco["mtls_endpoint_aliases"] = aliases
-    jwk = json.loads(RSAAlgorithm.to_jwk(_OP_KEY.public_key()))
-    claims: dict = {}
     respx.get(f"{ISSUER}.well-known/openid-configuration").mock(
         return_value=httpx.Response(200, json=disco)
     )
+
+
+def _run_flow(
+    monkeypatch: pytest.MonkeyPatch,
+    aliases: dict | None = None,
+    *,
+    token_origin: str = ISSUER,
+    **params: str,
+) -> FlowRun:
+    """Drive /authorize and /callback against a mocked OP."""
+    _mock_discovery(token_origin, aliases)
+    jwk = json.loads(RSAAlgorithm.to_jwk(_OP_KEY.public_key()))
+    claims: dict = {}
     respx.get(f"{ISSUER}jwks").mock(
         return_value=httpx.Response(200, json={"keys": [{**jwk, "kid": "k-1"}]})
     )
@@ -204,6 +221,157 @@ def test_a_self_signed_client_calls_the_plain_userinfo_endpoint(
     assert run.userinfo_client is harness_app._get_http_client()
 
 
+@pytest.fixture
+def suite_mtls_origin(monkeypatch: pytest.MonkeyPatch) -> str:
+    """The origin the OP serves its mTLS endpoints from."""
+    monkeypatch.setattr(harness_app, "SUITE_MTLS_BASE_URL", MTLS_ORIGIN.rstrip("/"))
+    return MTLS_ORIGIN
+
+
+@pytest.mark.parametrize("method", [TLS, SELF_SIGNED])
+@respx.mock
+def test_an_mtls_client_accepts_a_plain_token_endpoint_on_the_mtls_origin(
+    monkeypatch: pytest.MonkeyPatch, suite_mtls_origin: str, method: str
+) -> None:
+    # The Config plan advertises no alias: token_endpoint itself is on the mTLS
+    # origin, in the /authorize, /callback and ID Token discovery fetches.
+    run = _run_flow(
+        monkeypatch, token_origin=suite_mtls_origin, client_auth_method=method
+    )
+    assert run.result["status"] == "success"
+    assert run.token_url == f"{suite_mtls_origin}token"
+    assert run.token_form["client_id"] == [CLIENT_ID]
+    assert "client_secret" not in run.token_form
+    assert run.token_authorization is None
+    # RFC 8705 §2.1 and §2.2 are different methods with the same certificate.
+    assert run.token_request.mtls == MtlsClientAuth(
+        certificate_path=harness_app._FAPI2_MTLS_CERT_PATH,
+        private_key_path=harness_app._FAPI2_MTLS_KEY_PATH,
+        auth_method=ClientAuthMethod(method),
+    )
+    assert run.token_request.client_auth_method is ClientAuthMethod(method)
+    assert run.token_client is None
+    assert run.userinfo_url == f"{ISSUER}userinfo"
+
+
+@pytest.mark.parametrize(
+    "method", [None, "client_secret_basic", SECRET_POST, PRIVATE_KEY_JWT]
+)
+@pytest.mark.parametrize("path", ["/authorize", "/discover"])
+@pytest.mark.usefixtures("suite_mtls_origin")
+@respx.mock
+def test_any_other_client_refuses_an_endpoint_on_the_mtls_origin(
+    path: str, method: str | None
+) -> None:
+    _mock_discovery(MTLS_ORIGIN)
+    params = {"issuer": ISSUER, "client_id": CLIENT_ID, "test_id": "t-origin"}
+    if method is not None:
+        params["client_auth_method"] = method
+    response = TestClient(harness_app.app).get(
+        path, params=params, follow_redirects=False
+    )
+    assert (response.status_code, response.json()["error"]) == (
+        httpx.codes.BAD_GATEWAY,
+        "discovery_failed",
+    )
+    recorded = harness_app.test_results.pop("t-origin").result
+    assert recorded["error"].split(":", 1)[0] == "discovery_failed"
+
+
+@pytest.mark.parametrize("method", [TLS, SELF_SIGNED])
+@pytest.mark.usefixtures("suite_mtls_origin")
+@respx.mock
+def test_discover_accepts_the_mtls_origin_for_an_mtls_client(method: str) -> None:
+    _mock_discovery(MTLS_ORIGIN)
+    response = TestClient(harness_app.app).get(
+        "/discover",
+        params={"issuer": ISSUER, "test_id": "t-disco", "client_auth_method": method},
+    )
+    assert response.status_code == httpx.codes.OK
+    assert harness_app.test_results.pop("t-disco").result["status"] == "success"
+
+
+@respx.mock
+def test_discover_refuses_an_unknown_method() -> None:
+    response = TestClient(harness_app.app).get(
+        "/discover",
+        params={"issuer": ISSUER, "test_id": "t-bad", "client_auth_method": "mtls"},
+    )
+    assert (response.status_code, response.json()["error"]) == (
+        httpx.codes.BAD_REQUEST,
+        "invalid_client_auth_method",
+    )
+    recorded = harness_app.test_results.pop("t-bad").result
+    assert recorded["error"].split(":", 1)[0] == "invalid_client_auth_method"
+
+
+@respx.mock
+def test_a_client_secret_post_client_sends_its_secret_in_the_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _run_flow(monkeypatch, client_auth_method=SECRET_POST)
+    assert run.result["status"] == "success"
+    assert run.token_form["client_id"] == [CLIENT_ID]
+    assert run.token_form["client_secret"] == [SECRET]
+    assert run.token_authorization is None
+
+
+@respx.mock
+def test_a_private_key_jwt_client_sends_a_signed_assertion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _run_flow(monkeypatch, client_auth_method=PRIVATE_KEY_JWT)
+    assert run.result["status"] == "success"
+    assert run.token_url == f"{ISSUER}token"
+    assert "client_secret" not in run.token_form
+    assert run.token_authorization is None
+    assert run.token_form["client_assertion_type"] == [
+        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+    ]
+    # RFC 7523 §3, verified with the key the runner registers.
+    [assertion] = run.token_form["client_assertion"]
+    [jwk] = TestClient(harness_app.app).get("/fapi2-jwks").json()["keys"]
+    claims = jwt.decode(
+        assertion,
+        jwt.PyJWK(jwk).key,
+        algorithms=["ES256"],
+        audience=ISSUER,
+        options={"require": ["iss", "sub", "aud", "exp", "jti"]},
+    )
+    assert (claims["iss"], claims["sub"]) == (CLIENT_ID, CLIENT_ID)
+    assert run.token_request.client_auth_method is ClientAuthMethod.PRIVATE_KEY_JWT
+
+
+@respx.mock
+def test_a_client_secret_post_client_refreshes_with_the_same_method() -> None:
+    route = respx.post(f"{ISSUER}token").mock(
+        return_value=httpx.Response(
+            200, json={"access_token": "at-2", "token_type": "Bearer"}
+        )
+    )
+    claims = {"iss": ISSUER, "sub": "user-1", "aud": CLIENT_ID}
+    result = harness_app._refresh_tokens(
+        harness_app.AuthSession(
+            issuer=ISSUER,
+            state="s",
+            nonce="n",
+            client_id=CLIENT_ID,
+            client_secret=SECRET,
+            client_auth_method=ClientAuthMethod.CLIENT_SECRET_POST,
+        ),
+        DiscoveryDocumentResponse(
+            is_successful=True, issuer=ISSUER, token_endpoint=f"{ISSUER}token"
+        ),
+        {"refresh_token": "rt-1"},
+        claims,
+        harness_app._get_http_client(),
+    )
+    assert result == ("at-2", claims)
+    sent = route.calls.last.request
+    assert parse_qs(sent.content.decode())["client_secret"] == [SECRET]
+    assert "Authorization" not in sent.headers
+
+
 @pytest.mark.parametrize(
     "params", [{}, {"client_auth_method": "client_secret_basic"}], ids=["unset", "set"]
 )
@@ -223,14 +391,13 @@ def test_a_client_secret_client_ignores_the_mtls_alias(
     ("params", "error"),
     [
         ({"client_auth_method": "mtls"}, "invalid_client_auth_method"),
+        ({"client_auth_method": "none"}, "client_auth_method_unsupported"),
         *(
-            ({"client_auth_method": method}, "client_auth_method_unsupported")
-            for method in (
-                "none",
-                "client_secret_post",
-                "private_key_jwt",
-                "tls_client_auth",
+            (
+                {"client_auth_method": method, "refresh": "true"},
+                "client_auth_method_unsupported",
             )
+            for method in (PRIVATE_KEY_JWT, TLS)
         ),
         *(
             (
@@ -273,6 +440,7 @@ def test_a_method_the_flow_cannot_use_is_refused(
 
 ALIAS_MODULE = "oidcc-client-test-mtls-endpoint-aliases"
 RP_CERTIFICATE_JWKS = {"keys": [{"kty": "EC", "kid": "rp-cert", "x5c": ["MII"]}]}
+RP_SIGNING_JWKS = {"keys": [{"kty": "EC", "kid": "rp-signing"}]}
 
 
 def _config(method: str | None, **extra: object) -> dict:
@@ -343,7 +511,10 @@ def _run_plan(
     monkeypatch.setattr(
         run_tests,
         "_fetch_rp_jwks",
-        lambda url, path: {"/fapi2-mtls-jwks": RP_CERTIFICATE_JWKS}[path],
+        lambda url, path: {
+            "/fapi2-mtls-jwks": RP_CERTIFICATE_JWKS,
+            "/fapi2-jwks": RP_SIGNING_JWKS,
+        }[path],
     )
     flows = run_fake_plan(
         [module],
@@ -356,28 +527,82 @@ def _run_plan(
     return flows, client
 
 
-def test_run_plan_registers_the_rp_certificate(
-    monkeypatch: pytest.MonkeyPatch, run_fake_plan: RunFakePlan
+@pytest.mark.parametrize(
+    ("method", "registered"),
+    [
+        (SELF_SIGNED, {"jwks": RP_CERTIFICATE_JWKS}),
+        (PRIVATE_KEY_JWT, {"jwks": RP_SIGNING_JWKS}),
+        # The config file carries the certificate subject (RFC 8705 §2.1).
+        (TLS, {}),
+    ],
+)
+def test_run_plan_registers_the_key_of_a_client_without_a_secret(
+    monkeypatch: pytest.MonkeyPatch,
+    run_fake_plan: RunFakePlan,
+    method: str,
+    registered: dict,
 ) -> None:
-    flows, client = _run_plan(monkeypatch, run_fake_plan, ALIAS_MODULE, SELF_SIGNED)
-    assert client == {
-        "client_id": CLIENT_ID,
-        "client_secret": SECRET,
-        "jwks": RP_CERTIFICATE_JWKS,
-    }
+    flows, client = _run_plan(monkeypatch, run_fake_plan, ALIAS_MODULE, method)
+    assert client == {"client_id": CLIENT_ID, "client_secret": SECRET, **registered}
     [flow] = flows
     # The client has no secret to authenticate with.
-    assert (flow["client_auth_method"], flow["client_secret"]) == (SELF_SIGNED, "")
+    assert (flow["client_auth_method"], flow["client_secret"]) == (method, "")
 
 
+@pytest.mark.parametrize(
+    ("method", "secret"),
+    [
+        ("client_secret_basic", SECRET),
+        (SECRET_POST, SECRET),
+        (PRIVATE_KEY_JWT, None),
+        (TLS, None),
+        (SELF_SIGNED, None),
+    ],
+)
+@respx.mock
+def test_create_plan_registers_a_secret_only_for_a_secret_method(
+    method: str, secret: str | None
+) -> None:
+    route = respx.post("http://suite.test/api/plan").mock(
+        return_value=httpx.Response(201, json={"id": "plan-1"})
+    )
+    run_tests.ConformanceSuiteClient("http://suite.test").create_plan(
+        "oidcc-client-test-plan",
+        {"client_auth_type": method},
+        "alias",
+        rp_base_url="http://rp.test",
+        client_overrides={"client_id": CLIENT_ID, "client_secret": SECRET},
+    )
+    client = json.loads(route.calls.last.request.content)["client"]
+    assert client["client_id"] == CLIENT_ID
+    assert client.get("client_secret") == secret
+
+
+@pytest.mark.parametrize("method", [TLS, None])
+def test_a_discovery_only_module_names_the_method(
+    run_fake_plan: RunFakePlan, method: str | None
+) -> None:
+    # The mTLS plans advertise an endpoint the RP accepts for this method only.
+    with respx.mock:
+        route = respx.get(f"{run_tests.RP_BASE_URL}/discover").mock(
+            return_value=httpx.Response(200)
+        )
+        variant = {} if method is None else {"client_auth_type": method}
+        run_fake_plan(
+            ["oidcc-client-test-discovery-openid-config"], {"variant": variant}
+        )
+    assert route.calls.last.request.url.params.get("client_auth_method") == method
+
+
+@pytest.mark.parametrize("method", ["client_secret_basic", SECRET_POST])
 def test_run_plan_registers_no_certificate_for_a_client_secret(
-    monkeypatch: pytest.MonkeyPatch, run_fake_plan: RunFakePlan
+    monkeypatch: pytest.MonkeyPatch, run_fake_plan: RunFakePlan, method: str
 ) -> None:
     # A key-rotation module runs two flows, and both name the method.
     module = "oidcc-client-test-signing-key-rotation"
-    flows, client = _run_plan(monkeypatch, run_fake_plan, module, "client_secret_basic")
+    flows, client = _run_plan(monkeypatch, run_fake_plan, module, method)
     assert client == {"client_id": CLIENT_ID, "client_secret": SECRET}
     assert [(flow["client_auth_method"], flow["client_secret"]) for flow in flows] == [
-        ("client_secret_basic", SECRET),
-        ("client_secret_basic", SECRET),
+        (method, SECRET),
+        (method, SECRET),
     ]

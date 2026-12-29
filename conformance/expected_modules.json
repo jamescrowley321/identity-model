@@ -915,5 +915,121 @@
     "oidcc-client-test-mtls-endpoint-aliases": {
       "expect": "accept"
     }
+  },
+  "config-client-secret-post-rp": {
+    "oidcc-client-test-discovery-openid-config": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-discovery-jwks-uri-keys": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-discovery-issuer-mismatch": {
+      "expect": "reject",
+      "reasons": [
+        "issuer_mismatch"
+      ]
+    },
+    "oidcc-client-test-idtoken-sig-none": {
+      "expect": "reject",
+      "reasons": [
+        "alg_none"
+      ],
+      "allow": {
+        "SKIPPED": "The suite marks this module SKIPPED when the RP does not accept an unsigned (alg=none) ID Token; py-identity-model never accepts alg=none by design."
+      }
+    },
+    "oidcc-client-test-signing-key-rotation-just-before-signing": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-signing-key-rotation": {
+      "expect": "accept"
+    }
+  },
+  "config-private-key-jwt-rp": {
+    "oidcc-client-test-discovery-openid-config": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-discovery-jwks-uri-keys": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-discovery-issuer-mismatch": {
+      "expect": "reject",
+      "reasons": [
+        "issuer_mismatch"
+      ]
+    },
+    "oidcc-client-test-idtoken-sig-none": {
+      "expect": "reject",
+      "reasons": [
+        "alg_none"
+      ],
+      "allow": {
+        "SKIPPED": "The suite marks this module SKIPPED when the RP does not accept an unsigned (alg=none) ID Token; py-identity-model never accepts alg=none by design."
+      }
+    },
+    "oidcc-client-test-signing-key-rotation-just-before-signing": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-signing-key-rotation": {
+      "expect": "accept"
+    }
+  },
+  "config-tls-client-auth-rp": {
+    "oidcc-client-test-discovery-openid-config": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-discovery-jwks-uri-keys": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-discovery-issuer-mismatch": {
+      "expect": "reject",
+      "reasons": [
+        "issuer_mismatch"
+      ]
+    },
+    "oidcc-client-test-idtoken-sig-none": {
+      "expect": "reject",
+      "reasons": [
+        "alg_none"
+      ],
+      "allow": {
+        "SKIPPED": "The suite marks this module SKIPPED when the RP does not accept an unsigned (alg=none) ID Token; py-identity-model never accepts alg=none by design."
+      }
+    },
+    "oidcc-client-test-signing-key-rotation-just-before-signing": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-signing-key-rotation": {
+      "expect": "accept"
+    }
+  },
+  "config-self-signed-tls-client-auth-rp": {
+    "oidcc-client-test-discovery-openid-config": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-discovery-jwks-uri-keys": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-discovery-issuer-mismatch": {
+      "expect": "reject",
+      "reasons": [
+        "issuer_mismatch"
+      ]
+    },
+    "oidcc-client-test-idtoken-sig-none": {
+      "expect": "reject",
+      "reasons": [
+        "alg_none"
+      ],
+      "allow": {
+        "SKIPPED": "The suite marks this module SKIPPED when the RP does not accept an unsigned (alg=none) ID Token; py-identity-model never accepts alg=none by design."
+      }
+    },
+    "oidcc-client-test-signing-key-rotation-just-before-signing": {
+      "expect": "accept"
+    },
+    "oidcc-client-test-signing-key-rotation": {
+      "expect": "accept"
+    }
   }
 }

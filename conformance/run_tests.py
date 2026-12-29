@@ -270,6 +270,20 @@ class RPEvidence:
 # ---------------------------------------------------------------------------
 
 
+CLIENT_SECRET_BASIC = "client_secret_basic"
+# client_auth_type values of the plans whose client has no secret.
+SECRETLESS_CLIENT_AUTH_METHODS = frozenset(
+    {"private_key_jwt", "tls_client_auth", "self_signed_tls_client_auth"}
+)
+# Where the RP publishes the jwks the suite checks the client against: the
+# assertion key (RFC 7523 §3) or the certificate as x5c (RFC 8705 §2.2). For
+# tls_client_auth the config file registers the certificate subject (§2.1).
+_REGISTERED_JWKS_PATHS = {
+    "private_key_jwt": "/fapi2-jwks",
+    "self_signed_tls_client_auth": "/fapi2-mtls-jwks",
+}
+
+
 class ConformanceSuiteClient:
     """REST API client for the OIDF conformance suite."""
 
@@ -309,6 +323,8 @@ class ConformanceSuiteClient:
         (for ``private_key_jwt`` assertion verification) and set
         ``token_endpoint_auth_method``. For the certified OIDC-client profiles the
         block is just ``{client_id, client_secret}``, so the merge is a no-op.
+        A client whose ``client_auth_type`` uses no secret is registered without
+        one, so the OP has nothing to accept a secret against.
 
         ``server_jwks`` supplies the OP's own signing key set — required by the
         FAPI 2.0 client plan's ``LoadServerJWKs`` step (the certified OIDC-client
@@ -324,6 +340,8 @@ class ConformanceSuiteClient:
         }
         if client_overrides:
             client_config.update(client_overrides)
+        if variant.get("client_auth_type") in SECRETLESS_CLIENT_AUTH_METHODS:
+            client_config.pop("client_secret", None)
         server_config: dict = {"discoveryUrl": ""}
         if server_jwks:
             server_config["jwks"] = server_jwks
@@ -571,11 +589,14 @@ def drive_rp_discover(
     test_id: str,
     test_name: str = "",
     profile: str = "",
+    client_auth_method: str | None = None,
 ) -> list[str]:
     """Hit the RP's /discover endpoint to fetch discovery without starting an auth flow.
 
     Used for Config RP discovery-only tests where the suite only needs to
-    observe the RP fetching the openid-configuration document.
+    observe the RP fetching the openid-configuration document. With an mTLS
+    ``client_auth_method`` the suite advertises the token endpoint on its mTLS
+    origin, which the RP accepts for those methods only.
     """
     params = {
         "issuer": issuer,
@@ -583,6 +604,8 @@ def drive_rp_discover(
         "test_name": test_name,
         "profile": profile,
     }
+    if client_auth_method is not None:
+        params["client_auth_method"] = client_auth_method
 
     with httpx.Client(verify=False, timeout=30.0) as client:
         try:
@@ -1248,6 +1271,7 @@ def run_test_module(
                 test_id=module_id,
                 test_name=test_name,
                 profile=profile,
+                client_auth_method=client_auth_method,
             )
         elif test_type == "auth_double":
             # Double-flow tests (key rotation): drive two sequential auth flows.
@@ -1464,13 +1488,14 @@ def run_plan(
         # The FAPI 2.0 client plan requires the OP's own signing key set
         # (LoadServerJWKs); mint an ephemeral one for this run.
         server_jwks = _generate_server_signing_jwks()
-    elif client_auth_method == SELF_SIGNED_TLS_CLIENT_AUTH:
-        # The suite matches the certificate the RP presents against an x5c in
-        # the client's jwks (RFC 8705 §2.2). The RP makes the certificate when
-        # it starts, so it cannot be in the config file.
+    elif client_auth_method in _REGISTERED_JWKS_PATHS:
+        # The suite checks the client against its registered jwks. The RP makes
+        # the keys when it starts, so they cannot be in the config file.
         client_overrides = {
             **(client_overrides or {}),
-            "jwks": _fetch_rp_jwks(rp_base_url, "/fapi2-mtls-jwks"),
+            "jwks": _fetch_rp_jwks(
+                rp_base_url, _REGISTERED_JWKS_PATHS[client_auth_method]
+            ),
         }
 
     logger.info("Creating test plan...")
@@ -1537,7 +1562,7 @@ def run_plan(
     client_config = config.get("client", {})
     client_id = client_config.get("client_id", "conformance-rp")
     client_secret = client_config.get("client_secret", "conformance-rp-secret")
-    if client_auth_method == SELF_SIGNED_TLS_CLIENT_AUTH:
+    if client_auth_method in SECRETLESS_CLIENT_AUTH_METHODS:
         client_secret = ""
 
     # Dynamic RP plans register a client per test module (no pre-configured
@@ -1597,10 +1622,6 @@ def config_authorize_params(
             f"config 'prompt' / 'max_age' are not sent by the logout flow ({profile})"
         )
     return prompt, max_age
-
-
-CLIENT_SECRET_BASIC = "client_secret_basic"
-SELF_SIGNED_TLS_CLIENT_AUTH = "self_signed_tls_client_auth"
 
 
 def config_client_auth_method(config: dict, *, profile: str) -> str | None:
@@ -1910,7 +1931,7 @@ FASTAPI_PLAN_PREFIX = "fastapi-"
 # ``--resolve-plans`` default for the Python harness. ``make conformance-test``
 # does not call ``--resolve-plans``: it hardcodes these plans for py on the
 # local suite, and only basic-rp, config-rp and form-post-basic-rp when HOSTED
-# is set (refresh-token-rp and the comprehensive plans are local-suite only).
+# is set (the other plans are local-suite only).
 DEFAULT_PY_PLANS = (
     "basic-rp",
     "config-rp",
@@ -1919,6 +1940,10 @@ DEFAULT_PY_PLANS = (
     "comprehensive-rp",
     "comprehensive-form-post-rp",
     "comprehensive-mtls-rp",
+    "config-client-secret-post-rp",
+    "config-private-key-jwt-rp",
+    "config-tls-client-auth-rp",
+    "config-self-signed-tls-client-auth-rp",
 )
 
 
@@ -2187,11 +2212,18 @@ def main() -> None:
             # code flow, then a refresh whose ID Token must keep the original
             # iss/sub/aud (OIDC Core §12.2)
             "refresh-token-rp",
-            # Comprehensive RP plan (oidcc-client-test-plan, not certifiable),
-            # limited to the modules no certification plan runs (#1334)
+            # Comprehensive RP plan (oidcc-client-test-plan, not certifiable):
+            # the code-flow modules, then the ones that apply only to form_post
+            # or to mTLS client authentication (#1334, #1141)
             "comprehensive-rp",
             "comprehensive-form-post-rp",
             "comprehensive-mtls-rp",
+            # Config RP plan, once per client authentication method other than
+            # config-rp's client_secret_basic (#1141)
+            "config-client-secret-post-rp",
+            "config-private-key-jwt-rp",
+            "config-tls-client-auth-rp",
+            "config-self-signed-tls-client-auth-rp",
             # fastapi-identity-model package regression plans (same suite
             # plans, driven against the rp-fastapi harness on :8889)
             "fastapi-basic-rp",
