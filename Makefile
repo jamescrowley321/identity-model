@@ -105,7 +105,8 @@ override IM_PORT_OFFSET := $(shell echo $$(( 0x$(IM_PATH_HASH) % 90 * 100 + 100 
 endif
 # name=default host port. Offsets that are multiples of 100 never make two of
 # these collide.
-IM_DEFAULT_PORTS := IM_NODE_OIDC_PORT=9010 IM_IDENTITYSERVER_PORT=9001 \
+IM_DEFAULT_PORTS := IM_NODE_OIDC_PORT=9010 IM_NODE_OIDC_TLS_PORT=9011 \
+	IM_IDENTITYSERVER_PORT=9001 \
 	IM_KEYCLOAK_PORT=8080 IM_ZITADEL_PORT=9020 IM_CONF_SUITE_PORT=8443 \
 	IM_CONF_MTLS_PORT=8444 IM_CONF_RP_PORT=8888 IM_CONF_RP_FASTAPI_PORT=8889
 $(foreach p,$(IM_DEFAULT_PORTS),$(eval $(firstword $(subst =, ,$(p))) ?= $(shell expr $(lastword $(subst =, ,$(p))) + $(IM_PORT_OFFSET))))
@@ -126,7 +127,7 @@ stack-info: ## Show this checkout's compose project names and host ports
 # provider(s) they need. See infra/README.md.
 INFRA_COMPOSE := docker compose -p $(INFRA_PROJECT) -f infra/docker-compose.yml
 # Host port each startable infra service publishes (for the preflight).
-INFRA_PORT_node-oidc-provider = $(IM_NODE_OIDC_PORT)
+INFRA_PORT_node-oidc-provider = $(IM_NODE_OIDC_PORT) $(IM_NODE_OIDC_TLS_PORT)
 INFRA_PORT_identityserver = $(IM_IDENTITYSERVER_PORT)
 INFRA_PORT_keycloak = $(IM_KEYCLOAK_PORT)
 INFRA_PORT_zitadel-setup = $(IM_ZITADEL_PORT)

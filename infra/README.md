@@ -9,6 +9,7 @@ providers catches provider-specific behavior a single fixture cannot.
 | Provider | Where | Issuer | Fixture |
 |----------|-------|--------|---------|
 | [`node-oidc-provider`](https://github.com/panva/node-oidc-provider) | local compose | `http://localhost:9010` | [`node-oidc-provider/`](node-oidc-provider/) |
+| node-oidc-provider over HTTPS, with mTLS and RAR | same container | `https://localhost:9011` | [`tls-provider.js`](node-oidc-provider/tls-provider.js) |
 | [Duende IdentityServer](https://duendesoftware.com/products/identityserver) | local compose | `http://localhost:9001` | [`identityserver/`](identityserver/) |
 | [Keycloak](https://www.keycloak.org/) | local compose | `http://localhost:8080/realms/py-identity-model` | [`keycloak/`](keycloak/) |
 | [Zitadel](https://zitadel.com/) | local compose | `http://localhost:9020` | [`zitadel/`](zitadel/) |
@@ -62,8 +63,8 @@ make stack-info IM_PORT_OFFSET=100                   # print the project names a
 ```
 
 `IM_PORT_OFFSET` defaults to 0 (the ports above). Each port can also be set on
-its own (`IM_NODE_OIDC_PORT`, `IM_IDENTITYSERVER_PORT`, `IM_KEYCLOAK_PORT`,
-`IM_ZITADEL_PORT`), and `IM_STACK` or `COMPOSE_PROJECT_NAME` replaces the
+its own (`IM_NODE_OIDC_PORT`, `IM_NODE_OIDC_TLS_PORT`, `IM_IDENTITYSERVER_PORT`,
+`IM_KEYCLOAK_PORT`, `IM_ZITADEL_PORT`), and `IM_STACK` or `COMPOSE_PROJECT_NAME` replaces the
 project-name stem. The `.env.*` profiles and the spec-vector runners read the
 same variables, falling back to the default ports. A target exits with an error
 naming the owning compose project when one of its ports is published by another
@@ -100,6 +101,30 @@ user), `test-auth-code`, `test-pkce-public`, and `test-device`; see
 [`zitadel/README.md`](zitadel/README.md). Custom multi-tenant claims (`dct`, `tenants`) are injected by the
 node-oidc fixture; see
 [`node-oidc-provider/provider.js`](node-oidc-provider/provider.js).
+
+## HTTPS provider (mTLS and RAR)
+
+The node-oidc-provider container runs a second provider on
+`https://localhost:9011`, for clients that need TLS: mutual TLS (RFC 8705) and
+FAPI 2.0 clients, which accept only https URLs. It asks for a client
+certificate, issues certificate-bound and DPoP-bound tokens, and supports
+`authorization_details` (RFC 9396) with the type `payment_initiation`. The
+plain HTTP provider and its metadata are not affected.
+
+Its certificates are made when the container starts.
+`GET http://localhost:9010/tls-provider` returns what a test client needs, as
+JSON: `issuer`, `server_certificate` (trust this one), and `client_certificate`
+and `client_key` (the certificate registered for the mTLS clients), all PEM.
+
+| Client | Authentication | Access token |
+|---|---|---|
+| `test-mtls` | `self_signed_tls_client_auth` | JWT, certificate-bound (client credentials) |
+| `test-fapi-certificate-bound` | `private_key_jwt` | opaque, certificate-bound |
+| `test-fapi-mtls-dpop` | `self_signed_tls_client_auth` | opaque, DPoP-bound |
+| `test-fapi-rar` | `private_key_jwt` | JWT, DPoP-bound, with `authorization_details` |
+
+The `private_key_jwt` clients use the same key as `test-private-key-jwt`. The
+UserInfo endpoint accepts the opaque tokens and checks their binding.
 
 ## Spec vector routes
 

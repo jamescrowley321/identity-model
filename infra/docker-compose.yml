@@ -21,9 +21,13 @@ services:
         spec: ../spec
     ports:
       - "127.0.0.1:${IM_NODE_OIDC_PORT:-9010}:9010"
+      # HTTPS provider with mTLS and RAR (tls-provider.js).
+      - "127.0.0.1:${IM_NODE_OIDC_TLS_PORT:-9011}:9011"
     environment:
       - ISSUER=http://localhost:${IM_NODE_OIDC_PORT:-9010}
       - PORT=9010
+      - TLS_ISSUER=https://localhost:${IM_NODE_OIDC_TLS_PORT:-9011}
+      - TLS_PORT=9011
       - SPEC_DIR=/spec
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9010/.well-known/openid-configuration"]
