@@ -52,6 +52,7 @@ from py_identity_model import (
     FAPIProfileError,
     HTTPClient,
     JwksRequest,
+    JwksResponse,
     MtlsClientAuth,
     MtlsSenderConstraint,
     PrivateKeyJwt,
@@ -71,7 +72,6 @@ from py_identity_model import (
     get_discovery_document,
     get_jwks,
     get_userinfo,
-    is_jarm_response,
     parse_authorize_callback_response,
     process_jarm_response,
     push_authorization_request,
@@ -313,38 +313,27 @@ class FapiClient:
         )
 
 
-def _fapi_client(
+def _fapi_client_error(
     client_auth: str | None, sender_constraint: str | None, *, fapi_flow: bool
-) -> FapiClient | None:
-    """The client a FAPI 2.0 flow was asked for, or ``None`` for another flow.
+) -> str | None:
+    """Why the flow cannot use these choices, or ``None`` when it can.
 
-    Raises:
-        ValueError: A FAPI 2.0 flow lacks a known value for either choice, or
-            another flow, which would drop it, was given one.
+    A FAPI 2.0 flow needs a known value for both; another flow would drop them.
     """
     if not fapi_flow:
-        if client_auth is not None or sender_constraint is not None:
-            raise ValueError(
-                "fapi_client_auth and fapi_sender_constraint are used only with "
-                "fapi2, jarm or signed_request"
-            )
-        return None
-    return FapiClient(
-        _choice("fapi_client_auth", client_auth, FapiClientAuth),
-        _choice("fapi_sender_constraint", sender_constraint, FapiSenderConstraint),
-    )
-
-
-def _choice[Choice: StrEnum](
-    name: str, value: str | None, choices: type[Choice]
-) -> Choice:
-    """``value`` as a member of ``choices``, or ``ValueError`` naming them."""
-    try:
-        return choices(value)
-    except ValueError:
-        raise ValueError(
-            f"{name} must be one of {', '.join(choices)}, got {value!r}"
-        ) from None
+        if client_auth is None and sender_constraint is None:
+            return None
+        return (
+            "fapi_client_auth and fapi_sender_constraint are used only with "
+            "fapi2, jarm or signed_request"
+        )
+    for name, value, choices in (
+        ("fapi_client_auth", client_auth, FapiClientAuth),
+        ("fapi_sender_constraint", sender_constraint, FapiSenderConstraint),
+    ):
+        if value not in tuple(choices):
+            return f"{name} must be one of {', '.join(choices)}, got {value!r}"
+    return None
 
 
 def _is_mtls_method(method: ClientAuthMethod | None) -> bool:
@@ -444,10 +433,10 @@ _http_client: HTTPClient | None = None
 # + iss validation) and client_id (audience) from the last flow it drove.
 _last_flow_context: dict[str, str] | None = None
 
-# The FAPI 2.0 profile of the most recent flow (None for non-FAPI flows). A JARM
-# callback carries its state inside the JWT, so /callback takes the accepted
-# algorithms from here before it can look the session up.
-_last_fapi_profile: FAPI2ClientProfile | None = None
+# The session of the most recent flow if it asked for a JARM response, else None.
+# A JARM callback carries its state inside the JWT, so /callback learns from here
+# how to read the response before it can look the session up.
+_last_jarm_session: AuthSession | None = None
 
 # Most recent completed-login context for RP-Initiated Logout: the OP's
 # end-session endpoint, the issued id_token (used as ``id_token_hint``), and the
@@ -1060,12 +1049,21 @@ def authorize(
                 issuer, test_id, "invalid_userinfo_token_placement", str(exc)
             )
 
-    try:
-        fapi_client = _fapi_client(
-            fapi_client_auth, fapi_sender_constraint, fapi_flow=fapi_flow
+    fapi_client_error = _fapi_client_error(
+        fapi_client_auth, fapi_sender_constraint, fapi_flow=fapi_flow
+    )
+    if fapi_client_error is not None:
+        return _fapi2_rejected(
+            issuer, test_id, "invalid_fapi_client", fapi_client_error
         )
-    except ValueError as exc:
-        return _fapi2_rejected(issuer, test_id, "invalid_fapi_client", str(exc))
+    fapi_client = (
+        FapiClient(
+            FapiClientAuth(fapi_client_auth),
+            FapiSenderConstraint(fapi_sender_constraint),
+        )
+        if fapi_flow
+        else None
+    )
 
     # Fetch discovery document for this issuer
     try:
@@ -1259,13 +1257,13 @@ def authorize(
     # Record the flow context so the Back-Channel Logout receiver can validate a
     # Logout Token the OP later posts to /backchannel-logout (no flow params ride
     # along on that request).
-    global _last_flow_context, _last_fapi_profile
+    global _last_flow_context, _last_jarm_session
     _last_flow_context = {
         "issuer": issuer,
         "client_id": client_id,
         "test_id": test_id,
     }
-    _last_fapi_profile = None
+    _last_jarm_session = None
 
     logger.info(
         "ACCEPTED: discovery issuer '%s' matches expected; redirecting to OP", issuer
@@ -1376,8 +1374,9 @@ def _authorize_fapi2(
     the profile, so /callback completes the flow the same way, with RFC 9207
     ``iss`` checks throughout. With ``signed_request`` the pushed parameters
     travel in a signed request object (FAPI 2.0 Message Signing §5.3.2), signed
-    with the ``/fapi2-jwks`` key; an mTLS client registers only the
-    ``/fapi2-mtls-jwks`` certificate key, so no plan combines the two.
+    with the ``/fapi2-jwks`` key; an mTLS client registers that key beside its
+    ``/fapi2-mtls-jwks`` certificate key. ``jarm`` asks for a signed
+    authorization response, with or without a signed request.
     """
     redirect_uri = f"{RP_BASE_URL}/callback"
     try:
@@ -1461,13 +1460,13 @@ def _authorize_fapi2(
     if test_id:
         session.result["test_id"] = test_id
 
-    global _last_flow_context, _last_fapi_profile
+    global _last_flow_context, _last_jarm_session
     _last_flow_context = {
         "issuer": issuer,
         "client_id": client_id,
         "test_id": test_id,
     }
-    _last_fapi_profile = profile
+    _last_jarm_session = session if session.jarm else None
 
     logger.info(
         "ACCEPTED: FAPI2 PAR pushed (client auth %s, sender constraint %s, PKCE "
@@ -1826,31 +1825,51 @@ def _fetch_fapi2_resource(
     )
 
 
+def _jarm_jwks(session: AuthSession, http_client: HTTPClient) -> JwksResponse | None:
+    """The OP's keys for a JARM response, or ``None`` to let the library fetch them.
+
+    The library's own discovery accepts endpoints on the issuer's origin only. A
+    client that presents its certificate also accepts the suite's mTLS origin
+    (:func:`_discovery_policy`), so it discovers the keys itself.
+    """
+    if not session.certificate_at_token_endpoint:
+        return None
+    disco = get_discovery_document(
+        DiscoveryDocumentRequest(
+            issuer=session.issuer, policy=_discovery_policy(mtls=True)
+        ),
+        http_client=http_client,
+    )
+    return get_jwks(
+        JwksRequest(
+            address=disco.jwks_uri, policy=DiscoveryPolicy(require_https=False)
+        ),
+        http_client=http_client,
+    )
+
+
 def _parse_callback(
     request_url: str, http_client: HTTPClient
 ) -> AuthorizeCallbackResponse | HTMLResponse:
-    """Parse a callback URL, decoding a JARM ``response`` JWT when present.
+    """Parse a callback URL in the response mode the flow asked for.
 
     A JARM (JWT-Secured Authorization Response Mode) response carries the
     parameters inside a signed ``response`` JWT rather than plain query params;
-    decode + verify it via the library's ``process_jarm_response``. The flow's
-    client_id / issuer come from ``_last_flow_context`` because the
-    ``state`` (the session key) is inside the JWT. Returns the parsed callback,
-    or an error ``HTMLResponse`` when parsing or JARM validation fails.
+    decode + verify it via the library's ``process_jarm_response``, which refuses
+    a callback without one. The flow comes from ``_last_jarm_session`` because
+    the ``state`` (the session key) is inside the JWT. A flow that asked for a
+    plain response does not read a JWT. Returns the parsed callback, or an error
+    ``HTMLResponse`` when parsing or JARM validation fails.
     """
+    session = _last_jarm_session
     try:
-        if is_jarm_response(request_url):
-            ctx = _last_flow_context or {}
-            fapi_profile = _last_fapi_profile
+        if session is not None and session.fapi_profile is not None:
             return process_jarm_response(
                 request_url,
-                client_id=ctx.get("client_id", ""),
-                issuer=ctx.get("issuer", ""),
-                algorithms=(
-                    fapi_profile.signing_algorithms
-                    if fapi_profile is not None
-                    else None
-                ),
+                client_id=session.client_id,
+                issuer=session.issuer,
+                jwks=_jarm_jwks(session, http_client),
+                algorithms=session.fapi_profile.signing_algorithms,
                 require_https=False,
                 http_client=http_client,
             )

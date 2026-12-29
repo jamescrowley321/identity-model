@@ -7,7 +7,6 @@
     "fapi_profile": "plain_fapi"
   },
   "alias": "py-identity-model-fapi2-rp",
-  "fapi2": true,
   "client": {
     "client_id": "conformance-rp"
   }

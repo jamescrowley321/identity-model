@@ -15,7 +15,6 @@ suite-side plan creation is mocked at ``/api/plan``.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from urllib.parse import parse_qs
 
 import app as harness_app
@@ -23,13 +22,7 @@ from fastapi.testclient import TestClient
 import httpx
 import jwt as pyjwt
 import respx
-from run_tests import (
-    ConformanceSuiteClient,
-    FapiClient,
-    FapiClientAuth,
-    FapiSenderConstraint,
-    drive_rp_authorize,
-)
+from run_tests import ConformanceSuiteClient
 
 from py_identity_model import (
     FAPI2_MAX_REQUEST_OBJECT_LIFETIME,
@@ -195,35 +188,6 @@ def test_fapi2_signed_request_pushes_only_request_object() -> None:
     assert claims["response_mode"] == "jwt"
     assert claims["code_challenge_method"] == "S256"
     assert claims["exp"] - claims["nbf"] <= FAPI2_MAX_REQUEST_OBJECT_LIFETIME
-
-
-def test_message_signing_config_requests_signed_request_objects() -> None:
-    config = json.loads(
-        (
-            Path(harness_app.__file__).parent / "configs/fapi2-message-signing-rp.json"
-        ).read_text()
-    )
-    assert config["variant"]["fapi_request_method"] == "signed_non_repudiation"
-    assert config["signed_request"] is True
-
-
-def test_drive_rp_authorize_forwards_signed_request() -> None:
-    with respx.mock:
-        route = respx.get("http://rp.test/authorize").mock(
-            return_value=httpx.Response(200, text="ok")
-        )
-        drive_rp_authorize(
-            rp_base_url="http://rp.test",
-            issuer=ISSUER,
-            client_id="conformance-rp",
-            client_secret="",
-            test_id="t1",
-            fapi_client=FapiClient(
-                FapiClientAuth.PRIVATE_KEY_JWT, FapiSenderConstraint.DPOP
-            ),
-            signed_request=True,
-        )
-    assert route.calls.last.request.url.params["signed_request"] == "true"
 
 
 @respx.mock

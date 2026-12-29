@@ -122,7 +122,18 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `fapi2-mtls-rp` | `configs/fapi2-mtls-rp.json` | FAPI 2.0 Security Profile RP, mTLS variant (`self_signed_tls_client_auth` + certificate-bound tokens) |
 | `fapi2-private-key-jwt-mtls-rp` | `configs/fapi2-private-key-jwt-mtls-rp.json` | FAPI 2.0 Security Profile RP, `private_key_jwt` + certificate-bound tokens |
 | `fapi2-mtls-dpop-rp` | `configs/fapi2-mtls-dpop-rp.json` | FAPI 2.0 Security Profile RP, `self_signed_tls_client_auth` + DPoP-bound tokens |
-| `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP (JARM signed authorization responses) |
+| `fapi2-message-signing-rp` | `configs/fapi2-message-signing-rp.json` | FAPI 2.0 Message Signing RP, `private_key_jwt` + DPoP-bound tokens: signed request objects and JARM responses |
+| `fapi2-message-signing-plain-response-rp` | `configs/fapi2-message-signing-plain-response-rp.json` | FAPI 2.0 Message Signing RP, `private_key_jwt` + DPoP-bound tokens: signed request objects, plain responses |
+| `fapi2-message-signing-unsigned-rp` | `configs/fapi2-message-signing-unsigned-rp.json` | FAPI 2.0 Message Signing RP, `private_key_jwt` + DPoP-bound tokens: unsigned requests, JARM responses |
+| `fapi2-message-signing-private-key-jwt-mtls-rp` | `configs/fapi2-message-signing-private-key-jwt-mtls-rp.json` | FAPI 2.0 Message Signing RP, `private_key_jwt` + certificate-bound tokens: signed request objects and JARM responses |
+| `fapi2-message-signing-private-key-jwt-mtls-plain-response-rp` | `configs/fapi2-message-signing-private-key-jwt-mtls-plain-response-rp.json` | FAPI 2.0 Message Signing RP, `private_key_jwt` + certificate-bound tokens: signed request objects, plain responses |
+| `fapi2-message-signing-private-key-jwt-mtls-unsigned-rp` | `configs/fapi2-message-signing-private-key-jwt-mtls-unsigned-rp.json` | FAPI 2.0 Message Signing RP, `private_key_jwt` + certificate-bound tokens: unsigned requests, JARM responses |
+| `fapi2-message-signing-mtls-dpop-rp` | `configs/fapi2-message-signing-mtls-dpop-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + DPoP-bound tokens: signed request objects and JARM responses |
+| `fapi2-message-signing-mtls-dpop-plain-response-rp` | `configs/fapi2-message-signing-mtls-dpop-plain-response-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + DPoP-bound tokens: signed request objects, plain responses |
+| `fapi2-message-signing-mtls-dpop-unsigned-rp` | `configs/fapi2-message-signing-mtls-dpop-unsigned-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + DPoP-bound tokens: unsigned requests, JARM responses |
+| `fapi2-message-signing-mtls-rp` | `configs/fapi2-message-signing-mtls-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + certificate-bound tokens: signed request objects and JARM responses |
+| `fapi2-message-signing-mtls-plain-response-rp` | `configs/fapi2-message-signing-mtls-plain-response-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + certificate-bound tokens: signed request objects, plain responses |
+| `fapi2-message-signing-mtls-unsigned-rp` | `configs/fapi2-message-signing-mtls-unsigned-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + certificate-bound tokens: unsigned requests, JARM responses |
 | `fastapi-basic-rp` | `configs/fastapi-basic-rp.json` | Basic RP regression for the fastapi-identity-model router (`--rp-url http://localhost:8889`) |
 | `fastapi-config-rp` | `configs/fastapi-config-rp.json` | Config RP regression for the fastapi-identity-model router |
 | `fastapi-form-post-basic-rp` | `configs/fastapi-form-post-basic-rp.json` | Form Post Basic RP regression for the fastapi-identity-model router |
@@ -131,8 +142,9 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `backchannel-logout-rp` | `configs/backchannel-logout-rp.json` | Back-Channel Logout RP |
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
-basic, five config, form-post, refresh-token and three comprehensive plans (`conformance` job), the five FAPI 2.0 plans
-(`conformance-fapi2` job), the dynamic and two logout plans
+basic, five config, form-post, refresh-token and three comprehensive plans (`conformance` job), the four FAPI 2.0
+Security Profile plans (`conformance-fapi2` job), the twelve FAPI 2.0 Message Signing plans
+(`conformance-fapi2-message-signing` job, one leg per client), the dynamic and two logout plans
 (`conformance-dynamic-logout` job, locally `make
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
 (`conformance-fastapi` job).
@@ -142,7 +154,8 @@ conformance-test-dynamic-logout`) and the three `fastapi-*` plans
 `conformance/results/<plan>-latest.json` is the last local run of each plan,
 committed. It records each module's status and detail. Its `log_url`s and
 `suite_url` point at the local suite that produced it
-(`https://localhost.emobix.co.uk:8443`), which is torn down after the run, so
+(`https://localhost.emobix.co.uk:8443`, or another port when the run used
+`IM_PORT_OFFSET`), which is torn down after the run, so
 they cannot be opened. The JSON files in a run's CI artifact carry the same
 dead `log_url`s: what a CI artifact holds that can be read on its own is each
 module's status and detail, the server and RP logs under `logs/`, and, for the
@@ -158,7 +171,11 @@ other jobs' plans.
 | Job (`conformance.yml`) | Artifact | Files |
 |---|---|---|
 | `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp`, `comprehensive-mtls-rp`, `config-client-secret-post-rp`, `config-private-key-jwt-rp`, `config-tls-client-auth-rp`, `config-self-signed-tls-client-auth-rp` (`-latest.json` and `-report.zip`) |
-| `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-private-key-jwt-mtls-rp`, `fapi2-mtls-dpop-rp`, `fapi2-message-signing-rp` |
+| `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-private-key-jwt-mtls-rp`, `fapi2-mtls-dpop-rp` |
+| `conformance-fapi2-message-signing (private_key_jwt + dpop)` | `conformance-fapi2-message-signing-results` | `fapi2-message-signing-rp`, `fapi2-message-signing-plain-response-rp`, `fapi2-message-signing-unsigned-rp` |
+| `conformance-fapi2-message-signing (private_key_jwt + mtls)` | `conformance-fapi2-message-signing-private-key-jwt-mtls-results` | `fapi2-message-signing-private-key-jwt-mtls-rp`, `fapi2-message-signing-private-key-jwt-mtls-plain-response-rp`, `fapi2-message-signing-private-key-jwt-mtls-unsigned-rp` |
+| `conformance-fapi2-message-signing (mtls + dpop)` | `conformance-fapi2-message-signing-mtls-dpop-results` | `fapi2-message-signing-mtls-dpop-rp`, `fapi2-message-signing-mtls-dpop-plain-response-rp`, `fapi2-message-signing-mtls-dpop-unsigned-rp` |
+| `conformance-fapi2-message-signing (mtls + mtls)` | `conformance-fapi2-message-signing-mtls-results` | `fapi2-message-signing-mtls-rp`, `fapi2-message-signing-mtls-plain-response-rp`, `fapi2-message-signing-mtls-unsigned-rp` |
 | `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
 | `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
 | `conformance-harness (go\|rust)` | `conformance-<harness>-results` | `<harness>-<plan>-latest.json` (not committed) |
@@ -356,7 +373,9 @@ that the RP stopped. A harness crash looks the same, so `run_tests.py` combines
 the suite's verdict with what the harness recorded for the module.
 
 `expected_modules.json` lists, for every plan, each module the plan must contain
-and what the RP has to do in it:
+and what the RP has to do in it. A plan's entry can instead be the name of
+another plan (`"fapi2-message-signing-plain-response-rp": "fapi2-rp"`): the same
+modules, outcomes and reasons. A module's entry has:
 
 - `"expect": "accept"` — the harness completed the flow (`/results/{test_id}`
   reports `status: success`).
@@ -441,8 +460,8 @@ python run_tests.py --plan fapi2-rp \
   --rp-logs-zip results/hosted/fapi2-rp-rp-logs.zip
 ```
 
-The conformance workflow runs all five FAPI 2.0 plans in full on every pull
-request, in the `conformance-fapi2` job.
+The conformance workflow runs every FAPI 2.0 plan in full on each pull request,
+in the `conformance-fapi2` and `conformance-fapi2-message-signing` jobs.
 
 Variants, as pinned in `configs/`:
 
@@ -453,10 +472,25 @@ Variants, as pinned in `configs/`:
 | `fapi2-private-key-jwt-mtls-rp` | `fapi2-security-profile-final-client-test-plan` | as `fapi2-mtls-rp`, with `client_auth_type=private_key_jwt` |
 | `fapi2-mtls-dpop-rp` | `fapi2-security-profile-final-client-test-plan` | as `fapi2-mtls-rp`, with `sender_constrain=dpop` |
 | `fapi2-message-signing-rp` | `fapi2-message-signing-final-client-test-plan` | `client_auth_type=private_key_jwt`, `sender_constrain=dpop`, `authorization_request_type=simple`, `fapi_request_method=signed_non_repudiation`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi`, `fapi_response_mode=jarm` |
+| `fapi2-message-signing-private-key-jwt-mtls-rp` | `fapi2-message-signing-final-client-test-plan` | as `fapi2-message-signing-rp`, with `sender_constrain=mtls` |
+| `fapi2-message-signing-mtls-dpop-rp` | `fapi2-message-signing-final-client-test-plan` | as `fapi2-message-signing-rp`, with `client_auth_type=mtls` |
+| `fapi2-message-signing-mtls-rp` | `fapi2-message-signing-final-client-test-plan` | as `fapi2-message-signing-rp`, with `client_auth_type=mtls`, `sender_constrain=mtls` |
 
-The runner takes the client authentication and the sender constraint from the
-variant, so the RP and the suite cannot be set to different ones, and it fails a
-plan whose variant lacks a supported value for either. They decide where the RP
+Each of the four Message Signing plans has two more, for its two parts alone:
+
+| Plan name ends in | `fapi_request_method` | `fapi_response_mode` |
+|---|---|---|
+| `-rp` | `signed_non_repudiation` | `jarm` |
+| `-plain-response-rp` | `signed_non_repudiation` | `plain_response` |
+| `-unsigned-rp` | `unsigned` | `jarm` |
+
+Unsigned with plain responses is the Security Profile, which the first four
+plans run.
+
+The runner takes the client authentication, the sender constraint, the request
+method and the response mode from the variant, so the RP and the suite cannot be
+set to different ones. It fails a plan whose variant lacks a supported value, and
+one that sets a choice the plan does not use. The first two decide where the RP
 presents its certificate:
 
 | Request | The certificate is presented when |
@@ -465,8 +499,22 @@ presents its certificate:
 | Token | `client_auth_type=mtls` or `sender_constrain=mtls` |
 | UserInfo and the `accounts` resource | `sender_constrain=mtls` |
 
-The two DPoP plans run 23 modules. The two `sender_constrain=mtls` plans run 21,
-because the DPoP nonce and `DPoP` scheme modules do not apply.
+A client registers the certificate or the `private_key_jwt` key as its `jwks`. An
+mTLS client that signs its requests registers both: the suite verifies the
+request object with a key from that set.
+
+The suite does not check which response mode the client asked for, so the RP
+does: a flow that asked for JARM refuses a response without the `response` JWT,
+and a flow that did not refuses one with it.
+
+| Plans | `sender_constrain=dpop` | `sender_constrain=mtls` |
+|---|---|---|
+| Plain responses (Security Profile, `-plain-response`) | 23 modules | 21 modules |
+| JARM responses | 29 modules | 27 modules |
+
+The DPoP nonce and `DPoP` scheme modules do not apply to certificate-bound
+tokens. JARM adds eight modules for the response JWT and drops the two for the
+RFC 9207 `iss` parameter.
 
 #### Not tested yet
 
@@ -475,7 +523,6 @@ plan here runs them:
 
 | Variant | Tracked in |
 |---|---|
-| Message Signing (`fapi_client_type=oidc`): every combination of client authentication, sender constraint, `fapi_request_method` and `fapi_response_mode` other than the one above. Unsigned with plain responses is the Security Profile, so it needs no plan | #1407 |
 | Message Signing with `authorization_request_type=rar` | #1408 |
 | `fapi_client_type=plain_oauth` | #1409 |
 | `fapi_profile=fapi_client_credentials_grant` | #1410 |
