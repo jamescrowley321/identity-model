@@ -84,7 +84,8 @@ def _commands(script: str) -> list[list[str]]:
     * `... semantic-release version  # floor gitpython>=3.1.59` counted as a
       bound, because only whole-line comments were stripped. bash discards
       everything from the `#`, so the job ran PSR unbounded while the gate read
-      the comment as the constraint -- in a job holding RELEASE_TOKEN.
+      the comment as the constraint -- in a job holding the release App's
+      push token.
     * A `run:` block holding two PSR calls passed if EITHER carried the bound,
       because the check searched the whole block. Commands are now individual.
 

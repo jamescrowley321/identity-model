@@ -27,6 +27,15 @@ on:
 permissions:
   contents: read
 
+# Commits the release jobs create are attributed to the release App's bot user,
+# the identity that actually pushes them (see the "Mint release token" steps).
+# 374398003 is the bot user's id (`gh api users/jamescrowley321-release%5Bbot%5D`);
+# the `<id>+<login>@users.noreply.github.com` form is what links the commit to
+# the bot account on GitHub.
+env:
+  RELEASE_BOT_NAME: jamescrowley321-release[bot]
+  RELEASE_BOT_EMAIL: 374398003+jamescrowley321-release[bot]@users.noreply.github.com
+
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
@@ -56,12 +65,30 @@ jobs:
       contents: write # semantic-release commits the version bump + pushes the tag
 
     steps:
+      # Every push, tag and GitHub Release in this job is made as the
+      # jamescrowley321-release GitHub App (contents: write, pull_requests:
+      # write, metadata: read), not GITHUB_TOKEN, for two reasons:
+      #   * main is protected by the `pr` ruleset, which only lets admins and
+      #     this App push without a PR and its required checks;
+      #   * pushes made with GITHUB_TOKEN never trigger other workflows, and
+      #     the tag pushed here must trigger its publish workflow.
+      # The token is narrowed to contents: write (the App's pull_requests
+      # permission is not needed here). It lasts one hour and is revoked when
+      # the job ends. Each job mints its own, so no token has to outlive one job.
+      - name: Mint release token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.inputs.branch || github.ref_name }}
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Python 3.13
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -109,10 +136,11 @@ jobs:
         id: release
         working-directory: py
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }} # PSR uses this for the VCS release + push
+          GH_TOKEN: ${{ steps.app-token.outputs.token }} # PSR uses this for the VCS release + push
+          GIT_COMMIT_AUTHOR: "${{ env.RELEASE_BOT_NAME }} <${{ env.RELEASE_BOT_EMAIL }}>"
         run: |
-          git config --global user.name "github-actions"
-          git config --global user.email "actions@users.noreply.github.com"
+          git config --global user.name "$RELEASE_BOT_NAME"
+          git config --global user.email "$RELEASE_BOT_EMAIL"
           # Detect a release by the tag this run CREATED, not by the highest tag:
           # a prerelease tag cut from another branch (py-v5.0.0-a.1 from
           # release/v5) sorts above every stable tag, so "highest before" ==
@@ -141,8 +169,8 @@ jobs:
       - name: Sync uv.lock with released version
         if: steps.release.outputs.released == 'true'
         run: |
-          git config user.name "github-actions"
-          git config user.email "actions@users.noreply.github.com"
+          git config user.name "$RELEASE_BOT_NAME"
+          git config user.email "$RELEASE_BOT_EMAIL"
           (cd py && uv lock)
           if git diff --quiet py/uv.lock; then
             echo "uv.lock already up to date"
@@ -172,7 +200,7 @@ jobs:
       - name: Upload to GitHub Release Assets
         if: steps.release.outputs.released == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           tag="${{ steps.release.outputs.tag }}"
           if ! gh release view "$tag" >/dev/null 2>&1; then
@@ -181,8 +209,9 @@ jobs:
           gh release upload "$tag" py/dist/* --clobber
 
       # Publishing to PyPI is handled by publish-dist.yml, which is triggered by
-      # the py-v{version} tag semantic-release pushes above (via RELEASE_TOKEN, a
-      # PAT, so the tag push triggers downstream workflows). That job publishes
+      # the py-v{version} tag semantic-release pushes above. That push is made
+      # with the release App's token, and unlike GITHUB_TOKEN an App token's
+      # pushes DO trigger downstream workflows. That job publishes
       # via OIDC Trusted Publishing. Keeping the upload here too would be a
       # redundant second publish, so it was removed (uv publish is idempotent,
       # but one source of truth is clearer).
@@ -214,7 +243,7 @@ jobs:
   # Version the fastapi-identity-model package from "(fastapi)"-scoped commits
   # (scope routing: tools/release_parsers.py; config: the package's
   # pyproject.toml). Runs AFTER the core release job so the two pipelines never
-  # push to main concurrently. When it cuts a version, the PAT-pushed
+  # push to main concurrently. When it cuts a version, the App-token-pushed
   # fastapi-identity-model-v* tag triggers release-fastapi.yml, which builds
   # and publishes to PyPI via trusted publishing. Main-only: the package config
   # has no prerelease branch group, so other branches must not run it.
@@ -230,12 +259,21 @@ jobs:
       contents: write
 
     steps:
+      # Same App token as the core release job; see the comment there.
+      - name: Mint release token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Sync with commits pushed by the core release job
         run: git pull --ff-only origin main
@@ -250,11 +288,11 @@ jobs:
 
       - name: Version fastapi-identity-model
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          GIT_COMMIT_AUTHOR: "github-actions <actions@users.noreply.github.com>"
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GIT_COMMIT_AUTHOR: "${{ env.RELEASE_BOT_NAME }} <${{ env.RELEASE_BOT_EMAIL }}>"
         run: |
-          git config user.name "github-actions"
-          git config user.email "actions@users.noreply.github.com"
+          git config user.name "$RELEASE_BOT_NAME"
+          git config user.email "$RELEASE_BOT_EMAIL"
           # Run from py/ so the package config, its commit parser
           # (tools/release_parsers.py) and version_toml resolve under py/ (CONS-2.1).
           # Floor gitpython>=3.1.59 (same as the core release job): PSR's loose
@@ -284,12 +322,21 @@ jobs:
       contents: write
 
     steps:
+      # Same App token as the core release job; see the comment there.
+      - name: Mint release token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Sync with commits pushed by earlier release jobs
         run: git pull --ff-only origin main
@@ -304,11 +351,11 @@ jobs:
 
       - name: Version the Go library
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          GIT_COMMIT_AUTHOR: "github-actions <actions@users.noreply.github.com>"
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GIT_COMMIT_AUTHOR: "${{ env.RELEASE_BOT_NAME }} <${{ env.RELEASE_BOT_EMAIL }}>"
         run: |
-          git config user.name "github-actions"
-          git config user.email "actions@users.noreply.github.com"
+          git config user.name "$RELEASE_BOT_NAME"
+          git config user.email "$RELEASE_BOT_EMAIL"
           # Run from the repo ROOT (not py/) so the go/ and tools/ paths in
           # the config resolve directly. Floor gitpython>=3.1.59 (same reason as
           # the core job): PSR's loose gitpython~=3.0 otherwise allows <=3.1.58,
@@ -335,12 +382,21 @@ jobs:
       contents: write
 
     steps:
+      # Same App token as the core release job; see the comment there.
+      - name: Mint release token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Sync with commits pushed by earlier release jobs
         run: git pull --ff-only origin main
@@ -356,11 +412,11 @@ jobs:
       - name: Version the Rust crate
         id: rust
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          GIT_COMMIT_AUTHOR: "github-actions <actions@users.noreply.github.com>"
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GIT_COMMIT_AUTHOR: "${{ env.RELEASE_BOT_NAME }} <${{ env.RELEASE_BOT_EMAIL }}>"
         run: |
-          git config user.name "github-actions"
-          git config user.email "actions@users.noreply.github.com"
+          git config user.name "$RELEASE_BOT_NAME"
+          git config user.email "$RELEASE_BOT_EMAIL"
           # New-tag detection, not highest-tag: see the core job's comment.
           before="$(git tag -l 'rust-v*' | sort)"
           # Run from the repo ROOT so the rust/ and tools/ paths resolve.
