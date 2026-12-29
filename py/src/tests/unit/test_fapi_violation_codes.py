@@ -13,6 +13,7 @@ from py_identity_model.core.dpop import generate_dpop_key
 from py_identity_model.core.fapi import (
     FAPIProfileError,
     FAPIViolationCode,
+    MtlsSenderConstraint,
     validate_fapi_authorization_request,
     validate_fapi_client_config,
     validate_fapi_discovery,
@@ -97,6 +98,17 @@ SCENARIOS: dict[FAPIViolationCode, Callable[[], Codes]] = {
     FAPIViolationCode.MTLS_WITH_DPOP: lambda: _refused(
         lambda: _profile(client_auth=_mtls()).pushed_authorization_request(
             state="state", code_challenge="challenge", dpop_key=DPOP_KEY
+        )
+    ),
+    FAPIViolationCode.SENDER_CONSTRAINT_TYPE_INVALID: lambda: _refused(
+        lambda: _profile(sender_constraint="dpop")
+    ),
+    FAPIViolationCode.SENDER_CONSTRAINT_CERTIFICATE_MISMATCH: lambda: _refused(
+        lambda: _profile(
+            client_auth=_mtls(),
+            sender_constraint=MtlsSenderConstraint(
+                certificate_path="other.pem", private_key_path="other.key"
+            ),
         )
     ),
     FAPIViolationCode.ASSERTION_AUDIENCE_NOT_ISSUER: lambda: (

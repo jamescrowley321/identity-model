@@ -951,7 +951,7 @@ the authorization server's discovery document. It raises `FAPIProfileError`
 `private_key_jwt` or mTLS, or when the redirect URI is not `https` (an `http`
 loopback URI is allowed with `native_app=True`). It refuses a
 `PrivateKeyJwt` whose `issuer` is not the discovery issuer. Its request builders fix PAR, `response_type=code` and PKCE
-`S256`, require a DPoP key for a `private_key_jwt` client whose algorithm the
+`S256`, require a DPoP key for a DPoP-bound client whose algorithm the
 server lists in `dpop_signing_alg_values_supported`, cap `nonce` at 64
 characters, and raise on anything that would weaken the flow. The issuer and
 every endpoint must be an `https` URL with a host.
@@ -976,6 +976,13 @@ par = push_authorization_request(
 )
 redirect_to(profile.authorization_url(par.request_uri))
 ```
+
+By default a `private_key_jwt` client's tokens are bound with DPoP and an mTLS
+client's to its certificate. `sender_constraint` chooses the binding separately
+([#1083](https://github.com/jamescrowley321/identity-model/issues/1083)):
+`MtlsSenderConstraint(certificate_path=..., private_key_path=...)` gives a
+`private_key_jwt` client certificate-bound tokens, and `DPoPSenderConstraint()`
+gives an mTLS client DPoP-bound ones.
 
 `validate_fapi_authorization_request` and `validate_fapi_client_config` now
 check real objects instead of booleans:
