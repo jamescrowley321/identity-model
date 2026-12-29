@@ -134,6 +134,22 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 | `fapi2-message-signing-mtls-rp` | `configs/fapi2-message-signing-mtls-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + certificate-bound tokens: signed request objects and JARM responses |
 | `fapi2-message-signing-mtls-plain-response-rp` | `configs/fapi2-message-signing-mtls-plain-response-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + certificate-bound tokens: signed request objects, plain responses |
 | `fapi2-message-signing-mtls-unsigned-rp` | `configs/fapi2-message-signing-mtls-unsigned-rp.json` | FAPI 2.0 Message Signing RP, `self_signed_tls_client_auth` + certificate-bound tokens: unsigned requests, JARM responses |
+| `fapi2-message-signing-rar-rp` | `configs/fapi2-message-signing-rar-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `private_key_jwt` + DPoP-bound tokens: signed request objects and JARM responses |
+| `fapi2-message-signing-rar-plain-response-rp` | `configs/fapi2-message-signing-rar-plain-response-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `private_key_jwt` + DPoP-bound tokens: signed request objects, plain responses |
+| `fapi2-message-signing-rar-unsigned-rp` | `configs/fapi2-message-signing-rar-unsigned-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `private_key_jwt` + DPoP-bound tokens: unsigned requests, JARM responses |
+| `fapi2-message-signing-rar-unsigned-plain-response-rp` | `configs/fapi2-message-signing-rar-unsigned-plain-response-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `private_key_jwt` + DPoP-bound tokens: unsigned requests, plain responses |
+| `fapi2-message-signing-private-key-jwt-mtls-rar-rp` | `configs/fapi2-message-signing-private-key-jwt-mtls-rar-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `private_key_jwt` + certificate-bound tokens: signed request objects and JARM responses |
+| `fapi2-message-signing-private-key-jwt-mtls-rar-plain-response-rp` | `configs/fapi2-message-signing-private-key-jwt-mtls-rar-plain-response-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `private_key_jwt` + certificate-bound tokens: signed request objects, plain responses |
+| `fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-rp` | `configs/fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `private_key_jwt` + certificate-bound tokens: unsigned requests, JARM responses |
+| `fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-plain-response-rp` | `configs/fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-plain-response-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `private_key_jwt` + certificate-bound tokens: unsigned requests, plain responses |
+| `fapi2-message-signing-mtls-dpop-rar-rp` | `configs/fapi2-message-signing-mtls-dpop-rar-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `self_signed_tls_client_auth` + DPoP-bound tokens: signed request objects and JARM responses |
+| `fapi2-message-signing-mtls-dpop-rar-plain-response-rp` | `configs/fapi2-message-signing-mtls-dpop-rar-plain-response-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `self_signed_tls_client_auth` + DPoP-bound tokens: signed request objects, plain responses |
+| `fapi2-message-signing-mtls-dpop-rar-unsigned-rp` | `configs/fapi2-message-signing-mtls-dpop-rar-unsigned-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `self_signed_tls_client_auth` + DPoP-bound tokens: unsigned requests, JARM responses |
+| `fapi2-message-signing-mtls-dpop-rar-unsigned-plain-response-rp` | `configs/fapi2-message-signing-mtls-dpop-rar-unsigned-plain-response-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `self_signed_tls_client_auth` + DPoP-bound tokens: unsigned requests, plain responses |
+| `fapi2-message-signing-mtls-rar-rp` | `configs/fapi2-message-signing-mtls-rar-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `self_signed_tls_client_auth` + certificate-bound tokens: signed request objects and JARM responses |
+| `fapi2-message-signing-mtls-rar-plain-response-rp` | `configs/fapi2-message-signing-mtls-rar-plain-response-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `self_signed_tls_client_auth` + certificate-bound tokens: signed request objects, plain responses |
+| `fapi2-message-signing-mtls-rar-unsigned-rp` | `configs/fapi2-message-signing-mtls-rar-unsigned-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `self_signed_tls_client_auth` + certificate-bound tokens: unsigned requests, JARM responses |
+| `fapi2-message-signing-mtls-rar-unsigned-plain-response-rp` | `configs/fapi2-message-signing-mtls-rar-unsigned-plain-response-rp.json` | FAPI 2.0 Message Signing RP with `authorization_details`, `self_signed_tls_client_auth` + certificate-bound tokens: unsigned requests, plain responses |
 | `fastapi-basic-rp` | `configs/fastapi-basic-rp.json` | Basic RP regression for the fastapi-identity-model router (`--rp-url http://localhost:8889`) |
 | `fastapi-config-rp` | `configs/fastapi-config-rp.json` | Config RP regression for the fastapi-identity-model router |
 | `fastapi-form-post-basic-rp` | `configs/fastapi-form-post-basic-rp.json` | Form Post Basic RP regression for the fastapi-identity-model router |
@@ -143,8 +159,9 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
 basic, five config, form-post, refresh-token and three comprehensive plans (`conformance` job), the four FAPI 2.0
-Security Profile plans (`conformance-fapi2` job), the twelve FAPI 2.0 Message Signing plans
-(`conformance-fapi2-message-signing` job, one leg per client), the dynamic and two logout plans
+Security Profile plans (`conformance-fapi2` job), the 28 FAPI 2.0 Message Signing plans
+(`conformance-fapi2-message-signing` job, two legs per client: without and with
+`authorization_details`), the dynamic and two logout plans
 (`conformance-dynamic-logout` job, locally `make
 conformance-test-dynamic-logout`) and the three `fastapi-*` plans
 (`conformance-fastapi` job).
@@ -176,6 +193,10 @@ other jobs' plans.
 | `conformance-fapi2-message-signing (private_key_jwt + mtls)` | `conformance-fapi2-message-signing-private-key-jwt-mtls-results` | `fapi2-message-signing-private-key-jwt-mtls-rp`, `fapi2-message-signing-private-key-jwt-mtls-plain-response-rp`, `fapi2-message-signing-private-key-jwt-mtls-unsigned-rp` |
 | `conformance-fapi2-message-signing (mtls + dpop)` | `conformance-fapi2-message-signing-mtls-dpop-results` | `fapi2-message-signing-mtls-dpop-rp`, `fapi2-message-signing-mtls-dpop-plain-response-rp`, `fapi2-message-signing-mtls-dpop-unsigned-rp` |
 | `conformance-fapi2-message-signing (mtls + mtls)` | `conformance-fapi2-message-signing-mtls-results` | `fapi2-message-signing-mtls-rp`, `fapi2-message-signing-mtls-plain-response-rp`, `fapi2-message-signing-mtls-unsigned-rp` |
+| `conformance-fapi2-message-signing (private_key_jwt + dpop, rar)` | `conformance-fapi2-message-signing-rar-results` | `fapi2-message-signing-rar-rp`, `fapi2-message-signing-rar-plain-response-rp`, `fapi2-message-signing-rar-unsigned-rp`, `fapi2-message-signing-rar-unsigned-plain-response-rp` |
+| `conformance-fapi2-message-signing (private_key_jwt + mtls, rar)` | `conformance-fapi2-message-signing-private-key-jwt-mtls-rar-results` | `fapi2-message-signing-private-key-jwt-mtls-rar-rp`, `fapi2-message-signing-private-key-jwt-mtls-rar-plain-response-rp`, `fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-rp`, `fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-plain-response-rp` |
+| `conformance-fapi2-message-signing (mtls + dpop, rar)` | `conformance-fapi2-message-signing-mtls-dpop-rar-results` | `fapi2-message-signing-mtls-dpop-rar-rp`, `fapi2-message-signing-mtls-dpop-rar-plain-response-rp`, `fapi2-message-signing-mtls-dpop-rar-unsigned-rp`, `fapi2-message-signing-mtls-dpop-rar-unsigned-plain-response-rp` |
+| `conformance-fapi2-message-signing (mtls + mtls, rar)` | `conformance-fapi2-message-signing-mtls-rar-results` | `fapi2-message-signing-mtls-rar-rp`, `fapi2-message-signing-mtls-rar-plain-response-rp`, `fapi2-message-signing-mtls-rar-unsigned-rp`, `fapi2-message-signing-mtls-rar-unsigned-plain-response-rp` |
 | `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
 | `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
 | `conformance-harness (go\|rust)` | `conformance-<harness>-results` | `<harness>-<plan>-latest.json` (not committed) |
@@ -467,7 +488,7 @@ Variants, as pinned in `configs/`:
 
 | Plan | Suite plan | Variant |
 |---|---|---|
-| `fapi2-rp` | `fapi2-security-profile-final-client-test-plan` | `client_auth_type=private_key_jwt`, `sender_constrain=dpop`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi` |
+| `fapi2-rp` | `fapi2-security-profile-final-client-test-plan` | `client_auth_type=private_key_jwt`, `sender_constrain=dpop`, `authorization_request_type=simple`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi` |
 | `fapi2-mtls-rp` | `fapi2-security-profile-final-client-test-plan` | `client_auth_type=mtls`, `sender_constrain=mtls`, `authorization_request_type=simple`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi` |
 | `fapi2-private-key-jwt-mtls-rp` | `fapi2-security-profile-final-client-test-plan` | as `fapi2-mtls-rp`, with `client_auth_type=private_key_jwt` |
 | `fapi2-mtls-dpop-rp` | `fapi2-security-profile-final-client-test-plan` | as `fapi2-mtls-rp`, with `sender_constrain=dpop` |
@@ -487,11 +508,21 @@ Each of the four Message Signing plans has two more, for its two parts alone:
 Unsigned with plain responses is the Security Profile, which the first four
 plans run.
 
+Each of the four also runs with `authorization_request_type=rar`, where the
+request carries `authorization_details` (RFC 9396): put `-rar` before the ending,
+as in `fapi2-message-signing-mtls-rar-unsigned-rp`. No Security Profile plan uses
+`rar`, so these have a fourth ending, `-unsigned-plain-response-rp`. The runner
+names one type for both sides: it goes into the plan's
+`resource.authorization_details_types_supported` and to the RP, which sends one
+object of that type. The suite refuses a request without `authorization_details`
+or with another type. For `plain_fapi`, `rar` is not a separate certification
+profile.
+
 The runner takes the client authentication, the sender constraint, the request
-method and the response mode from the variant, so the RP and the suite cannot be
-set to different ones. It fails a plan whose variant lacks a supported value, and
-one that sets a choice the plan does not use. The first two decide where the RP
-presents its certificate:
+type, the request method and the response mode from the variant, so the RP and
+the suite cannot be set to different ones. It fails a plan whose variant lacks a
+supported value, and one that sets a choice the plan does not use. The first two
+decide where the RP presents its certificate:
 
 | Request | The certificate is presented when |
 |---|---|
@@ -523,7 +554,6 @@ plan here runs them:
 
 | Variant | Tracked in |
 |---|---|
-| Message Signing with `authorization_request_type=rar` | #1408 |
 | `fapi_client_type=plain_oauth` | #1409 |
 | `fapi_profile=fapi_client_credentials_grant` | #1410 |
 | `grant_management=enabled` | not tracked: the library does not support Grant Management |
