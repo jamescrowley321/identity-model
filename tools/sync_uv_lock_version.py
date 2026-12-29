@@ -14,7 +14,7 @@ This script is python-semantic-release's ``build_command`` for the core
 (``py/pyproject.toml``) and fastapi
 (``py/packages/fastapi-identity-model/pyproject.toml``) tracks. PSR runs it
 after writing the new version into the manifest but before creating the
-release commit, and ``py/uv.lock`` is listed in ``assets``, so the synced lock
+release commit, and the same command stages ``py/uv.lock``, so the synced lock
 lands in that same commit and the tag points at a tree uv already agrees with.
 It mirrors ``tools/sync_cargo_lock_version.py``, which does the same for the
 Rust crate.
