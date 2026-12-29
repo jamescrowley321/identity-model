@@ -475,6 +475,7 @@ def server(tmp_path: Path) -> Iterator[_Server]:
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(server_certificate, server_key)
     context.load_verify_locations(client_certificate)
     context.verify_mode = ssl.CERT_OPTIONAL
