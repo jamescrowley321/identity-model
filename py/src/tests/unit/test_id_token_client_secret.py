@@ -30,6 +30,7 @@ from py_identity_model.core.models import TokenValidationConfig
 from py_identity_model.core.validators import TOKEN_ISSUERS_WITHOUT_DISCOVERY_MESSAGE
 from py_identity_model.exceptions import (
     ConfigurationException,
+    IdTokenValidationException,
     InvalidArgumentError,
     InvalidArgumentKind,
     InvalidIssuerException,
@@ -506,3 +507,74 @@ class TestAsyncValidateIdTokenWithClientSecret:
                 client_secret_key=ClientSecretKey(_SECRET_256, "HS256"),
             )
         assert exc_info.value.message == TOKEN_ISSUERS_WITHOUT_DISCOVERY_MESSAGE
+
+
+_LOGOUT_EVENTS = {"http://schemas.openid.net/event/backchannel-logout": {}}
+
+
+class TestAnotherKindOfJwtIsRefusedWithTheClientSecret:
+    """RFC 8725 §3.12 applies whichever key verified the token (IDT-021, IDT-022)."""
+
+    @pytest.fixture(autouse=True)
+    async def _clear_caches(self):
+        clear_discovery_cache()
+        await aio_clear_discovery_cache()
+        yield
+        clear_discovery_cache()
+        await aio_clear_discovery_cache()
+
+    @staticmethod
+    async def _validate(*, use_aio: bool, token: str, config: TokenValidationConfig):
+        key = ClientSecretKey(_SECRET_256, "HS256")
+        if use_aio:
+            return await aio_validate_id_token(
+                token, config, issuer=ISSUER, nonce=None, client_secret_key=key
+            )
+        return validate_id_token(
+            token, config, issuer=ISSUER, nonce=None, client_secret_key=key
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_aio", [False, True], ids=["sync", "aio"])
+    @pytest.mark.parametrize("perform_disco", [True, False], ids=["disco", "manual"])
+    @respx.mock
+    async def test_logout_token_never_reaches_the_claims_validator(
+        self, use_aio: bool, perform_disco: bool
+    ):
+        _mock_discovery_only()
+        seen: list[dict] = []
+        config = replace(
+            _config(claims_validator=seen.append), perform_disco=perform_disco
+        )
+        token = _mac_token(_SECRET_256, events=_LOGOUT_EVENTS)
+        with pytest.raises(IdTokenValidationException) as exc_info:
+            await self._validate(use_aio=use_aio, token=token, config=config)
+        assert exc_info.value.validation_kind is TokenValidationErrorKind.TOKEN_TYPE
+        assert seen == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_aio", [False, True], ids=["sync", "aio"])
+    @respx.mock
+    async def test_access_token_typ_is_refused_before_any_request(self, use_aio: bool):
+        _mock_discovery_only()
+        token = pyjwt.encode(
+            _claims(),
+            _SECRET_256.encode("utf-8"),
+            algorithm="HS256",
+            headers={"typ": "at+jwt"},
+        )
+        with pytest.raises(IdTokenValidationException) as exc_info:
+            await self._validate(use_aio=use_aio, token=token, config=_config())
+        assert exc_info.value.validation_kind is TokenValidationErrorKind.TOKEN_TYPE
+        assert not respx.calls.called
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_aio", [False, True], ids=["sync", "aio"])
+    @respx.mock
+    async def test_the_kind_check_switch_covers_the_client_secret(self, use_aio: bool):
+        _mock_discovery_only()
+        token = _mac_token(_SECRET_256, events=_LOGOUT_EVENTS)
+        claims = await self._validate(
+            use_aio=use_aio, token=token, config=_config(check_token_kind=False)
+        )
+        assert claims == pyjwt.decode(token, options={"verify_signature": False})

@@ -307,9 +307,9 @@ class TestRefreshSemantics:
         )
         monkeypatch.setattr(aio_tv.time, "monotonic", lambda: fixed_t)
 
-        response, from_retained = await _refresh_jwks(uri)
+        response, leave_cooldown = await _refresh_jwks(uri)
         assert response is seeded
-        assert from_retained is False
+        assert leave_cooldown is True
         assert route.call_count == 0
 
 

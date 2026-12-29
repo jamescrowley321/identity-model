@@ -1956,6 +1956,16 @@ class TokenValidationConfig:
             algorithms, ``iat`` window, your ``jti`` replay cache). ``None``
             means a DPoP-bound token raises ``ConfigurationException``, so
             ``required_binding=DPOP`` with no ``dpop`` raises it here.
+        check_token_kind: Refuse a JWT of another kind (RFC 8725 §3.12). On by
+            default. ``validate_token``, ``validate_id_token`` and
+            ``validate_logout_token`` each refuse a ``typ`` header that names
+            another kind, and the first two refuse a Logout Token by its
+            ``events`` claim. ``False`` turns off only those checks, for a
+            provider that sends a wrong ``typ``: a token the same issuer signed
+            for the same audience for another purpose is then accepted. The
+            Logout Token rules (``events`` required, ``nonce`` prohibited)
+            always run. Any value but a ``bool`` raises
+            ``ConfigurationException`` here.
 
     Examples:
         >>> # Multi-tenant with clock skew tolerance
@@ -1995,10 +2005,14 @@ class TokenValidationConfig:
     discovery_policy: DiscoveryPolicy | None = None
     required_binding: TokenBinding = TokenBinding.NONE
     dpop: DPoPVerificationOptions | None = None
+    check_token_kind: bool = True
 
     def __post_init__(self) -> None:
         if self.required_binding is TokenBinding.DPOP and self.dpop is None:
             raise ConfigurationException(REQUIRED_DPOP_WITHOUT_OPTIONS_MESSAGE)
+        # None or "" from an unset setting must not turn a security check off.
+        if not isinstance(self.check_token_kind, bool):
+            raise ConfigurationException("check_token_kind must be a bool")
 
 
 __all__ = [

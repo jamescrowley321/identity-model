@@ -41,6 +41,11 @@ applies OIDC Core §3.1.3.7 step 3). Set `audience` to your `client_id` and
 `issuer` to the OP issuer in the config. A config without `audience`, or
 with `perform_disco=False` and no `issuer`, raises `ConfigurationException`.
 
+A token whose `typ` names another kind of JWT, such as `at+jwt`, is refused
+(RFC 8725 §3.12). `logout+jwt` is only recommended (§2.4), so `JWT`, an unknown
+`typ` and none are accepted. `check_token_kind=False` on the config turns off
+the `typ` check; the rules above always run.
+
 ```python
 from py_identity_model import TokenValidationConfig, validate_logout_token
 

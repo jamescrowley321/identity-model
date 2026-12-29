@@ -28,7 +28,9 @@ rules that make an ID Token an ID Token:
 * ``at_hash`` / ``c_hash`` token/code binding for the hybrid and
   authorization-code flows (§3.3.2.11).
 
-This module positively validates the ID-Token profile. It deliberately does
+This module positively validates the ID-Token profile. ``validate_id_token``
+refuses other kinds of JWT, by ``typ`` and ``events`` (RFC 8725 §3.12), before
+these rules run. This module deliberately does
 **not** reject "access-token-looking" claim sets — the relying-party-side
 ID-token-vs-access-token discrimination (F-07) belongs in the middleware
 layer, not here.

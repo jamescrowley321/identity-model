@@ -67,6 +67,22 @@ def test_non_string_sub_is_a_subject_rejection():
     }
 
 
+@pytest.mark.parametrize("iat", [float("inf"), float("nan")], ids=["infinity", "nan"])
+def test_non_finite_iat_is_an_issued_at_rejection(iat):
+    # Python's JSON parser reads Infinity and NaN as floats, so they pass the
+    # numeric check and are refused only when PyJWT converts them.
+    with pytest.raises(TokenValidationException) as exc_info:
+        _decode({"sub": "user", "iat": iat}, ["RS256"])
+
+    exc = exc_info.value
+    assert _contract(exc) == {
+        "type": TokenValidationException,
+        "validation_kind": TokenValidationErrorKind.ISSUED_AT,
+        "message": f"Invalid token: {exc.__cause__!s}",
+        "token_part": None,
+    }
+
+
 def test_header_alg_outside_algorithms_is_an_algorithm_rejection():
     with pytest.raises(TokenValidationException) as exc_info:
         _decode({"sub": "user"}, ["ES256"])

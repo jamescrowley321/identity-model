@@ -9,11 +9,11 @@ omitted, the library default client is used: one process-wide `HTTPClient` /
 default client gives each thread its own `httpx.Client`; the async default
 client gives each running event loop its own `httpx.AsyncClient`.
 
-A client only sends requests. It takes its timeout, retries, TLS and JWKS
-size limits from an [`HTTPConfig`](config.md) and holds no cache: the discovery
-documents, keys and kid-miss cooldown used by token validation live on a
-[validation cache](#validation-cache). A client built per request from an
-`HTTPConfig` therefore still shares the cached keys and the cooldown.
+A client only sends requests. It takes its timeout, retries, TLS and JWKS size
+limits from an [`HTTPConfig`](config.md) and holds no cache: the discovery
+documents, keys, kid-miss cooldown and refresh backoff used by token validation
+live on a [validation cache](#validation-cache). A client built per request
+from an `HTTPConfig` therefore still shares the cached keys and the cooldown.
 
 To use your own httpx client (for a proxy, or `verify=False` in a test), wrap
 it: `HTTPClient(httpx.Client(verify=False), config=config)`. The wrapped client
@@ -66,9 +66,9 @@ async with AsyncHTTPClient(config=HTTPConfig(http_timeout=10.0)) as client:
 discovery document, the JWKS and the kid-miss cooldown on a `ValidationCache`
 (async: `AsyncValidationCache`). Without `cache=`, they use the process-wide
 default, `get_default_validation_cache()` /
-`get_default_async_validation_cache()`, built from `CacheConfig()`. Pass your own to
-set the cache TTLs, size or cooldown, or to keep one provider's keys apart
-from the rest of the process:
+`get_default_async_validation_cache()`, built from `CacheConfig()`. Pass your
+own to set the cache TTLs, size, cooldown or refresh backoff, or to keep one
+provider's keys apart from the rest of the process:
 
 ```python
 from py_identity_model import (
@@ -87,15 +87,18 @@ with HTTPClient(config=HTTPConfig(http_timeout=10.0)) as client:
     )
 ```
 
-The cache reads `jwks_cache_ttl`, `discovery_cache_ttl`, `cache_max_entries`
-and `jwks_kid_miss_cooldown` from its `CacheConfig`; the client reads the
-transport settings from its `HTTPConfig`. Each refuses the other's config with
-a `TypeError`. The cache's state is private: its only public member is
-`config`.
+The cache reads `jwks_cache_ttl`, `discovery_cache_ttl`, `cache_max_entries`,
+`jwks_kid_miss_cooldown`, `jwks_refresh_backoff_base` and
+`jwks_refresh_max_retries` from its `CacheConfig`; the client reads the
+transport settings from its `HTTPConfig`. The last two set the wait after a
+failed or empty forced JWKS download: see [Forced JWKS
+refreshes](../performance.md#forced-jwks-refreshes). Each refuses the other's
+config with a `TypeError`. The cache's state is private: its only public member
+is `config`.
 
-Build a cache once and keep it: a cache built per request starts empty and
-has no cooldown history. The default cache is rebuilt in a forked child; a
-cache you build yourself is not, so build it after the fork. One
+Build a cache once and keep it: a cache built per request starts empty and has
+no cooldown or backoff history. The default cache is rebuilt in a forked child;
+a cache you build yourself is not, so build it after the fork. One
 `AsyncValidationCache` can serve several event loops: its locks are per loop.
 
 ### Trust scopes
@@ -115,10 +118,12 @@ reads documents fetched under its own scope:
   `verify=False` client fetched is never used to validate a token for a
   client that verifies TLS.
 
-The kid-miss cooldown is not scoped: it is kept per `jwks_uri` for every
-client using the cache, so clients built per request are still rate-limited
-together. Wrapping a new httpx client per request gives each request its own
-scope, so every request fetches the documents again; build it once instead.
+The kid-miss cooldown is not scoped: it is kept per `jwks_uri` for every client
+using the cache, so clients built per request are still rate-limited together.
+The refresh backoff is scoped: a failed download under one trust scope does not
+hold back another. Wrapping a new httpx client per request gives each request
+its own scope, so every request fetches the documents again; build it once
+instead.
 
 A scope is keyed by the `ca_bundle` path, not the bundle's contents. If you
 change trust material in place (for example, rewrite the bundle file to drop

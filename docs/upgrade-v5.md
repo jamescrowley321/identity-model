@@ -37,6 +37,7 @@ it:
   `http_retry_base_delay`, `ca_bundle`, `jwks_max_size`, `jwks_max_keys`), for
   `HTTPClient` / `AsyncHTTPClient`.
 - `CacheConfig` (`jwks_cache_ttl`, `jwks_kid_miss_cooldown`,
+  `jwks_refresh_backoff_base`, `jwks_refresh_max_retries`,
   `discovery_cache_ttl`, `cache_max_entries`), for `ValidationCache` /
   `AsyncValidationCache`.
 
@@ -221,8 +222,13 @@ clients only send requests and hold no cache.
   call `clear_discovery_cache()` and `clear_jwks_cache()`, or build a fresh
   `ValidationCache`.
 - The cache settings (`jwks_cache_ttl`, `discovery_cache_ttl`,
-  `cache_max_entries`, `jwks_kid_miss_cooldown`) are on the cache's
-  `CacheConfig`. An `HTTPConfig` has no cache settings.
+  `cache_max_entries`, `jwks_kid_miss_cooldown`, `jwks_refresh_backoff_base`,
+  `jwks_refresh_max_retries`) are on the cache's `CacheConfig`. An `HTTPConfig`
+  has no cache settings.
+- Forced JWKS downloads are now shared by a burst of failing tokens, and back
+  off after a failed or empty answer. `jwks_refresh_backoff_base` and
+  `jwks_refresh_max_retries` set the wait. See
+  [Forced JWKS refreshes](performance.md#forced-jwks-refreshes).
 - A `ValidationCache`'s state is private
   ([#1060](https://github.com/jamescrowley321/identity-model/issues/1060)):
   `disco`, `jwks`, `disco_write_lock`, `jwks_write_lock`,
@@ -1419,9 +1425,46 @@ accepted as an access token. 5.0 rejects a `typ` of `token-introspection+jwt`,
 `TokenValidationException` whose `kind` names the type: resource servers "MUST
 therefore check the typ JWT header value of received JWT-encoded access
 tokens" (RFC 9701 §8.1). Access tokens with `typ` `at+jwt` or `JWT`, or with
-no `typ`, are accepted as before, and `validate_id_token` and
-`validate_logout_token` are unchanged. The FastAPI middleware answers these
+no `typ`, are accepted as before. The FastAPI middleware answers these
 tokens with `401`.
+
+### Validators refuse a token whose `typ` or `events` names another kind ([#1371](https://github.com/jamescrowley321/identity-model/issues/1371))
+
+One issuer signs ID Tokens, Logout Tokens and access tokens with the same keys,
+and RFC 8725 §3.12 says their validation rules "MUST be written such that they
+are mutually exclusive". In 4.x they were not. In 5.0, sync and async:
+
+| Function | Now also refuses | Exception |
+|---|---|---|
+| `validate_id_token` | A `typ` of `at+jwt`, `logout+jwt` or another kind in the section above, and any Logout Token (recognised by its `events` claim) | `IdTokenValidationException` |
+| `validate_logout_token` | The same `typ` values, except `logout+jwt` | `LogoutTokenValidationException` |
+| `validate_token` | A Logout Token whose `typ` does not say it is one | `TokenValidationException` |
+
+Each has the `validation_kind` `TokenValidationErrorKind.TOKEN_TYPE`, and
+`AccessTokenTypeError` now has it too. ID Tokens and Logout Tokens with `typ`
+`JWT`, an unknown `typ` or none are accepted as before.
+
+These checks see only what the token says about itself. An ID Token and an
+access token that both have `typ` `JWT` look alike to them, so keep a separate
+audience for your API. An access token with `typ` `JWT` whose `aud` is your
+`client_id` passes `validate_id_token` when you expect no nonce.
+
+No code change is needed when each function gets its own kind of token. If you
+passed an access token to `validate_id_token`, call `validate_token`. If your
+provider sends a wrong `typ`, turn the checks off for that provider:
+
+```python
+config = TokenValidationConfig(
+    perform_disco=True,
+    audience=CLIENT_ID,
+    issuer=ISSUER,
+    check_token_kind=False,  # a token of another kind is then accepted
+)
+```
+
+`check_token_kind` must be a `bool`; `None` raises `ConfigurationException`.
+The `fastapi-identity-model` package does not expose it: its middleware and
+login always run the checks.
 
 ### Access tokens require `exp` and `iat` ([#1127](https://github.com/jamescrowley321/identity-model/issues/1127))
 

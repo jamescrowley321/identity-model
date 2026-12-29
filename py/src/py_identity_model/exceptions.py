@@ -73,6 +73,8 @@ class TokenValidationErrorKind(Enum):
     AT_HASH = "invalid_at_hash"
     C_HASH = "invalid_c_hash"
     AUTH_TIME = "invalid_auth_time"
+    TOKEN_TYPE = "invalid_token_type"
+    """The JWT is another kind of token (RFC 8725 §3.12)."""
 
 
 class TokenValidationException(ValidationException):
@@ -542,6 +544,7 @@ class AccessTokenTypeError(TokenValidationException):
             f"JWT typ '{kind.value}' is not an access token (RFC 9701 §8.1)",
             token_part="header",
             details={"typ": kind.value},
+            validation_kind=TokenValidationErrorKind.TOKEN_TYPE,
         )
 
 
