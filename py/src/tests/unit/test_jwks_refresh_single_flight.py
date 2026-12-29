@@ -193,7 +193,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """``time.monotonic()`` returns the one value held here; no jitter."""
     now = [START]
     monkeypatch.setattr("time.monotonic", lambda: now[0])
-    monkeypatch.setattr(sync_tv, "refresh_jitter", lambda: 0.0, raising=False)
+    monkeypatch.setattr(sync_tv, "refresh_jitter", lambda: 0.0)
     return now
 
 
