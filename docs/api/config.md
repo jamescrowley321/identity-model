@@ -68,6 +68,8 @@ takes the `EnvSource` prefix (default `OIDC_`).
 | `jwks.cache.ttl` | `JWKS_CACHE_TTL` | float, 60–86400 | `86400.0` |
 | `discovery.cache.ttl` | `DISCO_CACHE_TTL` | float, 60–86400 | `3600.0` |
 | `jwks.kid_miss_cooldown` | `KID_MISS_REFRESH_COOLDOWN` | float, 0–3600 | `5.0` |
+| `jwks.refresh_backoff_base` | `JWKS_REFRESH_BACKOFF_BASE` | float, 0–120 | `1.0` |
+| `jwks.refresh_max_retries` | `JWKS_REFRESH_MAX_RETRIES` | int, 0–10 | `3` |
 | `jwks.cache.max_entries` | `JWKS_CACHE_MAX_ENTRIES` | int >= 0 | `64` |
 | `discovery.cache.max_entries` | `DISCO_CACHE_MAX_ENTRIES` | int >= 0 | `64` |
 | `client.discovery_url` | `OIDC_DISCOVERY_URL` | absolute URL | required in group |
@@ -79,6 +81,11 @@ takes the `EnvSource` prefix (default `OIDC_`).
 | `client.post_login_redirect` | `OIDC_POST_LOGIN_REDIRECT` | str | `"/"` |
 | `client.post_logout_redirect` | `OIDC_POST_LOGOUT_REDIRECT` | str | `"/"` |
 | `client.excluded_paths` | `OIDC_EXCLUDED_PATHS` | str list | `("/docs", "/openapi.json", "/health")` |
+
+`jwks.refresh_backoff_base` sets the first wait after a failed or empty forced
+JWKS download. `jwks.refresh_max_retries` sets how many failures in a row keep
+doubling that wait. See
+[Forced JWKS refreshes](../performance.md#forced-jwks-refreshes).
 
 The client group is validated as a unit: requesting `group="client"` requires
 `client.discovery_url` and `client.id` (`CFG-001`), a `client_auth_method`

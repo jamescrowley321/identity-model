@@ -39,11 +39,9 @@ Both caches share the same policy machinery:
   miss issues exactly one upstream fetch; concurrent requests for the same URI
   wait on the stripe and then read the freshly-cached entry (a
   *double-checked* hit) rather than each hitting the network.
-- **Kid-miss cooldown.** If a JWT's `kid` is absent from the cached JWKS the
-  cache is treated as stale and a refresh is forced (OP key rotation). This is
-  rate-limited per-URI — default 5s (`DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS`,
-  override `KID_MISS_REFRESH_COOLDOWN`) — so an attacker forging tokens with
-  random unknown kids cannot amplify inbound traffic into upstream JWKS fetches.
+- **Forced refresh.** If a JWT's `kid` is absent from the cached JWKS, or its
+  signature fails against the cached key, the JWKS may be downloaded again
+  (OP key rotation). See [Forced JWKS refreshes](#forced-jwks-refreshes).
 - **Per-event-loop locks (async).** The async write/fetch locks are keyed on
   the running event loop via `WeakKeyDictionary` (#399), so a test runner or
   embed that creates a new loop per scope does not hit
@@ -51,6 +49,46 @@ Both caches share the same policy machinery:
 
 **Important:** the sync and async caches are **separate** process-global
 `OrderedDict`s. They do not share cached data.
+
+### Forced JWKS refreshes
+
+A token that fails against the cached keys can force a new download: its `kid`
+is not in the cached JWKS, or its signature does not verify. These forced
+downloads are shared and paced per `jwks_uri`.
+
+**Sharing.** A burst of tokens that fail against the same cached keys shares
+one download. The async API shares it per event loop. A burst that names a
+newly published key can cause two: finding the key clears the cooldown, so a
+token that then fails its signature can download once more.
+
+**After a good download**, the kid-miss cooldown (`KID_MISS_REFRESH_COOLDOWN`,
+default 5s) holds back the next one. The cooldown is cleared when the new keys
+satisfy the token that caused the download.
+
+**After a failed download**, or a `200` answer with an empty key set, the next
+forced download waits. For the n-th failure in a row:
+
+| Failure | Wait |
+|---|---|
+| n ≤ `JWKS_REFRESH_MAX_RETRIES` | `min(JWKS_REFRESH_BACKOFF_BASE * 2**(n-1), 120)` seconds |
+| later | the longer of `KID_MISS_REFRESH_COOLDOWN` and the last step above |
+
+- Up to 50% random jitter is added to each wait.
+- Retries continue at the later pace. They never stop for good.
+- A good, non-empty download resets the count.
+- `JWKS_REFRESH_BACKOFF_BASE` sets the first step, from 0 to 120 seconds
+  (default 1.0).
+- `JWKS_REFRESH_MAX_RETRIES` sets how many failures in a row use the doubling
+  steps, from 0 to 10 (default 3).
+
+Both variables are read once per process. An out-of-range value is clamped and
+an invalid one falls back to the default, each with a logged warning.
+
+No request sleeps for this wait. During it, a bad token is refused at once, and
+a token whose key is cached still validates. The wait applies only to forced
+downloads, not to the download made when the cache is empty or expired. Calls
+with an injected `http_client` bypass the caches, so none of this applies to
+them.
 
 ### Clearing Caches
 
@@ -101,7 +139,8 @@ Semantics:
   **miss** — request that had to fetch from upstream;
   **refresh** — a *forced* upstream JWKS re-fetch (kid-miss or
   signature-failure key-rotation recovery). A refresh that coalesces onto
-  another coroutine's in-flight fetch does no upstream work and is not counted.
+  another coroutine's in-flight fetch, or is held back by the backoff, does no
+  upstream work and is not counted.
 - Counters currently cover the **async** cache paths
   (`_get_disco_response` / `_get_cached_jwks` / `_refresh_jwks`). The sync
   stack uses the same TTL/LRU structure but is not yet instrumented.

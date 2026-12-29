@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 import math
 import os
 import re
+import secrets
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -61,6 +62,17 @@ MAX_KID_MISS_COOLDOWN_SECONDS: float = 3600.0
 # within one cooldown window per process.
 DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS: float = 5.0
 
+# Backoff between forced JWKS downloads for one jwks_uri while they keep
+# failing or returning an empty key set: the wait doubles from the base for up
+# to ``JWKS_REFRESH_MAX_RETRIES`` failures in a row, then settles at the
+# longer of the kid-miss cooldown and the last step. No step exceeds the
+# maximum.
+DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS: float = 1.0
+MIN_JWKS_REFRESH_BACKOFF_BASE_SECONDS: float = 0.0
+MAX_JWKS_REFRESH_BACKOFF_SECONDS: float = 120.0
+DEFAULT_JWKS_REFRESH_MAX_RETRIES: int = 3
+MAX_JWKS_REFRESH_MAX_RETRIES: int = 10
+
 # Caps the number of distinct (jwks_uri) or (disco_address, require_https)
 # entries the cache will hold per process. Bounds an unbounded-growth attack
 # where attacker-controlled discovery addresses (multi-tenant gateways,
@@ -79,6 +91,8 @@ DEFAULT_MAX_CACHE_ENTRIES: int = 64
 _env_ttl: float | None = None
 _disco_env_ttl: float | None = None
 _kid_miss_cooldown: float | None = None
+_jwks_refresh_backoff_base: float | None = None
+_jwks_refresh_max_retries: int | None = None
 _max_cache_entries: int | None = None
 _MAX_AGE_RE = re.compile(r"max-age=(\d+)", re.IGNORECASE)
 _NO_STORE_RE = re.compile(r"\bno-store\b", re.IGNORECASE)
@@ -313,6 +327,53 @@ def get_kid_miss_cooldown() -> float:
     return _kid_miss_cooldown
 
 
+def get_jwks_refresh_backoff_base() -> float:
+    """Read JWKS_REFRESH_BACKOFF_BASE from env once, cache the result.
+
+    Parsed as :func:`get_kid_miss_cooldown` is. ``0`` means no wait after a
+    failure while the doubling steps last.
+    """
+    global _jwks_refresh_backoff_base  # noqa: PLW0603
+    if _jwks_refresh_backoff_base is None:
+        _jwks_refresh_backoff_base = _safe_env_float(
+            "JWKS_REFRESH_BACKOFF_BASE",
+            DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS,
+            MIN_JWKS_REFRESH_BACKOFF_BASE_SECONDS,
+            MAX_JWKS_REFRESH_BACKOFF_SECONDS,
+        )
+    return _jwks_refresh_backoff_base
+
+
+def get_jwks_refresh_max_retries() -> int:
+    """Read JWKS_REFRESH_MAX_RETRIES from env once, cache the result.
+
+    Clamped to [0, 10]; a value that is not an integer falls back to the
+    default. Both log a warning.
+    """
+    global _jwks_refresh_max_retries  # noqa: PLW0603
+    if _jwks_refresh_max_retries is None:
+        value = DEFAULT_JWKS_REFRESH_MAX_RETRIES
+        raw = os.getenv("JWKS_REFRESH_MAX_RETRIES")
+        if raw:
+            try:
+                value = int(raw)
+            except ValueError:
+                logger.warning(
+                    "Invalid JWKS_REFRESH_MAX_RETRIES=%r; falling back to default %d",
+                    raw,
+                    value,
+                )
+        clamped = max(0, min(value, MAX_JWKS_REFRESH_MAX_RETRIES))
+        if clamped != value:
+            logger.warning(
+                "Clamped JWKS_REFRESH_MAX_RETRIES=%s to [0, %d]",
+                value,
+                MAX_JWKS_REFRESH_MAX_RETRIES,
+            )
+        _jwks_refresh_max_retries = clamped
+    return _jwks_refresh_max_retries
+
+
 def should_attempt_kid_miss_refresh(
     last_attempts: dict[str, float],
     jwks_uri: str,
@@ -342,18 +403,126 @@ def should_attempt_kid_miss_refresh(
     return (now - last) >= get_kid_miss_cooldown()
 
 
+@dataclass(frozen=True)
+class JwksRefreshFailure:
+    """The last failed JWKS download for one ``jwks_uri``.
+
+    A forced refresh answered with an empty key set counts as failed too; its
+    ``response`` is then successful but has no keys.
+
+    ``consecutive`` is 1 for the first failure in a row, and ``retry_at`` is
+    the ``time.monotonic()`` value before which no new download is made.
+    """
+
+    response: JwksResponse
+    consecutive: int
+    retry_at: float
+
+
+def refresh_backoff_delay(consecutive: int, jitter: float) -> float:
+    """Seconds to wait after failure number *consecutive* (from 1).
+
+    *jitter* is in ``[0, 1)`` and lengthens the wait by up to half.
+    """
+
+    def step(number: int) -> float:
+        doubled = get_jwks_refresh_backoff_base() * 2 ** (number - 1)
+        return min(doubled, MAX_JWKS_REFRESH_BACKOFF_SECONDS)
+
+    retries = get_jwks_refresh_max_retries()
+    if consecutive <= retries:
+        ceiling = step(consecutive)
+    else:
+        last_step = step(retries) if retries else 0.0
+        ceiling = max(get_kid_miss_cooldown(), last_step)
+    return ceiling * (1 + 0.5 * jitter)
+
+
+def refresh_jitter() -> float:
+    """A random jitter in ``[0, 1)`` for :func:`record_refresh_failure`."""
+    return secrets.SystemRandom().random()
+
+
+def shared_refresh_failure(
+    failure: JwksRefreshFailure | None,
+    seen_before_lock: JwksRefreshFailure | None,
+    now: float,
+) -> JwksResponse | None:
+    """The recorded response a caller takes instead of downloading, if any.
+
+    *seen_before_lock* is the record the caller read before waiting for the
+    fetch lock. A different record now means a download failed while it
+    waited, which it shares however short the backoff is. The two are
+    compared by identity, not by clock readings.
+    """
+    if failure is None:
+        return None
+    if failure is not seen_before_lock or now < failure.retry_at:
+        return failure.response
+    return None
+
+
+def record_refresh_failure(
+    failures: dict[str, JwksRefreshFailure],
+    jwks_uri: str,
+    response: JwksResponse,
+    jitter: float,
+) -> None:
+    """Record a failed or empty download for *jwks_uri*, timed from now.
+
+    Holds at most ``JWKS_CACHE_MAX_ENTRIES`` records, dropping the least recently
+    recorded. The caller holds its JWKS write lock; the structure lock is
+    taken too because the async write lock is per event loop while the
+    records are shared by every loop (#397).
+    """
+    with _CACHE_STRUCTURE_LOCK:
+        previous = failures.pop(jwks_uri, None)
+        consecutive = previous.consecutive + 1 if previous else 1
+        failures[jwks_uri] = JwksRefreshFailure(
+            response=response,
+            consecutive=consecutive,
+            retry_at=time.monotonic() + refresh_backoff_delay(consecutive, jitter),
+        )
+        while len(failures) > get_max_cache_entries():
+            del failures[next(iter(failures))]
+
+
+def forget_refresh_failure(
+    failures: dict[str, JwksRefreshFailure], jwks_uri: str
+) -> None:
+    """Drop the recorded failure for *jwks_uri*, if any, after a good download.
+
+    A good download is one that returned keys. Locked as in
+    :func:`record_refresh_failure`.
+    """
+    with _CACHE_STRUCTURE_LOCK:
+        failures.pop(jwks_uri, None)
+
+
+def jwks_entry_replaced(entry: JwksCacheEntry | None, checked: JwksResponse) -> bool:
+    """True when the cached set is no longer the *checked* one.
+
+    A missing entry counts: the checked set, or its replacement, was evicted.
+    """
+    return entry is None or entry.response is not checked
+
+
 def _reset_env_for_testing() -> None:
     """Test-only helper: clear memoized env-derived values.
 
     The module-level memoization (``_env_ttl``, ``_disco_env_ttl``,
-    ``_kid_miss_cooldown``, ``_max_cache_entries``) makes ``monkeypatch.setenv``
+    ``_kid_miss_cooldown``, ``_jwks_refresh_backoff_base``,
+    ``_jwks_refresh_max_retries``, ``_max_cache_entries``) makes ``monkeypatch.setenv``
     a silent no-op after any prior call has populated the cache. Tests that
     need to vary these knobs across runs call this to reset the memos.
     """
     global _env_ttl, _disco_env_ttl, _kid_miss_cooldown, _max_cache_entries  # noqa: PLW0603
+    global _jwks_refresh_backoff_base, _jwks_refresh_max_retries  # noqa: PLW0603
     _env_ttl = None
     _disco_env_ttl = None
     _kid_miss_cooldown = None
+    _jwks_refresh_backoff_base = None
+    _jwks_refresh_max_retries = None
     _max_cache_entries = None
 
 
@@ -593,25 +762,39 @@ def apply_disco_cache_outcome(
 __all__ = [
     "DEFAULT_DISCO_CACHE_TTL_SECONDS",
     "DEFAULT_JWKS_CACHE_TTL_SECONDS",
+    "DEFAULT_JWKS_REFRESH_BACKOFF_BASE_SECONDS",
+    "DEFAULT_JWKS_REFRESH_MAX_RETRIES",
     "DEFAULT_KID_MISS_REFRESH_COOLDOWN_SECONDS",
     "DEFAULT_MAX_CACHE_ENTRIES",
     "MAX_CACHE_TTL_SECONDS",
+    "MAX_JWKS_REFRESH_BACKOFF_SECONDS",
+    "MAX_JWKS_REFRESH_MAX_RETRIES",
     "MAX_KID_MISS_COOLDOWN_SECONDS",
     "MIN_CACHE_TTL_SECONDS",
+    "MIN_JWKS_REFRESH_BACKOFF_BASE_SECONDS",
     "MIN_KID_MISS_COOLDOWN_SECONDS",
     "DiscoCacheEntry",
     "JwksCacheEntry",
+    "JwksRefreshFailure",
     "apply_disco_cache_outcome",
     "apply_jwks_cache_outcome",
     "clear_cache_locked",
+    "forget_refresh_failure",
+    "get_jwks_refresh_backoff_base",
+    "get_jwks_refresh_max_retries",
     "get_kid_miss_cooldown",
     "get_max_cache_entries",
     "is_cache_expired",
     "is_uncacheable",
     "is_uncacheable_for_jwks",
+    "jwks_entry_replaced",
     "parse_max_age",
+    "record_refresh_failure",
+    "refresh_backoff_delay",
+    "refresh_jitter",
     "resolve_disco_ttl",
     "resolve_ttl",
+    "shared_refresh_failure",
     "should_attempt_kid_miss_refresh",
     "touch_cache_entry",
 ]

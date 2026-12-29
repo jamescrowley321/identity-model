@@ -77,6 +77,8 @@ Logical key IDs are dotted lowercase. Environment names, defaults, and legacy se
 | `jwks.cache.ttl` | `JWKS_CACHE_TTL` | float secs | `86400` (24 h) | clamp [60, 86400] | py: priority `Cache-Control: max-age` → env → default; NaN/Inf/invalid → default; out-of-range clamps. go/rust: static 24 h option default, env not read | ✔ | n/a² | n/a² |
 | `discovery.cache.ttl` | `DISCO_CACHE_TTL` | float secs | `3600` (1 h) | clamp [60, 86400] | py: same priority/clamping as above. go/rust: static 24 h option default, env not read (known divergence — parity roadmap H3) | ✔ | n/a² | n/a² |
 | `jwks.kid_miss_cooldown` | `KID_MISS_REFRESH_COOLDOWN` | float secs | `5.0` | clamp [0, 3600]; `0` = opt-out | py: invalid/NaN → default; clamps. go/rust: static 5 s option default, env not read | ✔ | n/a² | n/a² |
+| `jwks.refresh_backoff_base` | `JWKS_REFRESH_BACKOFF_BASE` | float secs | `1.0` | clamp [0, 120] | py: first wait after a failed or empty forced JWKS download; invalid/NaN → default; clamps. go/rust: no refresh backoff | ✔ | n/a | n/a |
+| `jwks.refresh_max_retries` | `JWKS_REFRESH_MAX_RETRIES` | int | `3` | clamp [0, 10] | py: failures in a row that double that wait; invalid → default; clamps. go/rust: no refresh backoff | ✔ | n/a | n/a |
 | `jwks.cache.max_entries` | `JWKS_CACHE_MAX_ENTRIES` | int | `64` | ≥ 0; `0` = unbounded | **Documented divergence.** py: unset/empty → 64; `< 1` (incl. `0`) → warn + 64; invalid → warn + 64. go/rust: empty → 64; invalid/negative → 64; **`0` → unbounded** (escape hatch) | ✔ | ✔ | ✔ |
 | `discovery.cache.max_entries` | `DISCO_CACHE_MAX_ENTRIES` | int | `64` | ≥ 0; `0` = unbounded | go/rust: as above. py: not read (jwks and discovery caches are capped independently only in go/rust) | n/a | ✔ | ✔ |
 
