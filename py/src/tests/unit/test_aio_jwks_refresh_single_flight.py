@@ -176,7 +176,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     frozen = SimpleNamespace(monotonic=lambda: now[0])
     monkeypatch.setattr(aio_tv, "time", frozen)
     monkeypatch.setattr(jwks_cache, "time", frozen)
-    monkeypatch.setattr(aio_tv, "refresh_jitter", lambda: 0.0, raising=False)
+    monkeypatch.setattr(aio_tv, "refresh_jitter", lambda: 0.0)
     return now
 
 
