@@ -258,6 +258,26 @@ def test_max_retries_from_environment(monkeypatch, raw, expected):
     assert get_jwks_refresh_max_retries() == expected
 
 
+@pytest.mark.parametrize(
+    ("raw", "warnings"),
+    [
+        ("5", []),
+        (
+            "many",
+            ["Invalid JWKS_REFRESH_MAX_RETRIES='many'; falling back to default 3"],
+        ),
+        ("11", ["Clamped JWKS_REFRESH_MAX_RETRIES=11 to [0, 10]"]),
+    ],
+)
+def test_max_retries_warns_when_the_value_is_not_used(
+    monkeypatch, caplog, raw, warnings
+):
+    monkeypatch.setenv(MAX_RETRIES, raw)
+    with caplog.at_level("WARNING", logger="py_identity_model"):
+        get_jwks_refresh_max_retries()
+    assert [record.getMessage() for record in caplog.records] == warnings
+
+
 def test_settings_are_read_once(monkeypatch):
     before = (get_jwks_refresh_backoff_base(), get_jwks_refresh_max_retries())
     monkeypatch.setenv(BACKOFF_BASE, "7")

@@ -674,6 +674,16 @@ class TestRefreshByAnotherCaller:
         assert outcome is SignatureVerificationException
         assert clocked_rig.provider.downloads == 0
 
+    def test_entry_cached_at_the_same_instant_is_shared(self, clocked_rig, clock):
+        """Even a caller that names no stale key set takes an entry this new."""
+        clocked_rig.refresh()
+        assert sync_tv._jwks_cache[JWKS_URL].cached_at == clock[0]
+
+        response, leave_cooldown = sync_tv._refresh_jwks(JWKS_URL)
+        assert response is clocked_rig.cached_response()
+        assert leave_cooldown is True
+        assert clocked_rig.provider.downloads == 1
+
     def test_evicted_entry_while_waiting_downloads(self, clocked_rig, monkeypatch):
         rig = clocked_rig
         fetch_lock = sync_tv._get_jwks_fetch_lock(JWKS_URL)
