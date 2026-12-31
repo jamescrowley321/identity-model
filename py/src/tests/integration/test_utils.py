@@ -206,6 +206,11 @@ def get_config(env_file: str | None = None) -> dict:
         # Opaque token client for introspection/revocation tests
         "TEST_OPAQUE_CLIENT_ID": os.environ.get("TEST_OPAQUE_CLIENT_ID", ""),
         "TEST_OPAQUE_CLIENT_SECRET": os.environ.get("TEST_OPAQUE_CLIENT_SECRET", ""),
+        # Client registered for mTLS (RFC 8705) and its PEM certificate and key
+        # paths. The node-oidc fixture hands out its own instead.
+        "TEST_MTLS_CLIENT_ID": os.environ.get("TEST_MTLS_CLIENT_ID", ""),
+        "TEST_MTLS_CERT": os.environ.get("TEST_MTLS_CERT", ""),
+        "TEST_MTLS_KEY": os.environ.get("TEST_MTLS_KEY", ""),
         # Dynamic client registration CRUD test (RFC 7591/7592). Admin creds
         # mint a one-shot client-registration initial access token via the
         # provider's admin REST API; the provider realm locates that API.

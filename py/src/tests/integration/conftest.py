@@ -14,10 +14,11 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import secrets
+import ssl
 import tempfile
 import time
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlencode, urljoin, urlparse
 
 from dotenv import dotenv_values
@@ -37,6 +38,7 @@ from py_identity_model import (
     ClientCredentialsTokenResponse,
     DiscoveryDocumentRequest,
     DPoPKey,
+    HTTPClient,
     HTTPConfig,
     JsonWebKey,
     JwksRequest,
@@ -737,6 +739,59 @@ def is_node_oidc_fixture(harness_provider) -> bool:
     return harness_provider is Provider.NODE_OIDC
 
 
+class TlsProvider(NamedTuple):
+    """The node-oidc fixture's HTTPS provider and what a client needs to use it."""
+
+    discovery: DiscoveryDocumentResponse
+    http_config: HTTPConfig
+    # The client certificate the provider has registered.
+    certificate_path: str
+    private_key_path: str
+
+
+@pytest.fixture(scope="session")
+def tls_provider(is_node_oidc_fixture, test_config, tmp_path_factory) -> TlsProvider:
+    """The HTTPS provider with mTLS (RFC 8705) and RAR (RFC 9396) enabled.
+
+    It has its own issuer, because a FAPI 2.0 client accepts only https URLs.
+    Certificates are made when the fixture starts, and the plain listener
+    hands them out. A node-oidc fixture without this provider fails the test:
+    a skip would switch the live coverage off with the job still green.
+    """
+    if not is_node_oidc_fixture:
+        pytest.skip("Only the node-oidc fixture has the mTLS and RAR provider")
+    address = f"{test_config['TEST_ISSUER']}/tls-provider"
+    resp = httpx.get(address, timeout=10.0)
+    if resp.status_code != HTTP_OK:
+        pytest.fail(
+            f"The node-oidc fixture has no mTLS and RAR provider: "
+            f"HTTP {resp.status_code} from {address}"
+        )
+    settings = resp.json()
+    directory = tmp_path_factory.mktemp("tls-provider")
+    paths = {}
+    for name in ("server_certificate", "client_certificate", "client_key"):
+        path = directory / f"{name}.pem"
+        path.write_text(settings[name])
+        paths[name] = str(path)
+    http_config = HTTPConfig(
+        ca_bundle=paths["server_certificate"],
+        http_retry_base_delay=INTEGRATION_RETRY_BASE_DELAY,
+    )
+    with HTTPClient(config=http_config) as client:
+        discovery = get_discovery_document(
+            DiscoveryDocumentRequest(issuer=settings["issuer"]), http_client=client
+        )
+    if not discovery.is_successful:
+        pytest.fail(f"HTTPS provider discovery failed: {discovery.error}")
+    return TlsProvider(
+        discovery=discovery,
+        http_config=http_config,
+        certificate_path=paths["client_certificate"],
+        private_key_path=paths["client_key"],
+    )
+
+
 # The token endpoint error for a bad code or refresh token is ``invalid_grant``
 # (RFC 6749 §5.2). Zitadel answers ``invalid_request`` instead.
 _INVALID_GRANT_ERROR = "invalid_grant"
@@ -1193,6 +1248,60 @@ class AuthCodeFlowConfig:
     dpop_key: DPoPKey | None = None
 
 
+def complete_authorization(
+    auth_url: str,
+    redirect_uri: str,
+    config: "AuthCodeFlowConfig",
+    *,
+    verify: ssl.SSLContext | bool = True,
+) -> str:
+    """Log in and consent at ``auth_url``; return the callback URL.
+
+    ``verify`` is httpx's TLS setting, for a provider with a private CA.
+    """
+    # Use a single redirect counter across the entire flow
+    total_redirects = 0
+
+    with _AuthFlowClient(follow_redirects=False, timeout=10.0, verify=verify) as client:
+        resp = client.get(auth_url)
+        while is_redirect(resp.status_code):
+            location = _resolve_location(resp)
+            if location is None:
+                pytest.fail(f"Redirect without Location header at {resp.url}")
+            if _matches_redirect_uri(location, redirect_uri):
+                break
+            total_redirects += 1
+            if total_redirects > MAX_REDIRECTS:
+                pytest.fail(f"Too many redirects (>{MAX_REDIRECTS})")
+            resp = client.get(location)
+
+        if resp.status_code >= HTTP_BAD_REQUEST:
+            pytest.fail(f"Auth request failed: {resp.status_code} at {resp.url}")
+
+        interaction_url = str(resp.url)
+        resp = _submit_login(client, resp, interaction_url, config)
+
+        callback_url, resp = _follow_redirects_counted(
+            client, resp, redirect_uri, total_redirects
+        )
+
+        if callback_url is None:
+            consent_url = str(resp.url)
+            if "/interaction/" in consent_url:
+                resp = client.post(consent_url, data={"prompt": "consent"})
+                callback_url, resp = _follow_redirects_counted(
+                    client, resp, redirect_uri, total_redirects
+                )
+
+        if callback_url is None:
+            pytest.fail(
+                "Auth code flow did not reach redirect_uri. "
+                f"Last: {resp.status_code} at {resp.url}"
+            )
+
+    return callback_url
+
+
 def perform_auth_code_flow(
     discovery: DiscoveryDocumentResponse,
     client_id: str,
@@ -1243,46 +1352,7 @@ def perform_auth_code_flow(
 
     auth_url = f"{discovery.authorization_endpoint}?{urlencode(auth_params)}"
 
-    # Use a single redirect counter across the entire flow
-    total_redirects = 0
-
-    with _AuthFlowClient(follow_redirects=False, timeout=10.0) as client:
-        resp = client.get(auth_url)
-        while is_redirect(resp.status_code):
-            location = _resolve_location(resp)
-            if location is None:
-                pytest.fail(f"Redirect without Location header at {resp.url}")
-            if _matches_redirect_uri(location, redirect_uri):
-                break
-            total_redirects += 1
-            if total_redirects > MAX_REDIRECTS:
-                pytest.fail(f"Too many redirects (>{MAX_REDIRECTS})")
-            resp = client.get(location)
-
-        if resp.status_code >= HTTP_BAD_REQUEST:
-            pytest.fail(f"Auth request failed: {resp.status_code} at {resp.url}")
-
-        interaction_url = str(resp.url)
-        resp = _submit_login(client, resp, interaction_url, config)
-
-        callback_url, resp = _follow_redirects_counted(
-            client, resp, redirect_uri, total_redirects
-        )
-
-        if callback_url is None:
-            consent_url = str(resp.url)
-            if "/interaction/" in consent_url:
-                resp = client.post(consent_url, data={"prompt": "consent"})
-                callback_url, resp = _follow_redirects_counted(
-                    client, resp, redirect_uri, total_redirects
-                )
-
-        if callback_url is None:
-            pytest.fail(
-                "Auth code flow did not reach redirect_uri. "
-                f"Last: {resp.status_code} at {resp.url}"
-            )
-
+    callback_url = complete_authorization(auth_url, redirect_uri, config)
     callback = parse_authorize_callback_response(callback_url)
     if not callback.is_successful:
         pytest.fail(f"Auth callback error: {callback.error}")

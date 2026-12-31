@@ -1,14 +1,22 @@
 import { generateKeyPair, exportJWK, decodeJwt } from "jose";
 import Provider from "oidc-provider";
 import crypto from "node:crypto";
+import { startTlsProvider } from "./tls-provider.js";
 import { vectorRoutes } from "./vectors.js";
 
-const PORT = parseInt(process.env.PORT || "9010", 10);
-if (Number.isNaN(PORT) || PORT < 1 || PORT > 65535) {
-  console.error(`Invalid PORT: ${process.env.PORT} (must be 1-65535)`);
-  process.exit(1);
+function portFromEnv(name, fallback) {
+  const port = parseInt(process.env[name] || fallback, 10);
+  if (Number.isNaN(port) || port < 1 || port > 65535) {
+    console.error(`Invalid ${name}: ${process.env[name]} (must be 1-65535)`);
+    process.exit(1);
+  }
+  return port;
 }
+
+const PORT = portFromEnv("PORT", "9010");
+const TLS_PORT = portFromEnv("TLS_PORT", "9011");
 const ISSUER = process.env.ISSUER || `http://localhost:${PORT}`;
+const TLS_ISSUER = process.env.TLS_ISSUER || `https://localhost:${TLS_PORT}`;
 const SPEC_DIR = process.env.SPEC_DIR || "/spec";
 
 // --- Key Generation ---
@@ -59,6 +67,19 @@ function findAccount(ctx, id) {
     },
   };
 }
+
+// The public key of the private_key_jwt clients, on both providers. The
+// integration tests hold the private key
+// (src/tests/integration/test_private_key_jwt.py).
+const PRIVATE_KEY_JWT_JWK = {
+  kty: "EC",
+  crv: "P-256",
+  x: "2zO8YKrKpBuAyVED2ChwZYFfzkt52RNvkmpqU8FaJU8",
+  y: "8EQbtyg7N1h6bdivYWQGJxNeGpY0aIbtFaQP53-tWFY",
+  kid: "pkjwt-client-key",
+  use: "sig",
+  alg: "ES256",
+};
 
 // --- Provider Configuration ---
 
@@ -175,19 +196,7 @@ async function startProvider() {
         scope: "openid profile email offline_access api",
         token_endpoint_auth_method: "private_key_jwt",
         token_endpoint_auth_signing_alg: "ES256",
-        jwks: {
-          keys: [
-            {
-              kty: "EC",
-              crv: "P-256",
-              x: "2zO8YKrKpBuAyVED2ChwZYFfzkt52RNvkmpqU8FaJU8",
-              y: "8EQbtyg7N1h6bdivYWQGJxNeGpY0aIbtFaQP53-tWFY",
-              kid: "pkjwt-client-key",
-              use: "sig",
-              alg: "ES256",
-            },
-          ],
-        },
+        jwks: { keys: [PRIVATE_KEY_JWT_JWK] },
       },
       {
         // client_secret_post client (RFC 6749 §2.3.1), used by
@@ -358,6 +367,19 @@ async function startProvider() {
   const provider = new Provider(ISSUER, configuration);
   provider.use(vectorRoutes({ issuer: ISSUER, specDir: SPEC_DIR }));
 
+  // Started before the plain listener, so the health check covers both.
+  const tls = await startTlsProvider({
+    issuer: TLS_ISSUER,
+    port: TLS_PORT,
+    jwks,
+    findAccount,
+    privateKeyJwtJwk: PRIVATE_KEY_JWT_JWK,
+  });
+  provider.use(async (ctx, next) => {
+    if (ctx.method !== "GET" || ctx.path !== "/tls-provider") return next();
+    ctx.body = tls.settings;
+  });
+
   // Allow HTTP (non-TLS) for local test fixture
   provider.proxy = true;
 
@@ -504,6 +526,7 @@ async function startProvider() {
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.on(signal, () => {
       console.log(`Received ${signal}, shutting down...`);
+      tls.server.close();
       server.close(() => process.exit(0));
     });
   }

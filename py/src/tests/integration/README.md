@@ -140,6 +140,28 @@ cd py && uv run pytest src/tests -m integration --env-file=../.env.descope -v -n
 - **Solution**: Verify PROJECT_ID is correct in the discovery URL
 - **Solution**: Check if using custom domain - update URL accordingly
 
+## Testing Against node-oidc-provider
+
+```bash
+make test-integration-node-oidc
+```
+
+The fixture also runs an HTTPS provider (`https://localhost:9011`) with mutual
+TLS and `authorization_details` enabled. `test_fapi_live.py` and `test_mtls.py`
+use it through the `tls_provider` fixture:
+
+- certificate-bound tokens for a `private_key_jwt` client, and DPoP-bound tokens
+  for an mTLS client, each refused with another certificate or key;
+- `authorization_details` as a form field and in a signed request object, and
+  the refusal of an unknown type.
+
+On node-oidc-provider these tests fail, not skip, when the HTTPS provider is
+missing. See [`infra/README.md`](https://github.com/jamescrowley321/identity-model/blob/main/infra/README.md)
+for its clients and certificates.
+
+Another provider runs `test_mtls_client_credentials` when it advertises mTLS and
+`TEST_MTLS_CLIENT_ID`, `TEST_MTLS_CERT` and `TEST_MTLS_KEY` (PEM paths) are set.
+
 ## Testing Against Keycloak
 
 Keycloak ships as a **local Docker fixture** — no cloud account or credentials
