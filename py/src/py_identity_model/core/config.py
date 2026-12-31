@@ -223,6 +223,24 @@ _REGISTRY: tuple[_KeySpec, ...] = (
         hi=3600.0,
     ),
     _KeySpec(
+        "jwks.refresh_backoff_base",
+        "jwks_refresh_backoff_base",
+        ("JWKS_REFRESH_BACKOFF_BASE",),
+        _Kind.FLOAT,
+        1.0,
+        lo=0.0,
+        hi=120.0,
+    ),
+    _KeySpec(
+        "jwks.refresh_max_retries",
+        "jwks_refresh_max_retries",
+        ("JWKS_REFRESH_MAX_RETRIES",),
+        _Kind.INT,
+        3,
+        lo=0,
+        hi=10,
+    ),
+    _KeySpec(
         "jwks.cache.max_entries",
         "jwks_cache_max_entries",
         ("JWKS_CACHE_MAX_ENTRIES",),
@@ -411,6 +429,8 @@ class Config:
     jwks_cache_ttl: float
     discovery_cache_ttl: float
     jwks_kid_miss_cooldown: float
+    jwks_refresh_backoff_base: float
+    jwks_refresh_max_retries: int
     jwks_cache_max_entries: int
     discovery_cache_max_entries: int
     # Client settings group

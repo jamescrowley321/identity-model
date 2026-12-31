@@ -143,6 +143,8 @@ def test_cfg108_absent_optional_keys_take_defaults():
         "jwks_cache_ttl": 86400.0,
         "discovery_cache_ttl": 3600.0,
         "jwks_kid_miss_cooldown": 5.0,
+        "jwks_refresh_backoff_base": 1.0,
+        "jwks_refresh_max_retries": 3,
         "jwks_cache_max_entries": 64,
         "discovery_cache_max_entries": 64,
         "client_discovery_url": "https://issuer.example.com/.well-known/openid-configuration",

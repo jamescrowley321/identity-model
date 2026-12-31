@@ -2,6 +2,92 @@
 
 <!-- version list -->
 
+## v4.1.4 (2026-12-29)
+
+### Bug Fixes
+
+- **jwks**: Share forced refreshes and back off after failures
+  ([`2628493`](https://github.com/jamescrowley321/identity-model/commit/2628493cf6c53db445e8a388cf64bdf531f51ef5))
+
+### Chores
+
+- Sync uv.lock with 4.1.3
+  ([`44f8dc6`](https://github.com/jamescrowley321/identity-model/commit/44f8dc63ce99fcee3e72ad5693a169f07d98df1e))
+
+- **deps)(deps**: Bump fastapi
+  ([#1331](https://github.com/jamescrowley321/identity-model/pull/1331),
+  [`5210df9`](https://github.com/jamescrowley321/identity-model/commit/5210df924cb55ab301b6b408b08ef0eabb494d76))
+
+- **deps)(deps**: Bump fastapi
+  ([#1299](https://github.com/jamescrowley321/identity-model/pull/1299),
+  [`1feb77c`](https://github.com/jamescrowley321/identity-model/commit/1feb77ccfa72d71dbf17e8a7549f15825636dd7e))
+
+- **deps)(deps**: Bump the conformance-dependencies group
+  ([#1308](https://github.com/jamescrowley321/identity-model/pull/1308),
+  [`e123e50`](https://github.com/jamescrowley321/identity-model/commit/e123e50e7334127e770fe1eacc43fc03d2253dfd))
+
+- **deps)(deps**: Bump the conformance-dependencies group
+  ([#1307](https://github.com/jamescrowley321/identity-model/pull/1307),
+  [`d314290`](https://github.com/jamescrowley321/identity-model/commit/d31429088fd7f20884a56672625f5350282bdada))
+
+- **deps)(deps**: Bump the conformance-dependencies group
+  ([#1303](https://github.com/jamescrowley321/identity-model/pull/1303),
+  [`8299f82`](https://github.com/jamescrowley321/identity-model/commit/8299f822c6c268c82266f84fc0b5f708850b4e32))
+
+- **deps)(deps**: Bump the conformance-dependencies group
+  ([#1297](https://github.com/jamescrowley321/identity-model/pull/1297),
+  [`e95da57`](https://github.com/jamescrowley321/identity-model/commit/e95da57b81a3386fa9b693b0d48aa5c8292b3eec))
+
+- **deps)(deps**: Bump uvicorn
+  ([#1295](https://github.com/jamescrowley321/identity-model/pull/1295),
+  [`1a94a6f`](https://github.com/jamescrowley321/identity-model/commit/1a94a6f84cbe716c7258e0f99fdaa3e1fca5e476))
+
+### Continuous Integration
+
+- **deps)(deps**: Bump anthropics/claude-code-action
+  ([#1298](https://github.com/jamescrowley321/identity-model/pull/1298),
+  [`1c3bbfe`](https://github.com/jamescrowley321/identity-model/commit/1c3bbfe750bae561201765ac64f4666240596626))
+
+- **deps)(deps**: Bump softprops/action-gh-release
+  ([#1300](https://github.com/jamescrowley321/identity-model/pull/1300),
+  [`656d83c`](https://github.com/jamescrowley321/identity-model/commit/656d83c4dc0b80cb5ef071544c1c4eea7d27add7))
+
+- **deps)(deps**: Bump the github-actions group with 2 updates
+  ([#1309](https://github.com/jamescrowley321/identity-model/pull/1309),
+  [`06c24d5`](https://github.com/jamescrowley321/identity-model/commit/06c24d50c65115dd19dd0831ad2a7036c7880665))
+
+- **deps)(deps**: Bump the github-actions group with 3 updates
+  ([#1306](https://github.com/jamescrowley321/identity-model/pull/1306),
+  [`e29b75a`](https://github.com/jamescrowley321/identity-model/commit/e29b75ad288d04bd05f856aac1cfc311a85801bc))
+
+- **deps)(deps**: Bump the github-actions group with 4 updates
+  ([#1389](https://github.com/jamescrowley321/identity-model/pull/1389),
+  [`de29c9e`](https://github.com/jamescrowley321/identity-model/commit/de29c9e6407529dbae9a763113c2a5791054e0d6))
+
+- **deps)(deps**: Bump the github-actions group with 4 updates
+  ([#1302](https://github.com/jamescrowley321/identity-model/pull/1302),
+  [`48341e4`](https://github.com/jamescrowley321/identity-model/commit/48341e4d9a56f870dcf0de5117a1050ad203c36a))
+
+- **deps)(deps**: Bump the github-actions group with 4 updates
+  ([#1296](https://github.com/jamescrowley321/identity-model/pull/1296),
+  [`e3f5eab`](https://github.com/jamescrowley321/identity-model/commit/e3f5eab3124b18f94e70abd36cb053ed065d5528))
+
+- **release**: Authenticate release jobs as the release GitHub App
+  ([`6f67cf8`](https://github.com/jamescrowley321/identity-model/commit/6f67cf815c03ddc0ab06cbf741dd4e6d434d462d))
+
+### Testing
+
+- **jwks**: Cover the retry setting warnings and same-instant sharing
+  ([`4bfa920`](https://github.com/jamescrowley321/identity-model/commit/4bfa92057c4fc2af2d589aa80b7bc775ef8cd98c))
+
+- **jwks**: Match the mutation allowlist to the shared refresh
+  ([`e36169f`](https://github.com/jamescrowley321/identity-model/commit/e36169f8ba672e2fa1fc0200d8b6fee4ff99d488))
+
+- **py**: Replace wall-clock budgets with ordering assertions in per-URI lock and sampler tests
+  ([#1291](https://github.com/jamescrowley321/identity-model/pull/1291),
+  [`e3ab973`](https://github.com/jamescrowley321/identity-model/commit/e3ab973c7d870c8d3d70d8908a6bccf9e41ad1cd))
+
+
 ## v4.1.3 (2026-12-10)
 
 ### Bug Fixes
