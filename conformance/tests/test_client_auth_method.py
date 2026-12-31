@@ -454,10 +454,16 @@ def test_the_method_is_the_plan_variants(method: str | None) -> None:
     assert config_client_auth_method(config, profile="comprehensive-rp") == method
 
 
-@pytest.mark.parametrize("flag", ["fapi2", "jarm", "signed_request"])
-def test_a_fapi_config_names_no_method(flag: str) -> None:
+@pytest.mark.parametrize(
+    "plan_name",
+    [
+        "fapi2-security-profile-final-client-test-plan",
+        "fapi2-message-signing-final-client-test-plan",
+    ],
+)
+def test_a_fapi_config_names_no_method(plan_name: str) -> None:
     # Its variant has other values ("mtls").
-    config = _config("mtls", **{flag: True})
+    config = _config("mtls", plan_name=plan_name)
     assert config_client_auth_method(config, profile="fapi2-mtls-rp") is None
 
 

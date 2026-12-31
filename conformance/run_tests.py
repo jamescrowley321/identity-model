@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from email.message import Message
 from enum import StrEnum
 from html.parser import HTMLParser
@@ -298,12 +298,36 @@ class FapiSenderConstraint(StrEnum):
     MTLS = "mtls"
 
 
+class FapiRequestMethod(StrEnum):
+    """How the client pushes its request parameters (``fapi_request_method``)."""
+
+    UNSIGNED = "unsigned"
+    SIGNED_NON_REPUDIATION = "signed_non_repudiation"
+
+
+class FapiResponseMode(StrEnum):
+    """How the OP returns the authorization response (``fapi_response_mode``)."""
+
+    PLAIN_RESPONSE = "plain_response"
+    JARM = "jarm"
+
+
+FAPI_SECURITY_PROFILE_PLAN = "fapi2-security-profile-final-client-test-plan"
+FAPI_MESSAGE_SIGNING_PLAN = "fapi2-message-signing-final-client-test-plan"
+FAPI_PLANS = frozenset({FAPI_SECURITY_PROFILE_PLAN, FAPI_MESSAGE_SIGNING_PLAN})
+
+
 @dataclass(frozen=True)
 class FapiClient:
-    """The two choices a FAPI 2.0 plan variant makes for the client."""
+    """The choices a FAPI 2.0 plan variant makes for the client.
+
+    The last two are Message Signing's; the Security Profile uses neither.
+    """
 
     client_auth: FapiClientAuth
     sender_constraint: FapiSenderConstraint
+    signed_request: bool = False
+    jarm: bool = False
 
     @property
     def presents_certificate(self) -> bool:
@@ -725,8 +749,6 @@ def drive_rp_authorize(
     test_name: str = "",
     profile: str = "",
     fapi_client: FapiClient | None = None,
-    jarm: bool = False,
-    signed_request: bool = False,
     refresh: bool = False,
     prompt: str | None = None,
     max_age: int | None = None,
@@ -744,8 +766,7 @@ def drive_rp_authorize(
     is where the RP puts the access token on the UserInfo request (RFC 6750
     §2.1, §2.2); unset, it uses the Authorization header. ``client_auth_method``
     is how the RP authenticates at the token endpoint of a plain code flow.
-    ``fapi_client`` makes it a FAPI 2.0 flow with that client authentication and
-    sender constraint.
+    ``fapi_client`` makes it a FAPI 2.0 flow with that client's choices.
 
     The RP will redirect to the conformance suite's OP, which handles
     the entire flow and redirects back to /callback. We just need to
@@ -768,8 +789,10 @@ def drive_rp_authorize(
         "skip_userinfo": str(skip_userinfo).lower(),
         "use_request_uri": str(use_request_uri).lower(),
         "fapi2": str(fapi_client is not None).lower(),
-        "jarm": str(jarm).lower(),
-        "signed_request": str(signed_request).lower(),
+        "jarm": str(fapi_client is not None and fapi_client.jarm).lower(),
+        "signed_request": str(
+            fapi_client is not None and fapi_client.signed_request
+        ).lower(),
         "refresh": str(refresh).lower(),
     }
     if fapi_client is not None:
@@ -946,14 +969,22 @@ def _fapi_client_registration(client: FapiClient, rp_base_url: str) -> dict:
     certificate it receives over TLS with the registered PEM ``certificate``
     (EnsureClientCertificateMatches), so a client that presents one for either
     purpose registers it. Only an mTLS sender constraint asks for
-    certificate-bound tokens (RFC 8705 §3.4).
+    certificate-bound tokens (RFC 8705 §3.4). An mTLS client that signs its
+    request adds the signing key to its ``jwks``: the suite verifies the request
+    object with a registered key (ValidateRequestObjectSignature).
     """
     method = {
         FapiClientAuth.PRIVATE_KEY_JWT: "private_key_jwt",
         FapiClientAuth.MTLS: "self_signed_tls_client_auth",
     }[client.client_auth]
+    jwks = _fetch_rp_jwks(rp_base_url, _REGISTERED_JWKS_PATHS[method])
+    if client.signed_request and client.client_auth is FapiClientAuth.MTLS:
+        signing_jwks = _fetch_rp_jwks(
+            rp_base_url, _REGISTERED_JWKS_PATHS["private_key_jwt"]
+        )
+        jwks = {"keys": [*jwks["keys"], *signing_jwks["keys"]]}
     registration: dict = {
-        "jwks": _fetch_rp_jwks(rp_base_url, _REGISTERED_JWKS_PATHS[method]),
+        "jwks": jwks,
         "token_endpoint_auth_method": method,
         # The RP requests the minimal ``openid`` scope; the suite requires
         # the registered client scope to match it exactly
@@ -974,6 +1005,11 @@ def _fapi_client_registration(client: FapiClient, rp_base_url: str) -> dict:
         )
     if client.sender_constraint is FapiSenderConstraint.MTLS:
         registration["tls_client_certificate_bound_access_tokens"] = True
+    if client.jarm:
+        # The alg the OP must sign the authorization response with: the one of
+        # its supplied signing key (_generate_server_signing_jwks), so the RP can
+        # verify the response.
+        registration["authorization_signed_response_alg"] = "ES256"
     return registration
 
 
@@ -1079,7 +1115,11 @@ def _parse_module_expectation(plan: str, name: str, raw: dict) -> ModuleExpectat
 def load_manifest(
     plan: str, path: Path = MANIFEST_PATH
 ) -> dict[str, ModuleExpectation]:
-    """Load the expected modules for ``plan`` from the manifest file."""
+    """Load the expected modules for ``plan`` from the manifest file.
+
+    A plan's entry lists its modules, or is the name of a plan that lists the
+    same modules with the same outcomes and reasons.
+    """
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
@@ -1088,11 +1128,20 @@ def load_manifest(
         raise ManifestError(f"manifest {path} must be an object")
     if plan not in data:
         raise ManifestError(f"no expected-module manifest for plan {plan!r}")
-    if not isinstance(data[plan], dict):
+    modules = data[plan]
+    if isinstance(modules, str):
+        named = modules
+        modules = data.get(named)
+        if not isinstance(modules, dict):
+            raise ManifestError(
+                f"manifest for plan {plan!r} names {named!r}, which lists no "
+                "modules itself"
+            )
+    if not isinstance(modules, dict):
         raise ManifestError(f"manifest for plan {plan!r} must be an object")
     return {
         name: _parse_module_expectation(plan, name, raw)
-        for name, raw in data[plan].items()
+        for name, raw in modules.items()
     }
 
 
@@ -1215,8 +1264,6 @@ def run_test_module(
     profile: str = "",
     dynamic: bool = False,
     fapi_client: FapiClient | None = None,
-    jarm: bool = False,
-    signed_request: bool = False,
     refresh: bool = False,
     prompt: str | None = None,
     max_age: int | None = None,
@@ -1359,8 +1406,6 @@ def run_test_module(
                 test_name=test_name,
                 profile=profile,
                 fapi_client=fapi_client,
-                jarm=jarm,
-                signed_request=signed_request,
                 prompt=prompt,
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
@@ -1381,8 +1426,6 @@ def run_test_module(
                 test_name=test_name,
                 profile=profile,
                 fapi_client=fapi_client,
-                jarm=jarm,
-                signed_request=signed_request,
                 prompt=prompt,
                 max_age=max_age,
                 id_token_signed_response_alg=id_token_signed_response_alg,
@@ -1402,8 +1445,6 @@ def run_test_module(
                 test_name=test_name,
                 profile=profile,
                 fapi_client=fapi_client,
-                jarm=jarm,
-                signed_request=signed_request,
                 refresh=refresh,
                 prompt=prompt,
                 max_age=max_age,
@@ -1489,8 +1530,6 @@ def run_plan(
     plan_name = config["plan_name"]
     variant = config["variant"]
     alias = config["alias"]
-    jarm = bool(config.get("jarm", False))
-    signed_request = bool(config.get("signed_request", False))
     refresh = bool(config.get("refresh", False))
     try:
         fapi_client = config_fapi_client(config)
@@ -1519,11 +1558,6 @@ def run_plan(
     server_jwks: dict | None = None
     if fapi_client is not None:
         client_overrides = _fapi_client_registration(fapi_client, rp_base_url)
-        if jarm:
-            # JARM: register the alg the OP must sign the authorization response
-            # with. It must match the OP's supplied signing key (ES256, see
-            # _generate_server_signing_jwks) so the RP can verify the response.
-            client_overrides["authorization_signed_response_alg"] = "ES256"
         # The FAPI 2.0 client plan requires the OP's own signing key set
         # (LoadServerJWKs); mint an ephemeral one for this run.
         server_jwks = _generate_server_signing_jwks()
@@ -1622,8 +1656,6 @@ def run_plan(
             profile=profile,
             dynamic=is_dynamic,
             fapi_client=fapi_client,
-            jarm=jarm,
-            signed_request=signed_request,
             refresh=refresh,
             prompt=prompt,
             max_age=max_age,
@@ -1678,17 +1710,45 @@ def _variant_choice[Choice: StrEnum](
 def config_fapi_client(config: dict) -> FapiClient | None:
     """The client a FAPI 2.0 plan drives, or ``None`` for any other plan.
 
-    Both choices are the plan variant's own, so the RP and the suite can never
-    be set to different ones. A variant that lacks a supported
-    ``client_auth_type`` or ``sender_constrain`` raises ``ValueError``: there is
-    no default.
+    ``plan_name`` alone makes it a FAPI 2.0 plan, and every choice is the plan
+    variant's own, so the RP and the suite can never be set to different ones. A
+    variant that lacks a supported value raises ``ValueError``: there is no
+    default. So does a setting that would have no effect: a Message Signing
+    choice on another plan, or a key that repeats what the variant says.
     """
-    if not config.get("fapi2"):
-        return None
+    for key in ("fapi2", "jarm", "signed_request"):
+        if key in config:
+            raise ValueError(
+                f"config '{key}' is not a setting: plan_name and variant decide "
+                "the FAPI flow"
+            )
     variant = config["variant"]
-    return FapiClient(
+    plan_name = config["plan_name"]
+    if plan_name != FAPI_MESSAGE_SIGNING_PLAN:
+        unused = [
+            key
+            for key in ("fapi_request_method", "fapi_response_mode")
+            if key in variant
+        ]
+        if unused:
+            raise ValueError(
+                f"config variant {', '.join(unused)}: only "
+                f"{FAPI_MESSAGE_SIGNING_PLAN} takes these"
+            )
+    if plan_name not in FAPI_PLANS:
+        return None
+    client = FapiClient(
         _variant_choice(variant, "client_auth_type", FapiClientAuth),
         _variant_choice(variant, "sender_constrain", FapiSenderConstraint),
+    )
+    if plan_name == FAPI_SECURITY_PROFILE_PLAN:
+        return client
+    request_method = _variant_choice(variant, "fapi_request_method", FapiRequestMethod)
+    response_mode = _variant_choice(variant, "fapi_response_mode", FapiResponseMode)
+    return replace(
+        client,
+        signed_request=request_method is FapiRequestMethod.SIGNED_NON_REPUDIATION,
+        jarm=response_mode is FapiResponseMode.JARM,
     )
 
 
@@ -1702,7 +1762,7 @@ def config_client_auth_method(config: dict, *, profile: str) -> str | None:
     dynamic flows authenticate with ``client_secret_basic`` only, so another
     method there raises ``ValueError``.
     """
-    if any(config.get(flag) for flag in ("fapi2", "jarm", "signed_request")):
+    if config["plan_name"] in FAPI_PLANS:
         return None
     method = config["variant"].get("client_auth_type")
     logout = profile in LOGOUT_PROFILES
@@ -2270,9 +2330,21 @@ def main() -> None:
             # FAPI 2.0 Security Profile RP plan (PAR + PKCE S256 +
             # private_key_jwt + DPoP-bound tokens + RFC 9207 iss)
             "fapi2-rp",
-            # FAPI 2.0 Message Signing RP plan (adds JARM signed authorization
-            # responses on top of the security profile)
+            # FAPI 2.0 Message Signing RP plan: signed requests and JARM
+            # responses, then each of them alone (-plain-response, -unsigned),
+            # for every client authentication and sender constraint (#1407)
             "fapi2-message-signing-rp",
+            "fapi2-message-signing-plain-response-rp",
+            "fapi2-message-signing-unsigned-rp",
+            "fapi2-message-signing-private-key-jwt-mtls-rp",
+            "fapi2-message-signing-private-key-jwt-mtls-plain-response-rp",
+            "fapi2-message-signing-private-key-jwt-mtls-unsigned-rp",
+            "fapi2-message-signing-mtls-dpop-rp",
+            "fapi2-message-signing-mtls-dpop-plain-response-rp",
+            "fapi2-message-signing-mtls-dpop-unsigned-rp",
+            "fapi2-message-signing-mtls-rp",
+            "fapi2-message-signing-mtls-plain-response-rp",
+            "fapi2-message-signing-mtls-unsigned-rp",
             # FAPI 2.0 Security Profile RP, mTLS variant (client_auth_type=mtls +
             # sender_constrain=mtls: cert-bound tokens over RFC 8705 mutual TLS)
             "fapi2-mtls-rp",

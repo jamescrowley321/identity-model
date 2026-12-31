@@ -10,9 +10,6 @@
     "fapi_response_mode": "jarm"
   },
   "alias": "py-identity-model-fapi2-message-signing-rp",
-  "fapi2": true,
-  "jarm": true,
-  "signed_request": true,
   "client": {
     "client_id": "conformance-rp"
   }

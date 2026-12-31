@@ -972,6 +972,165 @@
       "expect": "accept"
     }
   },
+  "fapi2-message-signing-plain-response-rp": "fapi2-rp",
+  "fapi2-message-signing-unsigned-rp": "fapi2-message-signing-rp",
+  "fapi2-message-signing-private-key-jwt-mtls-rp": "fapi2-message-signing-mtls-rp",
+  "fapi2-message-signing-private-key-jwt-mtls-plain-response-rp": "fapi2-mtls-rp",
+  "fapi2-message-signing-private-key-jwt-mtls-unsigned-rp": "fapi2-message-signing-mtls-rp",
+  "fapi2-message-signing-mtls-dpop-rp": "fapi2-message-signing-rp",
+  "fapi2-message-signing-mtls-dpop-plain-response-rp": "fapi2-rp",
+  "fapi2-message-signing-mtls-dpop-unsigned-rp": "fapi2-message-signing-rp",
+  "fapi2-message-signing-mtls-rp": {
+    "fapi2-security-profile-final-client-test-happy-path": {
+      "expect": "accept"
+    },
+    "fapi2-security-profile-final-client-test-discovery-issuer-mismatch": {
+      "expect": "reject",
+      "reasons": [
+        "issuer_mismatch"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-iss": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_issuer"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-aud": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_audience"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-secondary-aud": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_audience"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-null-alg": {
+      "expect": "reject",
+      "reasons": [
+        "alg_none"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-alternate-alg": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_algorithm"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-expired-exp": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_expiration"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-missing-exp": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_expiration"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-missing-aud": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_audience"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-missing-iss": {
+      "expect": "reject",
+      "reasons": [
+        "invalid_issuer"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-valid-aud-as-array": {
+      "expect": "accept"
+    },
+    "fapi2-security-profile-final-client-test-invalid-nonce": {
+      "expect": "reject",
+      "reasons": [
+        "nonce_mismatch"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-invalid-missing-nonce": {
+      "expect": "reject",
+      "reasons": [
+        "nonce_mismatch"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-authorization-response-with-invalid-state-fails": {
+      "expect": "reject",
+      "reasons": [
+        "state_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-authorization-response-with-invalid-missing-state-fails": {
+      "expect": "reject",
+      "reasons": [
+        "state_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-token-endpoint-response-without-expires_in": {
+      "expect": "accept"
+    },
+    "fapi2-security-profile-final-client-test-token-type-case-insensitivity": {
+      "expect": "accept"
+    },
+    "fapi2-security-profile-final-client-test-ensure-jarm-without-iss-fails": {
+      "expect": "reject",
+      "reasons": [
+        "jarm_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-jarm-with-invalid-iss-fails": {
+      "expect": "reject",
+      "reasons": [
+        "jarm_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-jarm-without-aud-fails": {
+      "expect": "reject",
+      "reasons": [
+        "jarm_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-jarm-with-invalid-aud-fails": {
+      "expect": "reject",
+      "reasons": [
+        "jarm_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-jarm-without-exp-fails": {
+      "expect": "reject",
+      "reasons": [
+        "jarm_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-jarm-with-expired-exp-fails": {
+      "expect": "reject",
+      "reasons": [
+        "jarm_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-jarm-with-invalid-sig-fails": {
+      "expect": "reject",
+      "reasons": [
+        "jarm_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-ensure-jarm-signature-is-not-none": {
+      "expect": "reject",
+      "reasons": [
+        "jarm_validation"
+      ]
+    },
+    "fapi2-security-profile-final-client-test-happy-path-no-mtls-endpoint-aliases": {
+      "expect": "accept"
+    }
+  },
+  "fapi2-message-signing-mtls-plain-response-rp": "fapi2-mtls-rp",
+  "fapi2-message-signing-mtls-unsigned-rp": "fapi2-message-signing-mtls-rp",
   "dynamic-rp": {
     "oidcc-client-test-discovery-webfinger-acct": {
       "expect": "none",
