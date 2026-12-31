@@ -2215,6 +2215,14 @@ says these "MUST NOT be included in Request Objects". 4.x signed them in.
 Send a request object by value (`request`) or by reference (`request_uri`) as
 an authorization request parameter, never as a claim.
 
+### `authorization_details` in a request object must be a list ([#220](https://github.com/jamescrowley321/identity-model/issues/220))
+
+`create_request_object` now has an `authorization_details` parameter
+([RFC 9396 §2](https://www.rfc-editor.org/rfc/rfc9396#section-2)) and checks it.
+In 4.x it was an extra claim, signed as given. A JSON string, an empty list or
+an entry without a string `type` now raises `InvalidArgumentError`. Pass the
+list of objects itself.
+
 ### The authorization URL `client_id` must match the request object ([#1124](https://github.com/jamescrowley321/identity-model/pull/1124))
 
 `build_jar_authorization_url` reads the request object's `client_id` claim

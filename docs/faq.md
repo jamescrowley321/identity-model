@@ -299,7 +299,9 @@ for detailed plans. Highlights:
 
 - Node/TypeScript library (the fourth language in the family)
 - Go and Rust parity with the full Python capability surface
-- Rich Authorization Requests (RFC 9396) and CIBA
+- The rest of Rich Authorization Requests (RFC 9396): token requests and typed
+  responses (the authorization request is supported)
+- CIBA
 
 ### Can I request a feature?
 

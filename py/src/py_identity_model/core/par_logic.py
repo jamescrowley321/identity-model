@@ -10,6 +10,7 @@ import httpx
 
 from ..logging_config import logger
 from ..logging_utils import redact_url
+from .authorization_details import serialize_authorization_details
 from .client_auth import apply_client_auth
 from .dpop import create_dpop_proof
 from .models import (
@@ -103,6 +104,11 @@ def _plain_params(request: PushedAuthorizationRequest) -> dict[str, str]:
         # JARM (JWT-Secured Authorization Response Mode): request a signed
         # authorization response, e.g. "jwt" / "query.jwt".
         params["response_mode"] = request.response_mode
+    if request.authorization_details is not None:
+        # RFC 9396 §2: one parameter holding the serialized JSON array.
+        params["authorization_details"] = serialize_authorization_details(
+            request.authorization_details
+        )
     return params
 
 

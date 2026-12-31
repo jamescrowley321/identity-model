@@ -21,12 +21,13 @@ from ..exceptions import (
     InvalidArgumentKind,
     SuccessfulResponseAccessError,
 )
+from .authorization_details import normalize_authorization_details
 from .client_auth_method import ClientAuthMethod
 from .token_binding import TokenBinding
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
 
     from .discovery_policy import DiscoveryPolicy
     from .dpop import DPoPKey
@@ -1276,6 +1277,13 @@ class PushedAuthorizationRequest(BaseRequest):
         response_mode: OAuth 2.0 ``response_mode`` to push (e.g. ``"jwt"`` /
             ``"query.jwt"`` for JWT-Secured Authorization Response Mode, JARM).
             Omitted from the pushed parameters when ``None``.
+        authorization_details: Rich Authorization Requests (RFC 9396): the
+            access to ask for, as a list of objects that each have a string
+            ``type``; the API behind that ``type`` defines the other members.
+            Pass the list itself, not a JSON string.  It is checked and copied
+            here, and sent as one JSON-encoded form field.  ``None`` sends no
+            parameter.  Left out of ``repr``, because details can name
+            accounts and amounts.
         client_auth_method: How to authenticate the client. ``None`` (default)
             picks by precedence: ``private_key_jwt``, then ``mtls``, then
             ``client_secret`` as HTTP Basic, else public. An explicit method
@@ -1299,6 +1307,18 @@ class PushedAuthorizationRequest(BaseRequest):
     mtls: MtlsClientAuth | None = None
     client_auth_method: ClientAuthMethod | None = None
     response_mode: str | None = None
+    # hash=False: the entries are dicts. Equality still compares them.
+    authorization_details: Sequence[Mapping[str, Any]] | None = field(
+        default=None, repr=False, hash=False
+    )
+
+    def __post_init__(self) -> None:
+        if self.authorization_details is not None:
+            object.__setattr__(
+                self,
+                "authorization_details",
+                normalize_authorization_details(self.authorization_details),
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1308,7 +1328,8 @@ class SignedPushedAuthorizationRequest(BaseRequest):
     RFC 9126 §3: the form carries only ``client_id``, ``request`` and client
     authentication.  Every authorization parameter (``redirect_uri``,
     ``scope``, ``response_type``, ``state``, ``nonce``, PKCE,
-    ``response_mode``) is a claim of the request object, so this type has no
+    ``response_mode``, ``authorization_details``) is a claim of the request
+    object, so this type has no
     fields for them.
 
     Attributes:

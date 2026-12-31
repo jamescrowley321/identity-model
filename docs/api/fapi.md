@@ -46,6 +46,13 @@ certificate-bound one passes none, and presents `profile.binding_certificate`
 wherever it uses the access token, for example as `UserInfoRequest.mtls`. A
 server that does not advertise the chosen binding is refused.
 
+### Fine-grained access
+
+Pass `authorization_details` (RFC 9396) to `pushed_authorization_request` with
+the details of that one request. It goes out as a form field, or as a claim of
+the request object when the profile has a `request_object_key`. See
+[PAR](par.md#rich-authorization-requests) for the format.
+
 ## Constants
 
 ::: py_identity_model.core.fapi.FAPI2_ALLOWED_SIGNING_ALGORITHMS
