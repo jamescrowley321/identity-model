@@ -1,0 +1,15 @@
+{
+  "plan_name": "fapi2-security-profile-final-client-test-plan",
+  "variant": {
+    "client_auth_type": "private_key_jwt",
+    "sender_constrain": "mtls",
+    "authorization_request_type": "simple",
+    "fapi_client_type": "oidc",
+    "fapi_profile": "plain_fapi"
+  },
+  "alias": "py-identity-model-fapi2-private-key-jwt-mtls-rp",
+  "fapi2": true,
+  "client": {
+    "client_id": "conformance-rp"
+  }
+}

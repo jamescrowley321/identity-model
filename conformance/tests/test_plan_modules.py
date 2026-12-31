@@ -178,9 +178,7 @@ def test_authorize_refuses_an_invalid_prompt_or_max_age(
     )
 
 
-@pytest.mark.parametrize(
-    "flag", ["use_request_uri", "fapi2", "jarm", "mtls", "signed_request"]
-)
+@pytest.mark.parametrize("flag", ["use_request_uri", "fapi2", "jarm", "signed_request"])
 def test_prompt_on_a_flow_that_cannot_carry_it_fails_loudly(flag: str) -> None:
     # Only the plain code-flow request carries prompt/max_age; the other flows
     # build their request elsewhere, so the RP refuses instead of dropping them.

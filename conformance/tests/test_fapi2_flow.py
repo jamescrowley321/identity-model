@@ -23,7 +23,13 @@ from fastapi.testclient import TestClient
 import httpx
 import jwt as pyjwt
 import respx
-from run_tests import ConformanceSuiteClient, drive_rp_authorize
+from run_tests import (
+    ConformanceSuiteClient,
+    FapiClient,
+    FapiClientAuth,
+    FapiSenderConstraint,
+    drive_rp_authorize,
+)
 
 from py_identity_model import (
     FAPI2_MAX_REQUEST_OBJECT_LIFETIME,
@@ -49,6 +55,10 @@ DISCO = {
     "token_endpoint_auth_signing_alg_values_supported": ["ES256"],
     "code_challenge_methods_supported": ["S256"],
     "dpop_signing_alg_values_supported": ["ES256"],
+}
+PRIVATE_KEY_JWT_DPOP = {
+    "fapi_client_auth": "private_key_jwt",
+    "fapi_sender_constraint": "dpop",
 }
 
 
@@ -102,7 +112,12 @@ def test_fapi2_authorize_pushes_par_with_dpop_and_private_key_jwt() -> None:
 
     resp = _client().get(
         "/authorize",
-        params={"issuer": ISSUER, "client_id": "conformance-rp", "fapi2": "true"},
+        params={
+            "issuer": ISSUER,
+            "client_id": "conformance-rp",
+            "fapi2": "true",
+            **PRIVATE_KEY_JWT_DPOP,
+        },
         follow_redirects=False,
     )
 
@@ -155,6 +170,7 @@ def test_fapi2_signed_request_pushes_only_request_object() -> None:
             "client_id": "conformance-rp",
             "jarm": "true",
             "signed_request": "true",
+            **PRIVATE_KEY_JWT_DPOP,
         },
         follow_redirects=False,
     )
@@ -202,7 +218,9 @@ def test_drive_rp_authorize_forwards_signed_request() -> None:
             client_id="conformance-rp",
             client_secret="",
             test_id="t1",
-            fapi2=True,
+            fapi_client=FapiClient(
+                FapiClientAuth.PRIVATE_KEY_JWT, FapiSenderConstraint.DPOP
+            ),
             signed_request=True,
         )
     assert route.calls.last.request.url.params["signed_request"] == "true"
@@ -221,6 +239,7 @@ def test_fapi2_authorize_rejects_op_without_par_endpoint() -> None:
             "client_id": "conformance-rp",
             "fapi2": "true",
             "test_id": "t-no-par",
+            **PRIVATE_KEY_JWT_DPOP,
         },
         follow_redirects=False,
     )

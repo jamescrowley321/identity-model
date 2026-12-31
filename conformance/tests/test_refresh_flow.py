@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from run_tests import drive_rp_authorize, load_manifest
 
 from py_identity_model import (
+    ClientAuthMethod,
     DiscoveryDocumentResponse,
     RefreshNonce,
     RefreshTokenResponse,
@@ -231,9 +232,9 @@ def test_refresh_without_an_access_token_fails_loudly(
     assert validate_spy == []
 
 
-@pytest.mark.parametrize("mtls", [False, True], ids=["shared-client", "mtls"])
+@pytest.mark.parametrize("method", [None, ClientAuthMethod.SELF_SIGNED_TLS_CLIENT_AUTH])
 def test_refresh_uses_the_session_client(
-    monkeypatch: pytest.MonkeyPatch, mtls: bool
+    monkeypatch: pytest.MonkeyPatch, method: ClientAuthMethod | None
 ) -> None:
     shared = harness_app._get_http_client()
     seen: list[object] = []
@@ -246,14 +247,16 @@ def test_refresh_uses_the_session_client(
 
     monkeypatch.setattr(harness_app, "refresh_token", _refresh)
     harness_app._refresh_tokens(
-        _session(mtls=mtls),
+        _session(client_auth_method=method),
         _disco(),
         {"refresh_token": "rt-1"},
         ORIGINAL_CLAIMS,
         shared,
     )
-    assert seen == [harness_app._client_for_session(_session(mtls=mtls), shared)]
-    assert seen == [None if mtls else shared]
+    assert seen == [
+        harness_app._client_for_session(_session(client_auth_method=method), shared)
+    ]
+    assert seen == [shared if method is None else None]
 
 
 def test_refresh_config_names_the_suite_plan() -> None:
@@ -330,7 +333,7 @@ def test_authorize_records_the_refresh_flag(value: str, expected: bool) -> None:
     assert session.refresh is expected
 
 
-@pytest.mark.parametrize("flag", ["fapi2", "jarm", "mtls", "signed_request"])
+@pytest.mark.parametrize("flag", ["fapi2", "jarm", "signed_request"])
 def test_refresh_with_a_fapi_profile_fails_loudly(flag: str) -> None:
     # The refresh request authenticates with the client secret only; a FAPI
     # 2.0 session (private_key_jwt + DPoP, or mTLS) would be refreshed with
@@ -351,7 +354,7 @@ def test_refresh_with_a_fapi_profile_fails_loudly(flag: str) -> None:
         assert mock.calls.call_count == 0
     detail = (
         "refresh=true supports client_secret authentication only, not "
-        "fapi2, jarm, mtls or signed_request"
+        "fapi2, jarm or signed_request"
     )
     assert (resp.status_code, resp.json()) == (
         httpx.codes.BAD_REQUEST,

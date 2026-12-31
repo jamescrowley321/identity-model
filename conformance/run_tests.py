@@ -284,6 +284,36 @@ _REGISTERED_JWKS_PATHS = {
 }
 
 
+class FapiClientAuth(StrEnum):
+    """How a FAPI 2.0 client authenticates (the suite's ``client_auth_type``)."""
+
+    PRIVATE_KEY_JWT = "private_key_jwt"
+    MTLS = "mtls"
+
+
+class FapiSenderConstraint(StrEnum):
+    """What a FAPI 2.0 client's tokens are bound to (``sender_constrain``)."""
+
+    DPOP = "dpop"
+    MTLS = "mtls"
+
+
+@dataclass(frozen=True)
+class FapiClient:
+    """The two choices a FAPI 2.0 plan variant makes for the client."""
+
+    client_auth: FapiClientAuth
+    sender_constraint: FapiSenderConstraint
+
+    @property
+    def presents_certificate(self) -> bool:
+        """Whether the client uses its certificate, for either purpose."""
+        return (
+            self.client_auth is FapiClientAuth.MTLS
+            or self.sender_constraint is FapiSenderConstraint.MTLS
+        )
+
+
 class ConformanceSuiteClient:
     """REST API client for the OIDF conformance suite."""
 
@@ -694,9 +724,8 @@ def drive_rp_authorize(
     use_request_uri: bool = False,
     test_name: str = "",
     profile: str = "",
-    fapi2: bool = False,
+    fapi_client: FapiClient | None = None,
     jarm: bool = False,
-    mtls: bool = False,
     signed_request: bool = False,
     refresh: bool = False,
     prompt: str | None = None,
@@ -715,6 +744,8 @@ def drive_rp_authorize(
     is where the RP puts the access token on the UserInfo request (RFC 6750
     §2.1, §2.2); unset, it uses the Authorization header. ``client_auth_method``
     is how the RP authenticates at the token endpoint of a plain code flow.
+    ``fapi_client`` makes it a FAPI 2.0 flow with that client authentication and
+    sender constraint.
 
     The RP will redirect to the conformance suite's OP, which handles
     the entire flow and redirects back to /callback. We just need to
@@ -736,12 +767,14 @@ def drive_rp_authorize(
         "use_pkce": str(use_pkce).lower(),
         "skip_userinfo": str(skip_userinfo).lower(),
         "use_request_uri": str(use_request_uri).lower(),
-        "fapi2": str(fapi2).lower(),
+        "fapi2": str(fapi_client is not None).lower(),
         "jarm": str(jarm).lower(),
-        "mtls": str(mtls).lower(),
         "signed_request": str(signed_request).lower(),
         "refresh": str(refresh).lower(),
     }
+    if fapi_client is not None:
+        params["fapi_client_auth"] = fapi_client.client_auth
+        params["fapi_sender_constraint"] = fapi_client.sender_constraint
     if prompt is not None:
         params["prompt"] = prompt
     if max_age is not None:
@@ -903,6 +936,45 @@ def _fetch_rp_jwks(rp_base_url: str, path: str = "/fapi2-jwks") -> dict:
         jwks = response.json()
     logger.info("Fetched RP JWKS from %s (%d key(s))", path, len(jwks.get("keys", [])))
     return jwks
+
+
+def _fapi_client_registration(client: FapiClient, rp_base_url: str) -> dict:
+    """The client a FAPI 2.0 plan registers with the suite.
+
+    The authentication method decides the ``jwks``: the assertion key (RFC 7523
+    §3), or the certificate as ``x5c`` (RFC 8705 §2.2). The suite compares the
+    certificate it receives over TLS with the registered PEM ``certificate``
+    (EnsureClientCertificateMatches), so a client that presents one for either
+    purpose registers it. Only an mTLS sender constraint asks for
+    certificate-bound tokens (RFC 8705 §3.4).
+    """
+    method = {
+        FapiClientAuth.PRIVATE_KEY_JWT: "private_key_jwt",
+        FapiClientAuth.MTLS: "self_signed_tls_client_auth",
+    }[client.client_auth]
+    registration: dict = {
+        "jwks": _fetch_rp_jwks(rp_base_url, _REGISTERED_JWKS_PATHS[method]),
+        "token_endpoint_auth_method": method,
+        # The RP requests the minimal ``openid`` scope; the suite requires
+        # the registered client scope to match it exactly
+        # (EnsureRequestedScopeIsEqualToConfiguredScope).
+        "scope": "openid",
+    }
+    if client.presents_certificate:
+        certificate_jwks = _fetch_rp_jwks(
+            rp_base_url, _REGISTERED_JWKS_PATHS["self_signed_tls_client_auth"]
+        )
+        [certificate_jwk] = certificate_jwks["keys"]
+        # RFC 7517 §4.7: the first x5c value is the key's own certificate.
+        x5c = certificate_jwk["x5c"][0]
+        registration["certificate"] = (
+            "-----BEGIN CERTIFICATE-----\n"
+            + "\n".join(textwrap.wrap(x5c, 64))
+            + "\n-----END CERTIFICATE-----\n"
+        )
+    if client.sender_constraint is FapiSenderConstraint.MTLS:
+        registration["tls_client_certificate_bound_access_tokens"] = True
+    return registration
 
 
 # Octets in a P-256 coordinate or private value (RFC 7518 §6.2.1.2, §6.2.2.1).
@@ -1142,9 +1214,8 @@ def run_test_module(
     expectation: ModuleExpectation,
     profile: str = "",
     dynamic: bool = False,
-    fapi2: bool = False,
+    fapi_client: FapiClient | None = None,
     jarm: bool = False,
-    mtls: bool = False,
     signed_request: bool = False,
     refresh: bool = False,
     prompt: str | None = None,
@@ -1287,9 +1358,8 @@ def run_test_module(
                 use_request_uri=use_request_uri,
                 test_name=test_name,
                 profile=profile,
-                fapi2=fapi2,
+                fapi_client=fapi_client,
                 jarm=jarm,
-                mtls=mtls,
                 signed_request=signed_request,
                 prompt=prompt,
                 max_age=max_age,
@@ -1310,9 +1380,8 @@ def run_test_module(
                 use_request_uri=use_request_uri,
                 test_name=test_name,
                 profile=profile,
-                fapi2=fapi2,
+                fapi_client=fapi_client,
                 jarm=jarm,
-                mtls=mtls,
                 signed_request=signed_request,
                 prompt=prompt,
                 max_age=max_age,
@@ -1332,9 +1401,8 @@ def run_test_module(
                 use_request_uri=use_request_uri,
                 test_name=test_name,
                 profile=profile,
-                fapi2=fapi2,
+                fapi_client=fapi_client,
                 jarm=jarm,
-                mtls=mtls,
                 signed_request=signed_request,
                 refresh=refresh,
                 prompt=prompt,
@@ -1421,12 +1489,11 @@ def run_plan(
     plan_name = config["plan_name"]
     variant = config["variant"]
     alias = config["alias"]
-    fapi2 = bool(config.get("fapi2", False))
     jarm = bool(config.get("jarm", False))
-    mtls = bool(config.get("mtls", False))
     signed_request = bool(config.get("signed_request", False))
     refresh = bool(config.get("refresh", False))
     try:
+        fapi_client = config_fapi_client(config)
         prompt, max_age = config_authorize_params(config, profile=profile)
         client_auth_method = config_client_auth_method(config, profile=profile)
     except ValueError as exc:
@@ -1450,36 +1517,8 @@ def run_plan(
         rebase_rp_urls(config.get("client"), rp_base_url), rp_public_url
     )
     server_jwks: dict | None = None
-    if fapi2:
-        if mtls:
-            # mTLS: register the RP's client certificate for
-            # self_signed_tls_client_auth and request cert-bound access tokens.
-            # The suite's EnsureClientCertificateMatches compares the presented
-            # TLS cert against a registered PEM ``certificate``, so supply that
-            # (reconstructed from the jwks x5c) alongside the jwks.
-            mtls_jwks = _fetch_rp_jwks(rp_base_url, "/fapi2-mtls-jwks")
-            x5c = mtls_jwks["keys"][0]["x5c"][0]
-            cert_pem = (
-                "-----BEGIN CERTIFICATE-----\n"
-                + "\n".join(textwrap.wrap(x5c, 64))
-                + "\n-----END CERTIFICATE-----\n"
-            )
-            client_overrides = {
-                "jwks": mtls_jwks,
-                "certificate": cert_pem,
-                "token_endpoint_auth_method": "self_signed_tls_client_auth",
-                "tls_client_certificate_bound_access_tokens": True,
-                "scope": "openid",
-            }
-        else:
-            client_overrides = {
-                "jwks": _fetch_rp_jwks(rp_base_url),
-                "token_endpoint_auth_method": "private_key_jwt",
-                # The RP requests the minimal ``openid`` scope; the suite requires
-                # the registered client scope to match it exactly
-                # (EnsureRequestedScopeIsEqualToConfiguredScope).
-                "scope": "openid",
-            }
+    if fapi_client is not None:
+        client_overrides = _fapi_client_registration(fapi_client, rp_base_url)
         if jarm:
             # JARM: register the alg the OP must sign the authorization response
             # with. It must match the OP's supplied signing key (ES256, see
@@ -1582,9 +1621,8 @@ def run_plan(
             expectation=manifest[test_name],
             profile=profile,
             dynamic=is_dynamic,
-            fapi2=fapi2,
+            fapi_client=fapi_client,
             jarm=jarm,
-            mtls=mtls,
             signed_request=signed_request,
             refresh=refresh,
             prompt=prompt,
@@ -1624,17 +1662,47 @@ def config_authorize_params(
     return prompt, max_age
 
 
+def _variant_choice[Choice: StrEnum](
+    variant: dict, key: str, choices: type[Choice]
+) -> Choice:
+    """The variant's ``key`` as a member of ``choices``, or ``ValueError``."""
+    value = variant.get(key)
+    try:
+        return choices(value)
+    except ValueError:
+        raise ValueError(
+            f"config variant {key} must be one of {', '.join(choices)}, got {value!r}"
+        ) from None
+
+
+def config_fapi_client(config: dict) -> FapiClient | None:
+    """The client a FAPI 2.0 plan drives, or ``None`` for any other plan.
+
+    Both choices are the plan variant's own, so the RP and the suite can never
+    be set to different ones. A variant that lacks a supported
+    ``client_auth_type`` or ``sender_constrain`` raises ``ValueError``: there is
+    no default.
+    """
+    if not config.get("fapi2"):
+        return None
+    variant = config["variant"]
+    return FapiClient(
+        _variant_choice(variant, "client_auth_type", FapiClientAuth),
+        _variant_choice(variant, "sender_constrain", FapiSenderConstraint),
+    )
+
+
 def config_client_auth_method(config: dict, *, profile: str) -> str | None:
     """The client authentication method the RP uses in a plain code flow.
 
     It is the plan variant's ``client_auth_type``, so the RP and the suite can
     never be set to different methods; the RP refuses one it does not implement.
     ``None`` when the variant names none, on a logout plan (its flow sends no
-    method), and on a FAPI 2.0 plan, whose own flags choose it. The logout and
+    method), and on a FAPI 2.0 plan (:func:`config_fapi_client`). The logout and
     dynamic flows authenticate with ``client_secret_basic`` only, so another
     method there raises ``ValueError``.
     """
-    if any(config.get(flag) for flag in ("fapi2", "jarm", "mtls", "signed_request")):
+    if any(config.get(flag) for flag in ("fapi2", "jarm", "signed_request")):
         return None
     method = config["variant"].get("client_auth_type")
     logout = profile in LOGOUT_PROFILES
@@ -2208,6 +2276,10 @@ def main() -> None:
             # FAPI 2.0 Security Profile RP, mTLS variant (client_auth_type=mtls +
             # sender_constrain=mtls: cert-bound tokens over RFC 8705 mutual TLS)
             "fapi2-mtls-rp",
+            # FAPI 2.0 Security Profile RP, client authentication and sender
+            # constraint of different kinds (#1142)
+            "fapi2-private-key-jwt-mtls-rp",
+            "fapi2-mtls-dpop-rp",
             # Refresh Token RP plan (oidcc-client-refreshtoken-test-plan): a
             # code flow, then a refresh whose ID Token must keep the original
             # iss/sub/aud (OIDC Core §12.2)

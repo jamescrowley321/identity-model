@@ -248,7 +248,7 @@ jobs:
         working-directory: conformance
         run: docker compose down -v
 
-  # FAPI 2.0 RP plans (security profile, mTLS variant, message signing). Own
+  # FAPI 2.0 RP plans (four security profile clients, message signing). Own
   # job so it runs in parallel with the basic trio rather than lengthening it.
   conformance-fapi2:
     runs-on: ubuntu-latest
@@ -329,6 +329,22 @@ jobs:
             --output conformance/results/fapi2-mtls-rp-latest.json \
             --verbose
 
+      - name: Run FAPI 2.0 private_key_jwt + mTLS-bound RP conformance tests
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan fapi2-private-key-jwt-mtls-rp \
+            --output conformance/results/fapi2-private-key-jwt-mtls-rp-latest.json \
+            --verbose
+
+      - name: Run FAPI 2.0 mTLS + DPoP RP conformance tests
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan fapi2-mtls-dpop-rp \
+            --output conformance/results/fapi2-mtls-dpop-rp-latest.json \
+            --verbose
+
       - name: Run FAPI 2.0 Message Signing RP conformance tests
         if: ${{ !cancelled() }}
         run: |
@@ -353,6 +369,8 @@ jobs:
           path: |
             conformance/results/fapi2-rp-latest.json
             conformance/results/fapi2-mtls-rp-latest.json
+            conformance/results/fapi2-private-key-jwt-mtls-rp-latest.json
+            conformance/results/fapi2-mtls-dpop-rp-latest.json
             conformance/results/fapi2-message-signing-rp-latest.json
             conformance/results/logs/
           retention-days: 30

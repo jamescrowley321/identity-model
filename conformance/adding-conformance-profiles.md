@@ -199,6 +199,7 @@ conformance-test HARNESS=<harness>` and the `conformance-harness (<harness>)` CI
 | `fapi2-rp` | PAR, `private_key_jwt` client authentication, DPoP-bound tokens, FAPI 2.0 checks |
 | `fapi2-message-signing-rp` | the above plus signed request objects (JAR) and JARM responses |
 | `fapi2-mtls-rp` | mutual-TLS client authentication and certificate-bound tokens against the suite's mTLS origin |
+| `fapi2-private-key-jwt-mtls-rp`, `fapi2-mtls-dpop-rp` | the client authentication and the sender constraint of the two plans above, chosen separately: `/authorize` gets them as `fapi_client_auth` and `fapi_sender_constraint` |
 | `dynamic-rp` | dynamic client registration and serving signed request objects at `request_uri` |
 | `rpinitiated-logout-rp`, `backchannel-logout-rp` | RP-initiated logout to `end_session_endpoint` and a back-channel logout endpoint |
 

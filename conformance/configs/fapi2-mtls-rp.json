@@ -9,7 +9,6 @@
   },
   "alias": "py-identity-model-fapi2-mtls-rp",
   "fapi2": true,
-  "mtls": true,
   "client": {
     "client_id": "conformance-rp"
   }

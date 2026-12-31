@@ -207,7 +207,7 @@ def test_a_key_the_library_refuses_stops_the_flow(alg: str, secret: str) -> None
     assert secret not in recorded["error"]
 
 
-@pytest.mark.parametrize("flag", ["fapi2", "jarm", "mtls", "signed_request"])
+@pytest.mark.parametrize("flag", ["fapi2", "jarm", "signed_request"])
 def test_a_fapi_flow_refuses_a_mac_algorithm(flag: str) -> None:
     # FAPI 2.0 allows PS256/ES256/EdDSA only (Security Profile §5.4.1), and its
     # session has no client secret: refuse rather than drop the algorithm.
