@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-import json
-from pathlib import Path
 
 import pytest
 import run_tests
@@ -37,25 +35,20 @@ class FakeSuite:
 RunFakePlan = Callable[[list[str], dict], list[dict]]
 
 
-def fake_plan_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RunFakePlan:
+def fake_plan_runner(monkeypatch: pytest.MonkeyPatch) -> RunFakePlan:
     """A function that runs ``modules`` with ``extra`` config keys.
 
     It returns the ``drive_rp_authorize`` arguments of each flow, in order.
     """
 
     def _run(modules: list[str], extra: dict) -> list[dict]:
-        config_path = tmp_path / "plan.json"
-        config_path.write_text(
-            json.dumps(
-                {
-                    "plan_name": "oidcc-client-test-plan",
-                    "variant": {},
-                    "alias": "a",
-                    "modules": modules,
-                    **extra,
-                }
-            )
-        )
+        config = {
+            "plan_name": "oidcc-client-test-plan",
+            "variant": {},
+            "alias": "a",
+            "modules": modules,
+            **extra,
+        }
         flows: list[dict] = []
 
         def _drive(**kwargs: object) -> list[str]:
@@ -76,7 +69,7 @@ def fake_plan_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RunFake
                 m: run_tests.ModuleExpectation(expect="accept") for m in modules
             },
         )
-        run_tests.run_plan(str(config_path), profile="comprehensive-rp")
+        run_tests.run_plan(config, "plan.json", profile="comprehensive-rp")
         return flows
 
     return _run

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from fapi_plans import FAPI_PLAN_CONFIGS
 import pytest
 from run_tests import (
     DEFAULT_PY_PLANS,
@@ -28,42 +29,10 @@ GO_RP_URL = "http://localhost:8890"
 HOSTED = "https://www.certification.openid.net/"
 LOCAL = "https://localhost.emobix.co.uk:8443"
 PUBLIC = "https://rp.example.com"
-OIDF_RP_PLANS = [
+OTHER_RP_PLANS = [
     "basic-rp",
     "form-post-basic-rp",
     "config-rp",
-    "fapi2-rp",
-    "fapi2-mtls-rp",
-    "fapi2-private-key-jwt-mtls-rp",
-    "fapi2-mtls-dpop-rp",
-    "fapi2-message-signing-rp",
-    "fapi2-message-signing-plain-response-rp",
-    "fapi2-message-signing-unsigned-rp",
-    "fapi2-message-signing-private-key-jwt-mtls-rp",
-    "fapi2-message-signing-private-key-jwt-mtls-plain-response-rp",
-    "fapi2-message-signing-private-key-jwt-mtls-unsigned-rp",
-    "fapi2-message-signing-mtls-dpop-rp",
-    "fapi2-message-signing-mtls-dpop-plain-response-rp",
-    "fapi2-message-signing-mtls-dpop-unsigned-rp",
-    "fapi2-message-signing-mtls-rp",
-    "fapi2-message-signing-mtls-plain-response-rp",
-    "fapi2-message-signing-mtls-unsigned-rp",
-    "fapi2-message-signing-rar-rp",
-    "fapi2-message-signing-rar-plain-response-rp",
-    "fapi2-message-signing-rar-unsigned-rp",
-    "fapi2-message-signing-rar-unsigned-plain-response-rp",
-    "fapi2-message-signing-private-key-jwt-mtls-rar-rp",
-    "fapi2-message-signing-private-key-jwt-mtls-rar-plain-response-rp",
-    "fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-rp",
-    "fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-plain-response-rp",
-    "fapi2-message-signing-mtls-dpop-rar-rp",
-    "fapi2-message-signing-mtls-dpop-rar-plain-response-rp",
-    "fapi2-message-signing-mtls-dpop-rar-unsigned-rp",
-    "fapi2-message-signing-mtls-dpop-rar-unsigned-plain-response-rp",
-    "fapi2-message-signing-mtls-rar-rp",
-    "fapi2-message-signing-mtls-rar-plain-response-rp",
-    "fapi2-message-signing-mtls-rar-unsigned-rp",
-    "fapi2-message-signing-mtls-rar-unsigned-plain-response-rp",
     "dynamic-rp",
     "rpinitiated-logout-rp",
     "backchannel-logout-rp",
@@ -98,7 +67,8 @@ def test_python_harness_keeps_existing_config_and_default_rp_url(tmp_path):
     )
 
     assert run == HarnessRun(
-        config_path=config_path,
+        config=PLAN_CONFIG,
+        config_source=str(config_path),
         manifest_plan="basic-rp",
         rp_base_url=RP_BASE_URL,
         rp_log_subdir=Path("basic-rp"),
@@ -111,14 +81,14 @@ def test_python_harness_keeps_existing_config_and_default_rp_url(tmp_path):
 def test_go_rust_harness_reads_prefixed_config_and_shared_manifest_key(
     tmp_path, harness, plan
 ):
-    config_path = _write(
-        tmp_path, f"{harness}-{plan}", {**PLAN_CONFIG, "rp_url": GO_RP_URL + "/"}
-    )
+    config = {**PLAN_CONFIG, "rp_url": GO_RP_URL + "/"}
+    config_path = _write(tmp_path, f"{harness}-{plan}", config)
 
     run = resolve_harness_run(harness, plan, config_dir=tmp_path, results_dir=tmp_path)
 
     assert run == HarnessRun(
-        config_path=config_path,
+        config=config,
+        config_source=str(config_path),
         manifest_plan=plan,
         rp_base_url=GO_RP_URL,
         rp_log_subdir=Path(harness, plan),
@@ -158,8 +128,11 @@ def test_go_harness_rejects_plan_outside_harness_plans(tmp_path, plan):
         resolve_harness_run(Harness.GO, plan, config_dir=tmp_path, results_dir=tmp_path)
 
 
-def test_harness_plans_are_every_manifest_plan_but_fastapi():
-    assert list(HARNESS_PLANS) == OIDF_RP_PLANS
+def test_harness_plans_are_every_plan_but_fastapi():
+    others = [p for p in HARNESS_PLANS if p not in FAPI_PLAN_CONFIGS]
+
+    assert others == OTHER_RP_PLANS
+    assert set(HARNESS_PLANS) == {*OTHER_RP_PLANS, *FAPI_PLAN_CONFIGS}
 
 
 def test_harness_plans_follow_the_manifest(tmp_path):
@@ -167,6 +140,13 @@ def test_harness_plans_follow_the_manifest(tmp_path):
     manifest.write_text(json.dumps({"b-rp": {}, "fastapi-b-rp": {}, "a-rp": {}}))
 
     assert harness_plans(manifest) == ("b-rp", "a-rp")
+
+
+def test_python_harness_builds_a_fapi_plan_without_a_config_file(tmp_path):
+    run = resolve_harness_run(Harness.PY, "fapi2-mtls-dpop-rp", config_dir=tmp_path)
+
+    assert run.config == FAPI_PLAN_CONFIGS["fapi2-mtls-dpop-rp"]
+    assert run.rp_base_url == RP_BASE_URL
 
 
 def test_unreadable_manifest_is_a_harness_error(tmp_path):
@@ -228,7 +208,7 @@ def test_python_default_plans_are_the_local_suite_ones():
 
 
 def test_python_runs_any_named_harness_plan():
-    assert resolve_plans(Harness.PY, ",".join(OIDF_RP_PLANS)) == OIDF_RP_PLANS
+    assert resolve_plans(Harness.PY, ",".join(HARNESS_PLANS)) == list(HARNESS_PLANS)
 
 
 @pytest.mark.parametrize("plan", ["fastapi-basic-rp", "no-such-rp"])

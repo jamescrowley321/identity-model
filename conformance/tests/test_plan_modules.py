@@ -13,7 +13,6 @@ with a ``login_required`` error the RP must handle.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -445,21 +444,16 @@ class _FakeSuite:
     ],
 )
 def test_run_plan_sends_the_config_prompt_and_max_age(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module: str, flows: int
+    monkeypatch: pytest.MonkeyPatch, module: str, flows: int
 ) -> None:
-    config_path = tmp_path / "plan.json"
-    config_path.write_text(
-        json.dumps(
-            {
-                "plan_name": "oidcc-client-test-plan",
-                "variant": {},
-                "alias": "a",
-                "modules": [module],
-                "prompt": "none",
-                "max_age": 0,
-            }
-        )
-    )
+    config = {
+        "plan_name": "oidcc-client-test-plan",
+        "variant": {},
+        "alias": "a",
+        "modules": [module],
+        "prompt": "none",
+        "max_age": 0,
+    }
     sent: list[tuple[object, object]] = []
 
     def _drive(**kwargs: object) -> list[str]:
@@ -478,23 +472,20 @@ def test_run_plan_sends_the_config_prompt_and_max_age(
         "load_manifest",
         lambda profile: {module: run_tests.ModuleExpectation(expect="accept")},
     )
-    run_tests.run_plan(str(config_path), profile="comprehensive-rp")
+    run_tests.run_plan(config, "plan.json", profile="comprehensive-rp")
     assert sent == [("none", 0)] * flows
 
 
 def test_run_plan_exits_on_a_malformed_max_age(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    config_path = tmp_path / "plan.json"
-    config_path.write_text(
-        json.dumps({"plan_name": "p", "variant": {}, "alias": "a", "max_age": "0"})
-    )
+    config = {"plan_name": "p", "variant": {}, "alias": "a", "max_age": "0"}
     monkeypatch.setattr(
         run_tests,
         "ConformanceSuiteClient",
         lambda *a, **k: pytest.fail("the suite must not be contacted"),
     )
     with pytest.raises(SystemExit) as exc:
-        run_tests.run_plan(str(config_path), profile="comprehensive-rp")
+        run_tests.run_plan(config, "plan.json", profile="comprehensive-rp")
     assert exc.value.code == 1
-    assert str(config_path) in caplog.text
+    assert "plan.json" in caplog.text

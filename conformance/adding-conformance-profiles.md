@@ -105,6 +105,8 @@ require it.
     "client": { "client_id": "…", "client_secret": "…" }
   }
   ```
+- FAPI 2.0 plans need no config file: add a client or an ending to the tables in
+  `conformance/fapi_plans.py`.
 - `run_tests.py --plan <profile>` loads `configs/<profile>.json` automatically —
   a standard plan needs **no runner code change**. If the plan needs behavior
   the generic driver doesn't have (new endpoints, a per-module setup hook), add

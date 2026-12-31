@@ -14,13 +14,14 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 import json
-from pathlib import Path
 import time
 from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import parse_qsl, urlsplit
 
 import app as harness_app
 from cryptography.hazmat.primitives.asymmetric import ec
+from fake_suite import FakeSuite
+from fapi_plans import FAPI_PLAN_CONFIGS
 from fastapi.testclient import TestClient
 import httpx
 import jwt
@@ -29,8 +30,6 @@ import pytest
 import respx
 import run_tests
 from run_tests import FapiClient, FapiClientAuth, FapiSenderConstraint
-
-from fake_suite import FakeSuite
 
 
 if TYPE_CHECKING:
@@ -939,10 +938,16 @@ MESSAGE_SIGNING_PREFIXES = {
 def test_the_fapi_plans_cover_each_combination(
     plan: str, pair: tuple[str, str], choices: dict[str, bool]
 ) -> None:
-    path = Path(run_tests.__file__).parent / "configs" / f"{plan}.json"
-    config = json.loads(path.read_text())
+    config = FAPI_PLAN_CONFIGS[plan]
     auth, constraint = pair
     assert run_tests.config_fapi_client(config) == FapiClient(
         FapiClientAuth(auth), FapiSenderConstraint(constraint), **choices
     )
     assert config["alias"] == f"py-identity-model-{plan}"
+
+
+def test_no_fapi_plan_is_left_out_of_the_combinations() -> None:
+    signing = [p for p in FAPI_PLAN_CONFIGS if p.startswith("fapi2-message-signing")]
+
+    assert set(FAPI_PLANS) == set(FAPI_PLAN_CONFIGS) - set(signing)
+    assert len(signing) == 7 * len(MESSAGE_SIGNING_PREFIXES)

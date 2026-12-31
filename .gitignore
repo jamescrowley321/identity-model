@@ -157,6 +157,10 @@ token_characterization_*.md
 .claude/review-*.patch
 .claude/pre-review-sha.txt
 
+# Local conformance results: CI keeps each run's as artifacts. The hosted
+# suite's results under hosted/ stay committed.
+conformance/results/*-latest.json
+
 # Conformance plan export zips, certification packages, and per-test RP logs
 # (binary evidence artifacts; preserved via CI upload-artifact and retained by
 # the OIDF portal, not committed). The parent-directory patterns matter because

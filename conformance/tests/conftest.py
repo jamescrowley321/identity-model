@@ -32,7 +32,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 
 @pytest.fixture
-def run_fake_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> "RunFakePlan":
+def run_fake_plan(monkeypatch: pytest.MonkeyPatch) -> "RunFakePlan":
     from fake_suite import fake_plan_runner
 
-    return fake_plan_runner(tmp_path, monkeypatch)
+    return fake_plan_runner(monkeypatch)
