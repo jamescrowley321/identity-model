@@ -1,0 +1,206 @@
+{
+  "plan": "fapi2-message-signing-private-key-jwt-mtls-rar-rp",
+  "harness": "py",
+  "plan_id": "yTf7WMAlhXQEE",
+  "suite_url": "https://localhost.emobix.co.uk:10043",
+  "results": [
+    {
+      "test": "fapi2-security-profile-final-client-test-happy-path",
+      "status": "PASSED",
+      "test_id": "zUJA3PFZK0309av",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=zUJA3PFZK0309av",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-discovery-issuer-mismatch",
+      "status": "PASSED",
+      "test_id": "btCDB5DiKWxemba",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=btCDB5DiKWxemba",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-iss",
+      "status": "PASSED",
+      "test_id": "Wnh3DoKQWFmjfqG",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=Wnh3DoKQWFmjfqG",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-aud",
+      "status": "PASSED",
+      "test_id": "5bN83Hx5bqMZ43A",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=5bN83Hx5bqMZ43A",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-secondary-aud",
+      "status": "PASSED",
+      "test_id": "xq4nylLbW3ZP0cI",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=xq4nylLbW3ZP0cI",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-null-alg",
+      "status": "PASSED",
+      "test_id": "EQHrt4FsIFcDTDy",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=EQHrt4FsIFcDTDy",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-alternate-alg",
+      "status": "PASSED",
+      "test_id": "xpcOW6Ai5cdmFZg",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=xpcOW6Ai5cdmFZg",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-expired-exp",
+      "status": "PASSED",
+      "test_id": "wNRPVCmpAzaEVnA",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=wNRPVCmpAzaEVnA",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-missing-exp",
+      "status": "PASSED",
+      "test_id": "VDKeBdaIMx6Q9Pl",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=VDKeBdaIMx6Q9Pl",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-missing-aud",
+      "status": "PASSED",
+      "test_id": "buvGLIKVqvtH16W",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=buvGLIKVqvtH16W",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-missing-iss",
+      "status": "PASSED",
+      "test_id": "NhZmaUQCBm3YeYB",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=NhZmaUQCBm3YeYB",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-valid-aud-as-array",
+      "status": "PASSED",
+      "test_id": "OfwQvqlo383Qq78",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=OfwQvqlo383Qq78",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-nonce",
+      "status": "PASSED",
+      "test_id": "8aPZZ4I0Kdsz5cB",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=8aPZZ4I0Kdsz5cB",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-invalid-missing-nonce",
+      "status": "PASSED",
+      "test_id": "t3oaBzgDw8DIMSD",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=t3oaBzgDw8DIMSD",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-authorization-response-with-invalid-state-fails",
+      "status": "PASSED",
+      "test_id": "lMRQFdCFnKiqDsJ",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=lMRQFdCFnKiqDsJ",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-authorization-response-with-invalid-missing-state-fails",
+      "status": "PASSED",
+      "test_id": "pt0gunePrfe1ldV",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=pt0gunePrfe1ldV",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-token-endpoint-response-without-expires_in",
+      "status": "PASSED",
+      "test_id": "Ztg49vYDhTMGcxu",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=Ztg49vYDhTMGcxu",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-token-type-case-insensitivity",
+      "status": "PASSED",
+      "test_id": "OrM1s0cwiFc8GZh",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=OrM1s0cwiFc8GZh",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-happy-path-no-mtls-endpoint-aliases",
+      "status": "PASSED",
+      "test_id": "PJeZseHxGJ6vd28",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=PJeZseHxGJ6vd28",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-jarm-without-iss-fails",
+      "status": "PASSED",
+      "test_id": "vCABk80Jsp2GjFY",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=vCABk80Jsp2GjFY",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-jarm-with-invalid-iss-fails",
+      "status": "PASSED",
+      "test_id": "GAkSOcrDwQWsXSY",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=GAkSOcrDwQWsXSY",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-jarm-without-aud-fails",
+      "status": "PASSED",
+      "test_id": "hIS2McWfsu5MR67",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=hIS2McWfsu5MR67",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-jarm-with-invalid-aud-fails",
+      "status": "PASSED",
+      "test_id": "Ut99dY551hN55dy",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=Ut99dY551hN55dy",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-jarm-without-exp-fails",
+      "status": "PASSED",
+      "test_id": "gAxBt10GlJcwhrd",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=gAxBt10GlJcwhrd",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-jarm-with-expired-exp-fails",
+      "status": "PASSED",
+      "test_id": "gMggDOhOyZZr1OF",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=gMggDOhOyZZr1OF",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-jarm-with-invalid-sig-fails",
+      "status": "PASSED",
+      "test_id": "qrDUBge6IZxLAUv",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=qrDUBge6IZxLAUv",
+      "detail": ""
+    },
+    {
+      "test": "fapi2-security-profile-final-client-test-ensure-jarm-signature-is-not-none",
+      "status": "PASSED",
+      "test_id": "gRhI4K3KPZE9Mva",
+      "log_url": "https://localhost.emobix.co.uk:10043/log-detail.html?log=gRhI4K3KPZE9Mva",
+      "detail": ""
+    }
+  ],
+  "summary": {
+    "total": 27,
+    "passed": 27,
+    "warning": 0,
+    "failed": 0,
+    "review": 0,
+    "skipped": 0
+  },
+  "all_passed": true
+}

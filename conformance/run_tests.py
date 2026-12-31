@@ -312,6 +312,17 @@ class FapiResponseMode(StrEnum):
     JARM = "jarm"
 
 
+class FapiRequestType(StrEnum):
+    """What the client asks for access with (``authorization_request_type``)."""
+
+    SIMPLE = "simple"
+    RAR = "rar"
+
+
+# The RFC 9396 type a ``rar`` plan supports and the RP asks for. The suite
+# compares only the type (EnsureEffectiveAuthorizationEndpointRequestContainsValidRAR).
+AUTHORIZATION_DETAILS_TYPE = "payment_initiation"
+
 FAPI_SECURITY_PROFILE_PLAN = "fapi2-security-profile-final-client-test-plan"
 FAPI_MESSAGE_SIGNING_PLAN = "fapi2-message-signing-final-client-test-plan"
 FAPI_PLANS = frozenset({FAPI_SECURITY_PROFILE_PLAN, FAPI_MESSAGE_SIGNING_PLAN})
@@ -321,13 +332,15 @@ FAPI_PLANS = frozenset({FAPI_SECURITY_PROFILE_PLAN, FAPI_MESSAGE_SIGNING_PLAN})
 class FapiClient:
     """The choices a FAPI 2.0 plan variant makes for the client.
 
-    The last two are Message Signing's; the Security Profile uses neither.
+    ``signed_request`` and ``jarm`` are Message Signing's; the Security Profile
+    uses neither. ``rar`` adds ``authorization_details`` to the request.
     """
 
     client_auth: FapiClientAuth
     sender_constraint: FapiSenderConstraint
     signed_request: bool = False
     jarm: bool = False
+    rar: bool = False
 
     @property
     def presents_certificate(self) -> bool:
@@ -384,6 +397,9 @@ class ConformanceSuiteClient:
         FAPI 2.0 client plan's ``LoadServerJWKs`` step (the certified OIDC-client
         plans auto-generate theirs, so they pass ``None``).
 
+        A variant with ``authorization_request_type=rar`` gets the ``resource``
+        block that names the supported ``authorization_details`` type.
+
         Returns the plan response including plan ID and list of test modules.
         """
         # Build the plan configuration
@@ -410,6 +426,10 @@ class ConformanceSuiteClient:
                 "client_secret": "conformance-rp-2-secret",
             },
         }
+        if variant.get("authorization_request_type") == FapiRequestType.RAR:
+            plan_config["resource"] = {
+                "authorization_details_types_supported": [AUTHORIZATION_DETAILS_TYPE]
+            }
 
         # Variant is a single JSON-encoded query parameter (per official conformance.py)
         params: dict[str, str] = {"planName": plan_name}
@@ -798,6 +818,8 @@ def drive_rp_authorize(
     if fapi_client is not None:
         params["fapi_client_auth"] = fapi_client.client_auth
         params["fapi_sender_constraint"] = fapi_client.sender_constraint
+        if fapi_client.rar:
+            params["authorization_details_type"] = AUTHORIZATION_DETAILS_TYPE
     if prompt is not None:
         params["prompt"] = prompt
     if max_age is not None:
@@ -1714,9 +1736,10 @@ def config_fapi_client(config: dict) -> FapiClient | None:
     variant's own, so the RP and the suite can never be set to different ones. A
     variant that lacks a supported value raises ``ValueError``: there is no
     default. So does a setting that would have no effect: a Message Signing
-    choice on another plan, or a key that repeats what the variant says.
+    choice on another plan, a request type on a plan that is not FAPI 2.0, or a
+    key for something the variant decides.
     """
-    for key in ("fapi2", "jarm", "signed_request"):
+    for key in ("fapi2", "jarm", "signed_request", "resource"):
         if key in config:
             raise ValueError(
                 f"config '{key}' is not a setting: plan_name and variant decide "
@@ -1736,10 +1759,17 @@ def config_fapi_client(config: dict) -> FapiClient | None:
                 f"{FAPI_MESSAGE_SIGNING_PLAN} takes these"
             )
     if plan_name not in FAPI_PLANS:
+        if "authorization_request_type" in variant:
+            raise ValueError(
+                "config variant authorization_request_type: only FAPI 2.0 plans "
+                "take this"
+            )
         return None
     client = FapiClient(
         _variant_choice(variant, "client_auth_type", FapiClientAuth),
         _variant_choice(variant, "sender_constrain", FapiSenderConstraint),
+        rar=_variant_choice(variant, "authorization_request_type", FapiRequestType)
+        is FapiRequestType.RAR,
     )
     if plan_name == FAPI_SECURITY_PROFILE_PLAN:
         return client
@@ -2345,6 +2375,24 @@ def main() -> None:
             "fapi2-message-signing-mtls-rp",
             "fapi2-message-signing-mtls-plain-response-rp",
             "fapi2-message-signing-mtls-unsigned-rp",
+            # The same with authorization_details in the request (RFC 9396), and
+            # with neither signing nor JARM too (#1408)
+            "fapi2-message-signing-rar-rp",
+            "fapi2-message-signing-rar-plain-response-rp",
+            "fapi2-message-signing-rar-unsigned-rp",
+            "fapi2-message-signing-rar-unsigned-plain-response-rp",
+            "fapi2-message-signing-private-key-jwt-mtls-rar-rp",
+            "fapi2-message-signing-private-key-jwt-mtls-rar-plain-response-rp",
+            "fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-rp",
+            "fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-plain-response-rp",
+            "fapi2-message-signing-mtls-dpop-rar-rp",
+            "fapi2-message-signing-mtls-dpop-rar-plain-response-rp",
+            "fapi2-message-signing-mtls-dpop-rar-unsigned-rp",
+            "fapi2-message-signing-mtls-dpop-rar-unsigned-plain-response-rp",
+            "fapi2-message-signing-mtls-rar-rp",
+            "fapi2-message-signing-mtls-rar-plain-response-rp",
+            "fapi2-message-signing-mtls-rar-unsigned-rp",
+            "fapi2-message-signing-mtls-rar-unsigned-plain-response-rp",
             # FAPI 2.0 Security Profile RP, mTLS variant (client_auth_type=mtls +
             # sender_constrain=mtls: cert-bound tokens over RFC 8705 mutual TLS)
             "fapi2-mtls-rp",

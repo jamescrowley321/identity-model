@@ -1,0 +1,16 @@
+{
+  "plan_name": "fapi2-message-signing-final-client-test-plan",
+  "variant": {
+    "client_auth_type": "mtls",
+    "sender_constrain": "mtls",
+    "authorization_request_type": "rar",
+    "fapi_request_method": "unsigned",
+    "fapi_client_type": "oidc",
+    "fapi_profile": "plain_fapi",
+    "fapi_response_mode": "plain_response"
+  },
+  "alias": "py-identity-model-fapi2-message-signing-mtls-rar-unsigned-plain-response-rp",
+  "client": {
+    "client_id": "conformance-rp"
+  }
+}

@@ -374,7 +374,8 @@ jobs:
 
   # FAPI 2.0 Message Signing RP plans, one leg per client authentication and
   # sender constraint. Each leg runs a signed request with a JARM response, then
-  # each of them alone.
+  # each of them alone. The rar legs do the same with authorization_details in
+  # the request (RFC 9396), then run neither: no Security Profile plan uses rar.
   conformance-fapi2-message-signing:
     name: conformance-fapi2-message-signing (${{ matrix.client }})
     runs-on: ubuntu-latest
@@ -391,6 +392,18 @@ jobs:
             plan_prefix: fapi2-message-signing-mtls-dpop
           - client: mtls + mtls
             plan_prefix: fapi2-message-signing-mtls
+          - client: private_key_jwt + dpop, rar
+            plan_prefix: fapi2-message-signing-rar
+            rar: true
+          - client: private_key_jwt + mtls, rar
+            plan_prefix: fapi2-message-signing-private-key-jwt-mtls-rar
+            rar: true
+          - client: mtls + dpop, rar
+            plan_prefix: fapi2-message-signing-mtls-dpop-rar
+            rar: true
+          - client: mtls + mtls, rar
+            plan_prefix: fapi2-message-signing-mtls-rar
+            rar: true
     env:
       PLAN_PREFIX: ${{ matrix.plan_prefix }}
 
@@ -477,6 +490,14 @@ jobs:
             --output "conformance/results/$PLAN_PREFIX-unsigned-rp-latest.json" \
             --verbose
 
+      - name: Run FAPI 2.0 Message Signing RP conformance tests (unsigned request, plain response)
+        if: ${{ !cancelled() && matrix.rar }}
+        run: |
+          python conformance/run_tests.py \
+            --plan "$PLAN_PREFIX-unsigned-plain-response-rp" \
+            --output "conformance/results/$PLAN_PREFIX-unsigned-plain-response-rp-latest.json" \
+            --verbose
+
       - name: Collect suite and harness logs
         if: always()
         run: |
@@ -494,6 +515,7 @@ jobs:
             conformance/results/${{ matrix.plan_prefix }}-rp-latest.json
             conformance/results/${{ matrix.plan_prefix }}-plain-response-rp-latest.json
             conformance/results/${{ matrix.plan_prefix }}-unsigned-rp-latest.json
+            ${{ matrix.rar && format('conformance/results/{0}-unsigned-plain-response-rp-latest.json', matrix.plan_prefix) || '' }}
             conformance/results/logs/
           retention-days: 30
 

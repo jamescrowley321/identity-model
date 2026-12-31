@@ -1,4 +1,4 @@
-"""Tests for a FAPI 2.0 client's variant choices (#1142, #1407).
+"""Tests for a FAPI 2.0 client's variant choices (#1142, #1407, #1408).
 
 The suite sets ``client_auth_type`` and ``sender_constrain`` apart. Which
 requests must present the client certificate follows from both (suite
@@ -6,6 +6,8 @@ requests must present the client certificate follows from both (suite
 token endpoint when it authenticates the client or binds the token, and the
 resource endpoints when it binds the token. The Message Signing plan also sets
 ``fapi_request_method`` and ``fapi_response_mode``, apart from both.
+``authorization_request_type`` decides whether the request carries
+``authorization_details`` (RFC 9396).
 """
 
 from __future__ import annotations
@@ -302,6 +304,50 @@ def test_the_request_method_and_response_mode_are_independent_of_the_client(
     assert (request["state"], session.jarm) == (session.state, jarm)
 
 
+@pytest.mark.parametrize("details_type", ["payment_initiation", None])
+@pytest.mark.parametrize("signed", [True, False])
+@pytest.mark.parametrize(("auth", "constraint"), PAIRS)
+@respx.mock
+def test_the_rp_pushes_authorization_details_of_the_type_it_is_given(
+    auth: str, constraint: str, signed: bool, details_type: str | None
+) -> None:
+    _mock_discovery()
+    par = respx.post(path="/par").mock(
+        return_value=httpx.Response(
+            201, json={"request_uri": REQUEST_URI, "expires_in": 60}
+        )
+    )
+    response = TestClient(harness_app.app).get(
+        "/authorize",
+        params={
+            "issuer": ISSUER,
+            "client_id": CLIENT_ID,
+            "signed_request": str(signed).lower(),
+            **_params(auth, constraint),
+            **({"authorization_details_type": details_type} if details_type else {}),
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == httpx.codes.FOUND, response.text
+    form = dict(parse_qsl(par.calls.last.request.content.decode()))
+    expected = [
+        {
+            "type": "payment_initiation",
+            "actions": ["initiate"],
+            "instructedAmount": {"currency": "EUR", "amount": "123.50"},
+        }
+    ]
+    if signed:
+        # RFC 9101 §4: a JSON array in the request object, not a string.
+        assert "authorization_details" not in form
+        claims = jwt.decode(form["request"], options={"verify_signature": False})
+        details = claims.get("authorization_details")
+    else:
+        # RFC 9396 §2: a form parameter holds the array as JSON text.
+        details = json.loads(form.get("authorization_details", "null"))
+    assert details == (expected if details_type else None)
+
+
 def test_the_rps_two_keys_have_different_kids() -> None:
     # A signing mTLS client registers both in one set.
     client = TestClient(harness_app.app)
@@ -454,6 +500,15 @@ def test_a_client_without_a_certificate_refuses_the_mtls_origin() -> None:
             "fapi_client_auth and fapi_sender_constraint are used only with "
             "fapi2, jarm or signed_request",
         ),
+        (
+            {"authorization_details_type": "payment_initiation"},
+            "authorization_details_type is used only with fapi2, jarm or "
+            "signed_request",
+        ),
+        (
+            {**_params("mtls", "dpop"), "authorization_details_type": ""},
+            "authorization_details_type must not be empty",
+        ),
     ],
 )
 def test_the_rp_refuses_a_missing_unknown_or_unused_choice(
@@ -541,7 +596,11 @@ def test_run_plan_registers_and_drives_the_variants_client(
         ["fapi2-security-profile-final-client-test-happy-path"],
         {
             "plan_name": SECURITY_PROFILE,
-            "variant": {"client_auth_type": auth, "sender_constrain": constraint},
+            "variant": {
+                "client_auth_type": auth,
+                "sender_constrain": constraint,
+                "authorization_request_type": "simple",
+            },
         },
     )
     assert registered == [{**client, "scope": "openid"}]
@@ -593,6 +652,7 @@ def test_run_plan_registers_what_message_signing_needs(
             "variant": {
                 "client_auth_type": auth,
                 "sender_constrain": "dpop",
+                "authorization_request_type": "simple",
                 "fapi_request_method": request_method,
                 "fapi_response_mode": response_mode,
             },
@@ -607,7 +667,58 @@ def test_run_plan_registers_what_message_signing_needs(
     )
 
 
-PAIR = {"client_auth_type": "mtls", "sender_constrain": "dpop"}
+@pytest.mark.parametrize(("request_type", "rar"), [("simple", False), ("rar", True)])
+@pytest.mark.parametrize("plan_name", [SECURITY_PROFILE, MESSAGE_SIGNING])
+def test_run_plan_drives_the_variants_request_type(
+    run_fake_plan: RunFakePlan,
+    registered: list[dict],
+    plan_name: str,
+    request_type: str,
+    rar: bool,
+) -> None:
+    signing = SIGNED_JARM if plan_name == MESSAGE_SIGNING else {}
+    [flow] = run_fake_plan(
+        ["m"],
+        {
+            "plan_name": plan_name,
+            "variant": {**PAIR, **signing, "authorization_request_type": request_type},
+        },
+    )
+    assert flow["fapi_client"].rar is rar
+
+
+@pytest.mark.parametrize(
+    ("variant", "resource"),
+    [
+        # AddSupportedAuthorizationTypesToServerConfiguration publishes the value
+        # as it is, and RFC 9396 §10 makes it an array.
+        (
+            {"authorization_request_type": "rar"},
+            {"authorization_details_types_supported": ["payment_initiation"]},
+        ),
+        ({"authorization_request_type": "simple"}, None),
+        ({}, None),
+    ],
+)
+@respx.mock
+def test_only_a_rar_plan_tells_the_suite_the_type(
+    variant: dict, resource: dict | None
+) -> None:
+    route = respx.post("https://suite.test/api/plan").mock(
+        return_value=httpx.Response(201, json={"id": "p-1"})
+    )
+    run_tests.ConformanceSuiteClient("https://suite.test").create_plan(
+        MESSAGE_SIGNING, variant, "a"
+    )
+    assert json.loads(route.calls.last.request.content).get("resource") == resource
+
+
+PAIR = {
+    "client_auth_type": "mtls",
+    "sender_constrain": "dpop",
+    "authorization_request_type": "simple",
+}
+WITHOUT_REQUEST_TYPE = {"client_auth_type": "mtls", "sender_constrain": "dpop"}
 SIGNED_JARM = {
     "fapi_request_method": "signed_non_repudiation",
     "fapi_response_mode": "jarm",
@@ -682,6 +793,28 @@ SIGNED_JARM = {
             "config variant fapi_response_mode must be one of plain_response, jarm, "
             "got 'jwt'",
         ),
+        *(
+            (
+                {"plan_name": plan_name, "variant": {**variant, **signing}},
+                "config variant authorization_request_type must be one of simple, "
+                f"rar, got {value!r}",
+            )
+            for plan_name, signing in (
+                (SECURITY_PROFILE, {}),
+                (MESSAGE_SIGNING, SIGNED_JARM),
+            )
+            for variant, value in (
+                (WITHOUT_REQUEST_TYPE, None),
+                ({**PAIR, "authorization_request_type": "RAR"}, "RAR"),
+            )
+        ),
+        (
+            {
+                "plan_name": "oidcc-client-test-plan",
+                "variant": {"authorization_request_type": "rar"},
+            },
+            "config variant authorization_request_type: only FAPI 2.0 plans take this",
+        ),
         (
             {"plan_name": SECURITY_PROFILE, "variant": {**PAIR, **SIGNED_JARM}},
             "config variant fapi_request_method, fapi_response_mode: only "
@@ -705,7 +838,7 @@ SIGNED_JARM = {
                 "the FAPI flow",
             )
             for plan_name in (MESSAGE_SIGNING, "oidcc-client-test-plan")
-            for key in ("fapi2", "jarm", "signed_request")
+            for key in ("fapi2", "jarm", "signed_request", "resource")
         ),
     ],
 )
@@ -727,19 +860,23 @@ def test_run_plan_refuses_a_config_it_cannot_run(
     [
         (
             FapiClient(FapiClientAuth.MTLS, FapiSenderConstraint.DPOP),
-            ("true", "mtls", "dpop", "false", "false"),
+            ("true", "mtls", "dpop", "false", "false", None),
         ),
         (
             FapiClient(
                 FapiClientAuth.MTLS, FapiSenderConstraint.DPOP, signed_request=True
             ),
-            ("true", "mtls", "dpop", "true", "false"),
+            ("true", "mtls", "dpop", "true", "false", None),
         ),
         (
             FapiClient(FapiClientAuth.MTLS, FapiSenderConstraint.DPOP, jarm=True),
-            ("true", "mtls", "dpop", "false", "true"),
+            ("true", "mtls", "dpop", "false", "true", None),
         ),
-        (None, ("false", None, None, "false", "false")),
+        (
+            FapiClient(FapiClientAuth.MTLS, FapiSenderConstraint.DPOP, rar=True),
+            ("true", "mtls", "dpop", "false", "false", "payment_initiation"),
+        ),
+        (None, ("false", None, None, "false", "false", None)),
     ],
 )
 @respx.mock
@@ -762,6 +899,7 @@ def test_the_runner_sends_every_choice(
         params.get("fapi_sender_constraint"),
         params["signed_request"],
         params["jarm"],
+        params.get("authorization_details_type"),
     ) == expected
 
 
@@ -790,6 +928,10 @@ MESSAGE_SIGNING_PREFIXES = {
                 ("", {"signed_request": True, "jarm": True}),
                 ("-plain-response", {"signed_request": True}),
                 ("-unsigned", {"jarm": True}),
+                ("-rar", {"signed_request": True, "jarm": True, "rar": True}),
+                ("-rar-plain-response", {"signed_request": True, "rar": True}),
+                ("-rar-unsigned", {"jarm": True, "rar": True}),
+                ("-rar-unsigned-plain-response", {"rar": True}),
             )
         ),
     ],

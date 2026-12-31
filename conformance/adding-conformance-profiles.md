@@ -198,6 +198,7 @@ conformance-test HARNESS=<harness>` and the `conformance-harness (<harness>)` CI
 | `basic-rp`, `config-rp`, `form-post-basic-rp` | the routes in "Harness protocol" below |
 | `fapi2-rp` | PAR, `private_key_jwt` client authentication, DPoP-bound tokens, FAPI 2.0 checks |
 | `fapi2-message-signing-*` | a FAPI 2.0 client as in the rows around this one, plus signed request objects (JAR), JARM responses, or both: `/authorize` gets them as `signed_request` and `jarm` |
+| `fapi2-message-signing-*rar*` | the same, plus `authorization_details` (RFC 9396) with one object of the type `/authorize` gets as `authorization_details_type` |
 | `fapi2-mtls-rp` | mutual-TLS client authentication and certificate-bound tokens against the suite's mTLS origin |
 | `fapi2-private-key-jwt-mtls-rp`, `fapi2-mtls-dpop-rp` | the client authentication and the sender constraint of the two plans above, chosen separately: `/authorize` gets them as `fapi_client_auth` and `fapi_sender_constraint` |
 | `dynamic-rp` | dynamic client registration and serving signed request objects at `request_uri` |

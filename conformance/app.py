@@ -314,12 +314,25 @@ class FapiClient:
 
 
 def _fapi_client_error(
-    client_auth: str | None, sender_constraint: str | None, *, fapi_flow: bool
+    client_auth: str | None,
+    sender_constraint: str | None,
+    authorization_details_type: str | None,
+    *,
+    fapi_flow: bool,
 ) -> str | None:
     """Why the flow cannot use these choices, or ``None`` when it can.
 
-    A FAPI 2.0 flow needs a known value for both; another flow would drop them.
+    A FAPI 2.0 flow needs a known value for the first two; another flow would
+    drop all three.
     """
+    if authorization_details_type is not None:
+        if not fapi_flow:
+            return (
+                "authorization_details_type is used only with fapi2, jarm or "
+                "signed_request"
+            )
+        if not authorization_details_type:
+            return "authorization_details_type must not be empty"
     if not fapi_flow:
         if client_auth is None and sender_constraint is None:
             return None
@@ -895,6 +908,11 @@ def authorize(
         description="What binds the FAPI 2.0 client's tokens: dpop (RFC 9449) or "
         "mtls (the client certificate, RFC 8705 §3). Required for a FAPI 2.0 flow",
     ),
+    authorization_details_type: str | None = Query(
+        None,
+        description="Push authorization_details (RFC 9396) with one object of "
+        "this type; suite variant authorization_request_type=rar. FAPI 2.0 only",
+    ),
     jarm: str = Query(
         "false",
         description=(
@@ -1050,7 +1068,10 @@ def authorize(
             )
 
     fapi_client_error = _fapi_client_error(
-        fapi_client_auth, fapi_sender_constraint, fapi_flow=fapi_flow
+        fapi_client_auth,
+        fapi_sender_constraint,
+        authorization_details_type,
+        fapi_flow=fapi_flow,
     )
     if fapi_client_error is not None:
         return _fapi2_rejected(
@@ -1160,6 +1181,7 @@ def authorize(
             skip_userinfo=skip_userinfo.lower() == "true",
             jarm=jarm.lower() == "true",
             signed_request=signed_request.lower() == "true",
+            authorization_details_type=authorization_details_type,
             http_client=http_client,
         )
 
@@ -1362,6 +1384,7 @@ def _authorize_fapi2(
     http_client: HTTPClient,
     jarm: bool = False,
     signed_request: bool = False,
+    authorization_details_type: str | None = None,
 ) -> RedirectResponse | JSONResponse:
     """Drive the FAPI 2.0 authorization request via PAR.
 
@@ -1377,6 +1400,7 @@ def _authorize_fapi2(
     with the ``/fapi2-jwks`` key; an mTLS client registers that key beside its
     ``/fapi2-mtls-jwks`` certificate key. ``jarm`` asks for a signed
     authorization response, with or without a signed request.
+    ``authorization_details_type`` adds one RFC 9396 object of that type.
     """
     redirect_uri = f"{RP_BASE_URL}/callback"
     try:
@@ -1425,6 +1449,17 @@ def _authorize_fapi2(
             nonce=nonce,
             code_challenge=code_challenge,
             dpop_key=dpop_key,
+            authorization_details=(
+                [
+                    {
+                        "type": authorization_details_type,
+                        "actions": ["initiate"],
+                        "instructedAmount": {"currency": "EUR", "amount": "123.50"},
+                    }
+                ]
+                if authorization_details_type is not None
+                else None
+            ),
         ),
         # The certificate goes to PAR only when it authenticates the client; the
         # library then builds the client itself (see _client_for_session).
