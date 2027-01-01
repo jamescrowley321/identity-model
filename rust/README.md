@@ -1,12 +1,13 @@
 # identity-model (Rust)
 
 A native Rust library for OpenID Connect and OAuth 2.0 clients: discovery,
-JWKS retrieval and key resolution, JWT validation, and the token and UserInfo
-endpoints.
+JWKS retrieval and key resolution, JWT and ID token validation, DPoP proofs, and
+the token, introspection, revocation, and UserInfo endpoints.
 
 - **Crate:** [`rs-identity-model`](https://crates.io/crates/rs-identity-model) on crates.io
 - **Edition:** 2024 · **MSRV:** 1.96
 - **Install:** `cargo add rs-identity-model`
+- **Reference:** [docs.rs](https://docs.rs/rs-identity-model)
 
 ## Module Layout
 
@@ -17,6 +18,7 @@ endpoints.
 | `jwt` | JWT signature + claims validation, ID token validation, plus injectable/composable claims validators | RFC 7519 / 7515, OIDC Core 1.0 §3.1.3.7 |
 | `token` | Client credentials, auth code, PKCE, token exchange | RFC 6749 / 7636 / 8693 |
 | `introspection` | Token introspection client | RFC 7662 |
+| `revocation` | Token revocation client | RFC 7009 |
 | `dpop` | DPoP key pairs, proof generation, proof verification | RFC 9449, RFC 7638 |
 | `userinfo` | UserInfo endpoint client | OIDC Core 1.0 §5.3 |
 | `error` | `IdentityError` — the crate error type | — |

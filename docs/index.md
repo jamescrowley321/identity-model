@@ -1,9 +1,36 @@
-# py-identity-model
+# identity-model
 
-![Build](https://github.com/jamescrowley321/identity-model/workflows/Build/badge.svg)
-![License](https://img.shields.io/pypi/l/py-identity-model)
+OpenID Connect and OAuth 2.0 client libraries for Python, Go and Rust, built to
+one shared specification.
 
-Production-grade OIDC/OAuth2.0 client library for Python. Dual sync/async API with comprehensive RFC coverage. Inspired by [Duende.IdentityModel](https://github.com/DuendeSoftware/foss/tree/main/identity-model).
+Use them to discover an identity provider, get tokens, and validate the tokens you
+receive. They work with any spec-compliant provider. They do not issue tokens, so
+you still need an identity provider.
+
+## Choose your language
+
+| Language | Install | Start here |
+|----------|---------|------------|
+| Python 3.12+ | `pip install py-identity-model` | [Python overview](python.md) |
+| Python with FastAPI | `pip install fastapi-identity-model` | [Package README](https://github.com/jamescrowley321/identity-model/tree/main/py/packages/fastapi-identity-model) |
+| Go 1.26+ | `go get github.com/jamescrowley321/identity-model/go` | [Go overview](go.md) |
+| Rust 1.96+ | `cargo add rs-identity-model` | [Rust overview](rust.md) |
+
+Python has the widest coverage. The
+[capability matrix](https://github.com/jamescrowley321/identity-model/blob/main/spec/capabilities.md)
+has the status of every capability in each language. Node/TypeScript is planned.
+
+!!! note "Python 5.0 is in development"
+
+    Alpha releases are on PyPI, and the API may change between them. 4.x is the
+    stable line, and this site documents 4.x. To try the alpha:
+
+    ```bash
+    pip install "py-identity-model>=5.0.0a1"
+    ```
+
+    Please [open an issue](https://github.com/jamescrowley321/identity-model/issues)
+    with any feedback.
 
 ## OpenID Certified
 
@@ -11,85 +38,16 @@ Production-grade OIDC/OAuth2.0 client library for Python. Dual sync/async API wi
   <img src="assets/openid-certified.png" alt="OpenID Certified" width="220">
 </a>
 
-py-identity-model is [OpenID Certified<sup>®</sup>](https://openid.net/certification/certified-openid-relying-parties-profiles/) by the OpenID Foundation as a Relying Party (RP) for the **Basic RP**, **Config RP**, and **Form Post Basic RP** conformance profiles (certified 2 July 2026, `py-identity-model 3.1.0`). See [the certification docs](certification.md) for the conformance harness and submission process.
+`py-identity-model` is [OpenID Certified<sup>®</sup>](https://openid.net/certification/certified-openid-relying-parties-profiles/)
+by the OpenID Foundation as a Relying Party for the **Basic RP**, **Config RP** and
+**Form Post Basic RP** profiles (certified 2 July 2026, `py-identity-model 3.1.0`).
+The Go and Rust libraries are not certified. See [Certification](certification.md)
+for how the tests are run.
 
 > OpenID Certified is a certification mark of the OpenID Foundation.
 
-## Installation
+## Getting help
 
-```bash
-pip install py-identity-model
-```
-
-**Requirements:** Python 3.12+
-
-## Protocol Coverage
-
-| Feature | RFC/Spec | Since |
-|---------|----------|-------|
-| OpenID Connect Discovery 1.0 | OIDC Discovery | v1.0 |
-| JSON Web Key Sets | RFC 7517 | v1.0 |
-| JWT Validation | RFC 7519 | v1.0 |
-| Client Credentials Grant | RFC 6749 | v1.0 |
-| UserInfo Endpoint | OIDC Core | v2.1 |
-| Async/Await API | — | v1.2 |
-| Authorization Code + PKCE | RFC 7636 | v2.10 |
-| Refresh Token Grant | RFC 6749 | v2.10 |
-| Token Introspection | RFC 7662 | v2.10 |
-| Token Revocation | RFC 7009 | v2.10 |
-| Device Authorization | RFC 8628 | v2.11 |
-| Token Exchange | RFC 8693 | v2.11 |
-| DPoP | RFC 9449 | v2.12 |
-| Pushed Authorization Requests | RFC 9126 | v2.12 |
-| JWT Secured Authorization Request | RFC 9101 | v2.13 |
-| JWT Secured Authorization Response Mode (JARM) | JARM | v3.5 |
-| FAPI 2.0 Security Profile | FAPI 2.0 | v2.14 |
-| Policy-Based Configuration | — | v2.15 |
-| OAuth Callback State Validation | RFC 6749 | v2.9 |
-
-## Quick Start
-
-```python
-from py_identity_model import DiscoveryDocumentRequest, get_discovery_document
-
-response = get_discovery_document(DiscoveryDocumentRequest(address="https://issuer.example.com"))
-```
-
-```python
-# Async
-from py_identity_model.aio import get_discovery_document
-response = await get_discovery_document(DiscoveryDocumentRequest(address=url))
-```
-
-## Architecture
-
-```
-py_identity_model/
-├── core/          # Shared business logic (protocol-agnostic, no I/O)
-├── sync/          # Synchronous HTTP wrappers (thread-local clients)
-└── aio/           # Asynchronous HTTP wrappers (one client per event loop)
-```
-
-## Documentation
-
-- [Getting Started](getting-started.md)
-- [Migration Guide](migration-guide.md)
-- [Performance Guide](performance.md)
-- [Integration Tests](integration-tests.md)
-- [Troubleshooting](troubleshooting.md)
-- [FAQ](faq.md)
-- [Contributing](contributing.md)
-- [Changelog](changelog.md)
-
-### Compliance
-
-- [Discovery Specification Compliance](discovery_specification_compliance_assessment.md)
-- [JWKS Specification Compliance](jwks_specification_compliance_assessment.md)
-
-### API Reference
-
-- [API Index](api/index.md)
-
-## License
-
-Apache License 2.0
+- [Troubleshooting](troubleshooting.md) and the [FAQ](faq.md) cover common Python problems.
+- [Open an issue](https://github.com/jamescrowley321/identity-model/issues) for bugs and questions.
+- [Contributing](contributing.md) explains how to work on the libraries.

@@ -2,7 +2,7 @@
 ![Build](https://github.com/jamescrowley321/identity-model/workflows/Build/badge.svg)
 ![License](https://img.shields.io/pypi/l/py-identity-model)
 
-Production-grade OIDC/OAuth2.0 client library for Python. Dual sync/async API with comprehensive RFC coverage. Inspired by [Duende.IdentityModel](https://github.com/DuendeSoftware/foss/tree/main/identity-model).
+OpenID Connect and OAuth 2.0 client library for Python, with sync and async APIs. Part of the [identity-model](https://github.com/jamescrowley321/identity-model) family for Python, Go and Rust. Inspired by [Duende.IdentityModel](https://github.com/DuendeSoftware/foss/tree/main/identity-model).
 
 ## OpenID Certified
 
@@ -28,33 +28,27 @@ uv add py-identity-model
 
 **Requirements:** Python 3.12+
 
+> **5.0 is in development.** Alpha releases are on PyPI, and the API may change
+> between them. 4.x is the stable line. To try the alpha:
+> `pip install "py-identity-model>=5.0.0a1"`. Please
+> [open an issue](https://github.com/jamescrowley321/identity-model/issues) with feedback.
+
 ## Features
 
-### Protocol Support
+| Area | Supported |
+|------|-----------|
+| Discovery and keys | OpenID Connect Discovery 1.0, JWKS (RFC 7517), caching with key-rotation handling |
+| Token validation | JWT access tokens (RFC 7519), ID tokens, custom claims validators |
+| Getting tokens | Client credentials, authorization code + PKCE (RFC 7636), refresh, device authorization (RFC 8628), token exchange (RFC 8693) |
+| Managing tokens | Introspection (RFC 7662), revocation (RFC 7009) |
+| Users | UserInfo, RP-initiated and back-channel logout |
+| Client authentication | Client secret (Basic), `private_key_jwt` (RFC 7523), mutual TLS (RFC 8705) |
+| Sender-constrained tokens | DPoP (RFC 9449), certificate-bound tokens (RFC 8705) |
+| Hardened authorization | PAR (RFC 9126), JAR (RFC 9101), signed JARM, issuer identification (RFC 9207), FAPI 2.0 checks |
+| Client registration | Dynamic Client Registration (RFC 7591, RFC 7592) |
 
-| Feature | RFC/Spec | Status |
-|---------|----------|--------|
-| OpenID Connect Discovery 1.0 | OIDC Discovery | Done |
-| JSON Web Key Sets | RFC 7517 | Done |
-| JWT Validation | RFC 7519 | Done |
-| Client Credentials Grant | RFC 6749 | Done |
-| Authorization Code + PKCE | RFC 7636 | Done |
-| Refresh Token Grant | RFC 6749 | Done |
-| Token Introspection | RFC 7662 | Done |
-| Token Revocation | RFC 7009 | Done |
-| Device Authorization | RFC 8628 | Done |
-| Token Exchange | RFC 8693 | Done |
-| DPoP | RFC 9449 | Done |
-| Pushed Authorization Requests | RFC 9126 | Done |
-| JWT Secured Authorization Request | RFC 9101 | Done |
-| JWT Secured Authorization Response Mode (JARM) | JARM | Done |
-| private_key_jwt Client Authentication | RFC 7523 | Done |
-| Mutual-TLS Client Auth + Certificate-Bound Tokens | RFC 8705 | Done |
-| FAPI 2.0 Security Profile | FAPI 2.0 | Done |
-| UserInfo Endpoint | OIDC Core | Done |
-| OAuth Callback State Validation | RFC 6749 | Done |
-| AS Issuer Identification (Mix-Up Defense) | RFC 9207 | Done |
-| Policy-Based Configuration | — | Done |
+Known gaps are listed in the
+[capability matrix](https://github.com/jamescrowley321/identity-model/blob/main/spec/capabilities.md).
 
 ### Architecture
 
@@ -70,7 +64,7 @@ uv add py-identity-model
 ```python
 from py_identity_model import DiscoveryDocumentRequest, get_discovery_document
 
-response = get_discovery_document(DiscoveryDocumentRequest(address="https://issuer.example.com"))
+response = get_discovery_document(DiscoveryDocumentRequest(address="https://issuer.example.com/.well-known/openid-configuration"))
 if response.is_successful:
     print(f"Token Endpoint: {response.token_endpoint}")
 ```
@@ -81,7 +75,7 @@ if response.is_successful:
 from py_identity_model import TokenValidationConfig, validate_token
 
 config = TokenValidationConfig(perform_disco=True, audience="my-api")
-claims = validate_token(jwt=token, token_validation_config=config, disco_doc_address="https://issuer.example.com")
+claims = validate_token(jwt=token, token_validation_config=config, disco_doc_address="https://issuer.example.com/.well-known/openid-configuration")
 ```
 
 ### Async API
@@ -106,39 +100,46 @@ token = request_client_credentials_token(ClientCredentialsTokenRequest(
 
 ## Examples
 
-Each protocol feature has a standalone example in [`examples/`](examples/):
+Each protocol feature has a standalone example in [`examples/`](https://github.com/jamescrowley321/identity-model/tree/main/py/examples/):
 
 | Example | Feature |
 |---------|---------|
-| [sync_examples.py](examples/sync_examples.py) | Discovery, JWKS, token validation, client credentials |
-| [async_examples.py](examples/async_examples.py) | Async versions of all core operations |
-| [auth_code_pkce_example.py](examples/auth_code_pkce_example.py) | Authorization Code + PKCE flow |
-| [introspection_example.py](examples/introspection_example.py) | Token introspection (RFC 7662) |
-| [revocation_example.py](examples/revocation_example.py) | Token revocation (RFC 7009) |
-| [dpop_example.py](examples/dpop_example.py) | DPoP proof creation (RFC 9449) |
-| [par_example.py](examples/par_example.py) | Pushed Authorization Requests (RFC 9126) |
-| [jar_example.py](examples/jar_example.py) | JWT Secured Authorization Request (RFC 9101) |
-| [jarm_example.py](examples/jarm_example.py) | JWT Secured Authorization Response Mode (JARM) |
-| [private_key_jwt_example.py](examples/private_key_jwt_example.py) | private_key_jwt client authentication (RFC 7523) |
-| [mtls_example.py](examples/mtls_example.py) | mTLS client auth + certificate-bound tokens (RFC 8705) |
-| [fapi_example.py](examples/fapi_example.py) | FAPI 2.0 Security Profile |
-| [device_auth_example.py](examples/device_auth_example.py) | Device Authorization Grant (RFC 8628) |
-| [token_exchange_example.py](examples/token_exchange_example.py) | Token Exchange (RFC 8693) |
+| [sync_examples.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/sync_examples.py) | Discovery, JWKS, token validation, client credentials |
+| [async_examples.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/async_examples.py) | Async versions of all core operations |
+| [auth_code_pkce_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/auth_code_pkce_example.py) | Authorization Code + PKCE flow |
+| [introspection_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/introspection_example.py) | Token introspection (RFC 7662) |
+| [revocation_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/revocation_example.py) | Token revocation (RFC 7009) |
+| [dpop_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/dpop_example.py) | DPoP proof creation (RFC 9449) |
+| [par_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/par_example.py) | Pushed Authorization Requests (RFC 9126) |
+| [jar_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/jar_example.py) | JWT Secured Authorization Request (RFC 9101) |
+| [jarm_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/jarm_example.py) | JWT Secured Authorization Response Mode (JARM) |
+| [private_key_jwt_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/private_key_jwt_example.py) | private_key_jwt client authentication (RFC 7523) |
+| [mtls_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/mtls_example.py) | mTLS client auth + certificate-bound tokens (RFC 8705) |
+| [fapi_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/fapi_example.py) | FAPI 2.0 Security Profile |
+| [device_auth_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/device_auth_example.py) | Device Authorization Grant (RFC 8628) |
+| [token_exchange_example.py](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/token_exchange_example.py) | Token Exchange (RFC 8693) |
 
 ## Framework Integration
 
-`py-identity-model` is framework-agnostic — call `validate_token` (or `py_identity_model.aio.validate_token`) from any Python framework's auth layer. For FastAPI, [`examples/fastapi/`](examples/fastapi/) ships a complete, production-shaped integration you can copy into your own project:
+The library works with any framework: call `validate_token` from your
+authentication layer.
 
-- **`TokenValidationMiddleware`** — Bearer token extraction, JWKS-cached validation, configurable excluded paths, pluggable custom-claim validators
-- **Dependency injection** — `CurrentUser`, `Claims`, `Token` annotated types for typed access to the authenticated principal from route handlers
-- **Authorization guards** — `require_claim(type, value)` and `require_scope(scope)` factories that plug into `Depends(...)` to enforce RBAC/ABAC at the route level
-- **Token refresh helper** — Proactive refresh of expiring access tokens for service-to-service flows
+For FastAPI, install
+[`fastapi-identity-model`](https://pypi.org/project/fastapi-identity-model/). It
+provides bearer-token middleware, scope and claim checks, token refresh, and a
+login router.
+
+```bash
+pip install fastapi-identity-model
+```
 
 ```python
 from fastapi import Depends, FastAPI
-
-from .middleware import TokenValidationMiddleware
-from .dependencies import CurrentUser, require_scope
+from fastapi_identity_model import (
+    CurrentUser,
+    TokenValidationMiddleware,
+    require_scope,
+)
 
 app = FastAPI()
 
@@ -160,10 +161,8 @@ async def admin() -> dict:
     return {"status": "ok"}
 ```
 
-| Integration | Path | Highlights |
-|-------------|------|------------|
-| FastAPI | [`examples/fastapi/`](examples/fastapi/) | Middleware, DI, authorization guards, token refresh |
-| Descope (FastAPI) | [`examples/descope/`](examples/descope/) | Extends the FastAPI base with Descope-specific issuer/tenant handling |
+Complete applications: [FastAPI](https://github.com/jamescrowley321/identity-model/tree/main/py/examples/fastapi)
+and [Descope with FastAPI](https://github.com/jamescrowley321/identity-model/tree/main/py/examples/descope).
 
 ## Configuration
 
@@ -172,7 +171,7 @@ async def admin() -> dict:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `HTTP_TIMEOUT` | 30.0 | Request timeout (seconds) |
-| `HTTP_RETRY_COUNT` | 3 | Retries for rate-limited requests |
+| `HTTP_RETRY_COUNT` | 3 | Retries after a 429 or 5xx response |
 | `HTTP_RETRY_BASE_DELAY` | 1.0 | Base delay for exponential backoff |
 | `SSL_CERT_FILE` | — | CA bundle path (recommended) |
 | `REQUESTS_CA_BUNDLE` | — | CA bundle path (legacy compat) |

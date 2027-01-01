@@ -34,7 +34,7 @@ config = TokenValidationConfig(
 claims = validate_token(
     jwt=token,
     token_validation_config=config,
-    disco_doc_address="https://issuer.example",
+    disco_doc_address="https://issuer.example/.well-known/openid-configuration",
 )
 ```
 

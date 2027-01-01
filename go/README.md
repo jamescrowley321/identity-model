@@ -7,6 +7,7 @@ introspection, revocation, DPoP, and UserInfo endpoints.
 - **Module:** `github.com/jamescrowley321/identity-model/go`
 - **Minimum Go:** 1.26
 - **Install:** `go get github.com/jamescrowley321/identity-model/go`
+- **Reference:** [pkg.go.dev](https://pkg.go.dev/github.com/jamescrowley321/identity-model/go)
 
 ## Packages
 

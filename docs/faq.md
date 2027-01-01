@@ -70,7 +70,11 @@ request/response models.
 ### How do I validate tokens from my API?
 
 ```python
-from py_identity_model import validate_token, TokenValidationConfig
+from py_identity_model import (
+    PyIdentityModelException,
+    TokenValidationConfig,
+    validate_token,
+)
 
 config = TokenValidationConfig(
     perform_disco=True,
@@ -116,16 +120,10 @@ if token_response.is_successful:
 
 ### Should I cache discovery documents and JWKS?
 
-py-identity-model handles caching internally, but for high-performance applications, you can cache these at the application level:
+You don't need to. `validate_token` caches both, and fetches the keys again when the
+provider rotates them. Keys you cache yourself go stale after a rotation.
 
-```python
-# Fetch once at startup
-disco = get_discovery_document(DiscoveryDocumentRequest(address=DISCO_ADDRESS))
-jwks = get_jwks(JwksRequest(address=disco.jwks_uri))
-
-# Reuse these throughout your application
-# They typically don't change for hours or days
-```
+The cache is not used when you pass your own `http_client`.
 
 ### How do I handle token expiration?
 
@@ -148,7 +146,7 @@ def get_valid_token():
 
 ### Can I use this with Flask or FastAPI?
 
-Yes! py-identity-model works with both. See the [examples](https://github.com/jamescrowley321/identity-model/tree/main/py/examples) directory for a FastAPI middleware implementation, or use the [`fastapi-identity-model`](https://github.com/jamescrowley321/identity-model/tree/main/py/packages/fastapi-identity-model) package.
+Yes! py-identity-model works with both. For FastAPI, use the [`fastapi-identity-model`](https://github.com/jamescrowley321/identity-model/tree/main/py/packages/fastapi-identity-model) package. For Flask, see the [decorator below](#how-do-i-validate-tokens-in-a-decorator).
 
 ### How do I validate tokens in a decorator?
 
@@ -269,9 +267,8 @@ See the [Troubleshooting Guide](troubleshooting.md#signature-verification-failed
 ### Why is token validation slow?
 
 Discovery documents and JWKS are cached automatically. If it's still slow:
-- Fetch discovery/JWKS once at startup and reuse
-- Check network latency to identity provider
-- Consider using a local cache for claims
+- Check that you are not passing your own `http_client`, which bypasses the cache
+- Check network latency to the identity provider
 
 ### My discovery document returns 404
 

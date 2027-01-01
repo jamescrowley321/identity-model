@@ -1,96 +1,143 @@
 # identity-model
 
-**One OIDC/OAuth2 client library, in every language, that behaves the same everywhere.**
+**OpenID Connect and OAuth 2.0 client libraries for Python, Go and Rust, built to one shared specification.**
 
-<a href="https://openid.net/certification/certified-openid-relying-parties-profiles/" title="OpenID Certified — py-identity-model as a Relying Party (Basic, Config, Form Post Basic)">
+<a href="https://openid.net/certification/certified-openid-relying-parties-profiles/" title="OpenID Certified: py-identity-model as a Relying Party (Basic, Config, Form Post Basic)">
   <img src="docs/assets/openid-certified.png" alt="OpenID Certified" align="right" width="170">
 </a>
 
-The **Python** library is [**OpenID Certified®**](https://openid.net/certification/certified-openid-relying-parties-profiles/)
-by the OpenID Foundation as a Relying Party — the certification other languages
-in the family are built to match.
+Use it to discover an identity provider, get tokens, and validate the tokens you
+receive. It works with any spec-compliant provider, such as Auth0, Descope,
+Entra ID, Keycloak or Okta.
 
-Writing an OpenID Connect or OAuth 2.0 *client* usually means gluing together
-three or four half-overlapping libraries per language — one for JWTs, another for
-discovery, a third for the flows — each with its own quirks, its own gaps, and no
-relationship to what you'd reach for in the next service written in a different
-language.
+- **One design in each language.** Each library is native, idiomatic code, not a binding. The concepts and checks carry over from one to the next.
+- **Based on the specs.** Every capability maps to an RFC or an OpenID Connect section.
+- **Tested against shared cases.** The same [test vectors](spec/) run against every library in CI.
+- **Certified.** The Python library is [OpenID Certified®](#certification).
 
-**identity-model** replaces that with a single, coherent client library —
-implemented natively in Python, Go, and Rust (Node/TypeScript next). Not four
-unrelated ports: one design, one capability surface, one set of RFC-compliance
-guarantees, held to a single shared behavioral contract and proven against it in
-CI. Move from a Python service to a Go one and the mental model comes with you.
+These are **client** libraries. They do not issue tokens or show login and consent
+screens, so you still need an identity provider.
 
-- **RFC-first** — every capability maps to a specific RFC or OpenID Connect section, not a vendor's happy path.
-- **Native, not bindings** — each library is real, idiomatic code in its own language (`httpx`/`net/http`/`reqwest`), sharing a design, not a runtime.
-- **Provably consistent** — one language-neutral [conformance spec](spec/) defines the expected behavior as executable vectors, and every language must pass every vector (enforced in CI).
-- **Provider-agnostic** — Descope, Okta, Auth0, Keycloak, Entra, or any spec-compliant provider.
+**[Documentation](https://jamescrowley321.github.io/identity-model/)** ·
+[Python](py/) · [Go](go/) · [Rust](rust/) ·
+[Capability matrix](spec/capabilities.md)
 
-It is a protocol **client** library: it talks to identity providers. It is **not**
-an identity provider or authorization server (no token issuance, no consent
-screens), and not framework middleware — though middleware is built on top of it
-(see [`fastapi-identity-model`](py/packages/fastapi-identity-model)).
+## Install
 
-## The libraries
+| Language | Install | What it covers |
+|----------|---------|----------------|
+| [Python](py/) 3.12+ | `pip install py-identity-model` | The widest coverage, including PAR, JAR, JARM, mTLS and FAPI 2.0. Sync and async. |
+| [FastAPI](py/packages/fastapi-identity-model/) | `pip install fastapi-identity-model` | Bearer-token middleware and a login router, built on the Python library. |
+| [Go](go/) 1.26+ | `go get github.com/jamescrowley321/identity-model/go` | Discovery, JWKS, JWT and ID token validation, client credentials, authorization code + PKCE, UserInfo, introspection, revocation, token exchange and DPoP. |
+| [Rust](rust/) 1.96+ | `cargo add rs-identity-model` | The same as Go, except that you attach DPoP proofs to requests yourself. |
 
-| Language | Status | Install |
-|----------|--------|---------|
-| **Python** — [`py/`](py/) | Production-proven and **OpenID Foundation certified**. The reference implementation the others are measured against. Full Core + Extended surface. | `pip install py-identity-model` |
-| **Go** — [`go/`](go/) | Core (incl. ID token validation) + Extended (introspection, revocation, token exchange, DPoP) implemented. Tagged releases (`go/vX.Y.Z`). | `go get github.com/jamescrowley321/identity-model/go` |
-| **Rust** — [`rust/`](rust/) | Core (incl. ID token validation) + token introspection implemented; revocation, token exchange, and DPoP in progress. Published to [crates.io](https://crates.io/crates/rs-identity-model). | `cargo add rs-identity-model` |
-| **Node / TypeScript** | Planned. | — |
+Node/TypeScript is planned. The [capability matrix](spec/capabilities.md) has the
+detailed status of every capability in each language.
 
-Capabilities span discovery, JWKS retrieval with caching, JWT validation, the
-client-credentials / authorization-code+PKCE / refresh / device flows, UserInfo,
-token introspection and revocation, token exchange, and DPoP — see the
-per-language READMEs and the [capability matrix](spec/capabilities.md) for the
-authoritative, RFC-referenced status of each in each language.
+> **Python 5.0 is in development.** Alpha releases are on PyPI, and the API may
+> change between them. 4.x is the stable line, and a plain `pip install` gives you
+> 4.x. To try the alpha:
+>
+> ```bash
+> pip install "py-identity-model>=5.0.0a1"
+> ```
+>
+> Please [open an issue](https://github.com/jamescrowley321/identity-model/issues)
+> with any feedback.
 
-## What makes the guarantee real
+## Validate a token
 
-The claim "every library behaves the same" is only worth anything if it's
-enforced. It is:
+Each example finds the provider's signing keys through discovery, then checks the
+token's signature, issuer, audience and expiry.
 
-- **[`spec/`](spec/)** — a language-neutral capability spec plus machine-readable
-  conformance vectors: inputs and expected outcomes expressed as canonical,
-  cross-language error codes. This is the single source of truth for *what
-  correct means*.
-- Each language runs those vectors through a thin executor in its unit suite,
-  and that executor fails if any case in the file is not executed.
-- **[`conformance/`](conformance/)** — the Python library is
-  [**OpenID Certified®**](https://openid.net/certification/certified-openid-relying-parties-profiles/)
-  by the OpenID Foundation as a Relying Party for the **Basic RP**, **Config RP**, and
-  **Form Post Basic RP** profiles (certified 2 July 2026, `py-identity-model 3.1.0`),
-  proven against the OIDF's official conformance suite. See the
-  [certification docs](docs/certification.md).
-  *OpenID Certified is a certification mark of the OpenID Foundation.*
-- **[`infra/`](infra/)** — one shared set of local identity providers that every
-  language's integration tests run against, so "works against a real provider"
-  means the same thing for all of them.
+**Python**
+
+```python
+from py_identity_model import TokenValidationConfig, validate_token
+
+claims = validate_token(
+    jwt=token,
+    token_validation_config=TokenValidationConfig(perform_disco=True, audience="my-api"),
+    disco_doc_address="https://issuer.example.com/.well-known/openid-configuration",
+)
+```
+
+**Go**
+
+```go
+cfg, err := discovery.FetchConfiguration(ctx, "https://issuer.example.com")
+if err != nil {
+	return err
+}
+keys, err := jwks.FetchKeySet(ctx, cfg.JWKSURI)
+if err != nil {
+	return err
+}
+claims, err := jwt.Validate(ctx, token, keys,
+	jwt.WithExpectedIssuer(cfg.Issuer),
+	jwt.WithExpectedAudience("my-api"),
+)
+```
+
+**Rust**
+
+```rust
+let meta = DiscoveryClient::builder().build()
+    .discover("https://issuer.example.com").await?;
+let jwks = JwksClient::builder().build();
+let options = ValidationOptions::builder()
+    .issuer(&meta.issuer)
+    .audience("my-api")
+    .build();
+let claims = validate_token_with_jwks(token, &jwks, &meta.jwks_uri, &options).await?;
+```
+
+More examples: [Python](py/examples/), [Go](go/examples/), [Rust](rust/examples/).
+
+## Certification
+
+`py-identity-model` is
+[OpenID Certified®](https://openid.net/certification/certified-openid-relying-parties-profiles/)
+by the OpenID Foundation as a Relying Party for the **Basic RP**, **Config RP** and
+**Form Post Basic RP** profiles (certified 2 July 2026, `py-identity-model 3.1.0`).
+The Go and Rust libraries are not certified. The
+[certification docs](docs/certification.md) explain how the tests are run.
+*OpenID Certified is a certification mark of the OpenID Foundation.*
+
+## How the libraries stay consistent
+
+- **[`spec/`](spec/)** describes each capability and holds the shared test vectors: inputs with their expected results.
+- **Every library runs the vectors for the capabilities it implements.** CI fails if a case is skipped. A case a library does not meet yet is marked as an expected failure and linked to an issue. The known gaps are listed in the [capability matrix](spec/capabilities.md).
+- **[`infra/`](infra/)** provides local identity providers for integration tests in all three languages.
+- **[`conformance/`](conformance/)** runs the Python library against the OpenID Foundation's conformance suite.
 
 ## Repository layout
 
-A polyglot monorepo — each language keeps its own native toolchain.
+```
+py/           Python library and fastapi-identity-model   (uv, PyPI)
+go/           Go library                                  (go modules)
+rust/         Rust library, crate rs-identity-model       (cargo, crates.io)
+node/         placeholder for Node/TypeScript
+spec/         shared specification and test vectors
+conformance/  OpenID Foundation conformance harness
+infra/        local identity providers for tests
+docs/         documentation site
+```
 
-```
-py/    Python library + fastapi-identity-model middleware   (uv, PyPI)
-go/    Go library                                            (go)
-rust/  Rust library — crate rs-identity-model                (cargo, crates.io)
-spec/  cross-language conformance spec + vectors
-infra/ shared local identity-provider fixtures
-```
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and conventions. The main
+commands, from the repository root:
 
 ```bash
-cd py && uv sync --all-packages && uv run pytest src/tests -m unit   # Python
-cd go && go test ./...                                               # Go
-cd rust && cargo test                                                # Rust
+make test-unit        # Python unit tests
+make test-unit-go     # Go unit tests
+make test-unit-rust   # Rust unit tests
+make lint             # all linters and unit tests
 ```
 
-The repo-root `Makefile` wraps the common flows: `make infra-up` brings the
-shared providers up, `make test-integration-{node-oidc,keycloak,zitadel,go,rust}` run the
-integration suites. See [`spec/README.md`](spec/README.md) and [`infra/README.md`](infra/README.md).
+Report security problems through [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 
-Apache-2.0. See [`LICENSE`](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE).

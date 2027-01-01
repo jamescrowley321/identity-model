@@ -44,20 +44,15 @@ which python
 
 **Solution**:
 ```python
-# NOT RECOMMENDED for production - only for testing/development
-import os
-os.environ['CURL_CA_BUNDLE'] = ''  # Disable SSL verification (unsafe!)
-
 # RECOMMENDED: Install proper certificates
 # On macOS:
 # /Applications/Python\ 3.x/Install\ Certificates.command
 
-# Or specify a custom CA bundle
-import requests
-from py_identity_model import get_discovery_document, DiscoveryDocumentRequest
+# Or use a custom CA bundle. Set this before the first request:
+# the value is read once per process.
+import os
 
-# Use custom CA bundle
-os.environ['REQUESTS_CA_BUNDLE'] = '/path/to/ca-bundle.crt'
+os.environ["SSL_CERT_FILE"] = "/path/to/ca-bundle.crt"
 ```
 
 ### Discovery Document Returns 404
@@ -78,6 +73,31 @@ os.environ['REQUESTS_CA_BUNDLE'] = '/path/to/ca-bundle.crt'
 
 # Test the URL in your browser first
 ```
+
+### Endpoint Authority Does Not Match
+
+**Problem**: `jwks_uri authority '...' does not match expected authorities`
+
+Some providers serve endpoints or keys from a different host than their issuer.
+Allow those hosts with a discovery policy. For Google:
+
+```python
+from py_identity_model import DiscoveryPolicy, TokenValidationConfig
+
+config = TokenValidationConfig(
+    perform_disco=True,
+    audience="my-api",
+    discovery_policy=DiscoveryPolicy(
+        additional_endpoint_base_addresses=[
+            "https://oauth2.googleapis.com",
+            "https://openidconnect.googleapis.com",
+            "https://www.googleapis.com",
+        ],
+    ),
+)
+```
+
+Only add hosts your provider documents. See [Discovery Policy](api/discovery-policy.md).
 
 ### Invalid Discovery Response
 
@@ -199,8 +219,8 @@ if is_token_expired(token):
     token_response = request_client_credentials_token(token_request)
     token = token_response.token['access_token']
 
-# Option 2: Implement automatic token refresh
-# (Future feature - see roadmap for refresh token support)
+# Option 2: Use a refresh token, if the provider issued one
+# See the Refresh Token page in the API reference
 
 # Option 3: Add clock skew tolerance if times are slightly off
 from py_identity_model import TokenValidationConfig
@@ -208,10 +228,7 @@ from py_identity_model import TokenValidationConfig
 config = TokenValidationConfig(
     perform_disco=True,
     audience="my-api",
-    options={
-        "verify_exp": True,
-        "leeway": 60,  # Allow 60 seconds clock skew
-    }
+    leeway=60,  # Allow 60 seconds of clock skew
 )
 ```
 
@@ -228,20 +245,18 @@ import jwt
 claims = jwt.decode(token, options={"verify_signature": False})
 print(f"Token audience: {claims.get('aud')}")
 
-# Match your validation config to the token's audience
+# If that value identifies your API, set it as a fixed string
 config = TokenValidationConfig(
     perform_disco=True,
-    audience=claims.get('aud'),  # Use the actual audience from token
-)
-
-# Or disable audience validation if not needed
-config = TokenValidationConfig(
-    perform_disco=True,
-    options={
-        "verify_aud": False,  # Disable audience verification
-    }
+    audience="my-api",
 )
 ```
+
+If the audience is not your API, the token was issued for something else. Reject it,
+and ask the provider for a token with the right audience.
+
+Never pass the token's own `aud` value into the configuration. The check would then
+always pass, and your API would accept tokens meant for other services.
 
 ### Issuer Mismatch
 
@@ -264,10 +279,6 @@ print(f"Token issuer: {claims.get('iss')}")
 ```
 
 ## Common Errors
-
-### `PyIdentityModelException: Content did not change`
-
-This is actually a Dependabot informational message, not an error in your code. It means dependencies are already up to date.
 
 ### Import Errors After Update
 
@@ -309,20 +320,10 @@ pip install --upgrade mypy
 **Problem**: Token validation is slow
 
 **Solution**:
-```python
-# Discovery documents and JWKS should be cached
-# py-identity-model caches these automatically, but you can also cache at application level
 
-# For high-performance applications, fetch discovery/JWKS once at startup:
-from py_identity_model import get_discovery_document, get_jwks
-
-# At application startup
-disco = get_discovery_document(DiscoveryDocumentRequest(address=DISCO_ADDRESS))
-jwks = get_jwks(JwksRequest(address=disco.jwks_uri))
-
-# Store these and reuse them
-# They typically don't change often (hours/days)
-```
+`validate_token` caches the discovery document and JWKS. Check that you are not
+passing your own `http_client`, which bypasses the cache, and check the network
+latency to your provider.
 
 ### High Memory Usage
 
@@ -343,7 +344,7 @@ user_id = claims.get('sub')  # Extract what you need
 
 If you're still experiencing issues:
 
-1. **Check the Examples**: Review the [examples directory](https://github.com/jamescrowley321/identity-model/tree/main/examples) for working code
+1. **Check the Examples**: Review the [examples directory](https://github.com/jamescrowley321/identity-model/tree/main/py/examples) for working code
 2. **Enable Debugging**: Set up logging to see detailed information
    ```python
    import logging
