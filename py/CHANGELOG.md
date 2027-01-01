@@ -2,6 +2,36 @@
 
 <!-- version list -->
 
+## v4.1.5 (2027-01-01)
+
+### Bug Fixes
+
+- **deps**: Allow cryptography 51.x
+  ([`f458d04`](https://github.com/jamescrowley321/identity-model/commit/f458d0497b860c2570fd02888e4e539dcdc6059d))
+
+### Chores
+
+- **deps**: Update 19 Python dependencies, hold ruff and pyrefly
+  ([`ae06c19`](https://github.com/jamescrowley321/identity-model/commit/ae06c197a6e2cced5379f2c18cdf3a811a338527))
+
+- **deps)(deps**: Bump fastapi
+  ([#1417](https://github.com/jamescrowley321/identity-model/pull/1417),
+  [`9fb67bd`](https://github.com/jamescrowley321/identity-model/commit/9fb67bdcaa9d9800b76e4cdcc1c6fd1d9a441850))
+
+- **deps)(deps**: Bump fastapi
+  ([#1415](https://github.com/jamescrowley321/identity-model/pull/1415),
+  [`4064880`](https://github.com/jamescrowley321/identity-model/commit/4064880e73430afc9fc1e8a95f1fa047507fcac3))
+
+- **deps)(deps**: Bump fastapi
+  ([#1394](https://github.com/jamescrowley321/identity-model/pull/1394),
+  [`d1b7aac`](https://github.com/jamescrowley321/identity-model/commit/d1b7aacb5de91245a4121d66a779e1783ef14dcb))
+
+### Continuous Integration
+
+- **deps**: Run Dependabot weekly instead of daily
+  ([`882b556`](https://github.com/jamescrowley321/identity-model/commit/882b55647ae3c869eab438e6a2cb1e36c9b3fec9))
+
+
 ## v4.1.4 (2026-12-29)
 
 ### Bug Fixes
