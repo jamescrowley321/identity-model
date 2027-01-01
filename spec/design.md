@@ -175,8 +175,8 @@ from the other. So `private_key_jwt` with mTLS-bound tokens can be expressed (id
 
 | Request, in 5.0 | Takes |
 |---|---|
-| Authorization code, refresh, pushed authorization request | Both |
-| Client credentials, device poll, token exchange | Client authentication only; the binding field is added later |
+| Authorization code, refresh, client credentials, pushed authorization request | Both |
+| Device poll, token exchange | Client authentication only; the binding field is added later |
 | Introspection, revocation, device authorization request (they issue no token) | Client authentication only |
 | UserInfo (the access token is the credential) | Binding only |
 
@@ -422,6 +422,7 @@ does not state. Unmarked rows are from 2026-12-24.
 | Names and signatures (2026-12-27) | Each story settles its own in its issue and pull request, within these two documents. The owner reviews them there. This replaces the rule that a contract file for every capability is merged before any story is built |
 | What 5.0 carries (2026-12-27) | [`scope-5.0.md`](scope-5.0.md): what changes a default, a signature or how a failure arrives. What only adds comes later |
 | Kept in 5.0 although the sorting had them later (2026-12-27) | Verifying a signed UserInfo response; checking a PKCE verifier's length and characters; refusing a duplicated callback parameter; refusing a key set that carries private keys. The checks have settings like any other |
+| DPoP on client credentials, and plain OAuth servers (2027-01-01) | Both in 5.0, so every claimed FAPI 2.0 combination can run (identity-model#1410, identity-model#1409). See [`scope-5.0.md`](scope-5.0.md) |
 | JARM at the callback | Required in 5.0 when the flow asked for it, by default (`require_signed_response`). This overrides the sorting in identity-model#1084 |
 | Where the specification and this document disagree | Verify against the specification text and use what it says |
 | Where gap collection stops | Every capability is audited rule by rule before 5.0 locks, not only the first two |

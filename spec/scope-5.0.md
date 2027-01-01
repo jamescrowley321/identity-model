@@ -113,8 +113,7 @@ break callers. The default set of algorithms does not change.
 
 ## What leaves 5.0
 
-- **New capability, later:** `client_secret_jwt`; DPoP on client credentials, device and
-  token exchange; the logout flow (`build_end_session_url` and `validate_post_logout_state`
+- **New capability, later:** `client_secret_jwt`; DPoP on device and token exchange; the logout flow (`build_end_session_url` and `validate_post_logout_state`
   stay); reading the `Authorization` header and building challenges in the library
   (identity-model#1089); refresh and device flows.
 - **Hardening with no MUST behind it**, dropped or a later opt-in: the period rule for
@@ -131,6 +130,14 @@ break callers. The default set of algorithms does not change.
 2. Checking a PKCE verifier's length and characters (identity-model#1337).
 3. Refusing a duplicated callback parameter.
 4. Refusing a key set that carries private keys.
+
+**Added to 5.0 by the owner, 2027-01-01**, so that every FAPI 2.0 client combination the owner
+claimed (identity-model#1329) can run:
+
+1. DPoP on client credentials requests (RFC 9449 section 5), and the FAPI 2.0 client credentials
+   plans (identity-model#1410).
+2. RFC 8414's shorter list of required members, only when the caller asks for the RFC 8414
+   location, and the `plain_oauth` plans (identity-model#1409). The OpenID location does not change.
 
 Also in 5.0, for certification: `authorization_details` (identity-model#220), and WebFinger
 discovery and an opt-in unsigned request object (identity-model#1330).
