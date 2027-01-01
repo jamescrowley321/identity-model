@@ -35,6 +35,11 @@ updates:
         applies-to: version-updates
         patterns:
           - "*"
+    # Newer ruff and pyrefly reformat or flag files across the tree, which would
+    # conflict with release/v5. Take them once 5.0 is on main, then remove this.
+    ignore:
+      - dependency-name: "ruff"
+      - dependency-name: "pyrefly"
 
   # The conformance harness's own lockfile (conformance/uv.lock). It is not a
   # member of the /py workspace, so the entry above does not cover it.
