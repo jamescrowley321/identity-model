@@ -96,20 +96,20 @@ require it.
 
 ### 5. Add the plan config + runner wiring
 
-- Add `conformance/configs/<profile>.json`:
-  ```json
-  {
-    "plan_name": "<exact-planName-from-step-1>",
-    "variant": { "<key>": "<value>" },
-    "alias": "py-identity-model-<profile>",
-    "client": { "client_id": "…", "client_secret": "…" }
-  }
+- Add an entry to `conformance/plans.toml` (its header describes every key):
+  ```toml
+  [<profile>]
+  plan_name = "<exact-planName-from-step-1>"
+  alias = "py-identity-model-<profile>"
+  variant = { <key> = "<value>" }
   ```
-- `run_tests.py --plan <profile>` loads `configs/<profile>.json` automatically —
+- Add the plan's modules to `expected_modules.json`, or name an entry with the same
+  modules in `expects`.
+- `run_tests.py --plan <profile>` finds the entry by its name —
   a standard plan needs **no runner code change**. If the plan needs behavior
   the generic driver doesn't have (new endpoints, a per-module setup hook), add
   it to `run_tests.py` / the harness app.
-- Add a `fastapi-<profile>.json` mirror config so the package harness runs the
+- Add a `[fastapi-<profile>]` mirror entry so the package harness runs the
   same plan (`--rp-url http://localhost:8889`) as a CI regression shield.
 - Register the plan in README's test-plan table.
 
@@ -154,9 +154,9 @@ SKIP is a coverage hole, not a pass.
 ## Adding a harness (Go, Rust)
 
 The Go and Rust RP harnesses run the same OIDF conformance plumbing as the
-Python one. A Go or Rust harness may run any plan in `expected_modules.json` except the `fastapi-*`
-regression plans: each plan it has a `configs/<harness>-<plan>.json` for runs, starting with the `basic-rp`, `config-rp` and `form-post-basic-rp`
-plans against the Go or Rust library. It is added by its own files only; the
+Python one. A Go or Rust harness may run any plan in `plans.toml` except the `fastapi-*`
+regression plans: each plan it has a `[<harness>-<plan>]` entry for runs, starting with the `basic-rp`, `config-rp` and `form-post-basic-rp`
+plans against the Go or Rust library. It is added by its own files and plan entries only; the
 runner, Makefile, workflow and manifest already handle it:
 
 | File | Contents |
@@ -164,10 +164,10 @@ runner, Makefile, workflow and manifest already handle it:
 | `conformance/<h>/` | Harness source (`<h>` is `go` or `rust`) |
 | `conformance/Dockerfile.<h>` | Harness image (build context: repo root) |
 | `conformance/docker-compose.<h>.yml` | Overlay on `docker-compose.yml` defining service `rp-<h>` |
-| `conformance/configs/<h>-<plan>.json` | One per plan: the Python plan config plus `"rp_url"` and its own `alias` |
+| `conformance/plans.toml` | A `[<h>-<plan>]` entry per plan: the Python plan's entry plus `rp_url` and its own `alias` |
 
 - **Port.** Go serves on `8890`, Rust on `8891`. The overlay publishes the port
-  and each config's `rp_url` names it (`"rp_url": "http://localhost:8890"`).
+  and each entry's `rp_url` names it (`rp_url = "http://localhost:8890"`).
   The suite redirects the runner to `<rp_url>/callback`.
 - **Overlay.** `rp-<h>` mounts the `certs` volume read-only, bind-mounts
   `./results/hosted/rp-logs/<h>` at the harness's `RP_LOG_DIR`, and
@@ -189,7 +189,7 @@ runner, Makefile, workflow and manifest already handle it:
 
 ### What each plan family needs from a harness
 
-A harness turns a plan on by adding `conformance/configs/<harness>-<plan>.json`; `make
+A harness turns a plan on by adding a `[<harness>-<plan>]` entry to `conformance/plans.toml`; `make
 conformance-test HARNESS=<harness>` and the `conformance-harness (<harness>)` CI leg then run it
 (`PLANS="..."` picks a subset). Mirror `conformance/app.py` for each family:
 
@@ -295,7 +295,7 @@ That RS guarantee is verified by our integration tests + the E2E token harness
 > `src/tests/integration/test_dpop_rs_verification_live.py`.
 
 **Steps 5–8 — plan wiring (#475):** add
-`conformance/configs/fapi2-security-profile-rp.json` (+ `fastapi-` mirror),
+a `plans.toml` entry (+ `fastapi-` mirror),
 register the confidential client with `private_key_jwt`, teach the RP harness to
 run PAR + PKCE + `private_key_jwt` + DPoP, then local-green → evidence → hosted →
 portal submission.

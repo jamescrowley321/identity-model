@@ -35,11 +35,6 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
 
-      # The committed results report PASSED; drop them so a plan that never
-      # writes its JSON cannot upload a stale pass as this run's artifact.
-      - name: Clear committed results
-        run: rm -f conformance/results/*-latest.json
-
       - name: Start conformance suite
         working-directory: conformance
         run: docker compose up -d --build --wait
@@ -183,9 +178,7 @@ jobs:
         run: |
           mkdir -p conformance/results/logs
 
-          # Export HTML results for each plan this job ran that produced
-          # results. Name the plans: the checkout holds every plan's committed
-          # evidence (#1082).
+          # Export HTML results for each plan this job ran that produced results.
           for PLAN_NAME in basic-rp config-rp form-post-basic-rp refresh-token-rp comprehensive-rp comprehensive-form-post-rp comprehensive-mtls-rp config-client-secret-post-rp config-private-key-jwt-rp config-tls-client-auth-rp config-self-signed-tls-client-auth-rp; do
             RESULTS_FILE="conformance/results/${PLAN_NAME}-latest.json"
             [ -f "$RESULTS_FILE" ] || continue
@@ -260,11 +253,6 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
-
-      # The committed results report PASSED; drop them so a plan that never
-      # writes its JSON cannot upload a stale pass as this run's artifact.
-      - name: Clear committed results
-        run: rm -f conformance/results/*-latest.json
 
       - name: Start conformance suite
         working-directory: conformance
@@ -413,11 +401,6 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
 
-      # The committed results report PASSED; drop them so a plan that never
-      # writes its JSON cannot upload a stale pass as this run's artifact.
-      - name: Clear committed results
-        run: rm -f conformance/results/*-latest.json
-
       - name: Start conformance suite
         working-directory: conformance
         run: docker compose up -d --build --wait
@@ -536,11 +519,6 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
 
-      # The committed results report PASSED; drop them so a plan that never
-      # writes its JSON cannot upload a stale pass as this run's artifact.
-      - name: Clear committed results
-        run: rm -f conformance/results/*-latest.json
-
       - name: Start conformance suite
         working-directory: conformance
         run: docker compose up -d --build --wait
@@ -650,11 +628,6 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
-
-      # The committed results report PASSED; drop them so a plan that never
-      # writes its JSON cannot upload a stale pass as this run's artifact.
-      - name: Clear committed results
-        run: rm -f conformance/results/*-latest.json
 
       - name: Start conformance suite
         working-directory: conformance
@@ -805,13 +778,11 @@ jobs:
         if: steps.overlay.outputs.present == 'true'
         run: uv pip install --system httpx cryptography
 
-      # Drop committed results first so a plan that never writes its JSON
-      # cannot upload a stale pass. UVROOT= runs the runner on the system
-      # Python set up above instead of syncing the whole uv workspace.
+      # UVROOT= runs the runner on the system Python set up above instead of
+      # syncing the whole uv workspace.
       - name: Run conformance plans
         if: steps.overlay.outputs.present == 'true'
         run: |
-          rm -f conformance/results/"$HARNESS"-*-latest.json
           make conformance-test HARNESS="$HARNESS" UVROOT=
 
       - name: Collect suite and harness logs

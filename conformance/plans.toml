@@ -1,0 +1,389 @@
+# Every plan the conformance runner can drive: `run_tests.py --plan <name>`.
+#
+# A [go-<plan>] or [rust-<plan>] entry is <plan> on that harness
+# (`--harness go --plan <plan>`) and needs its rp_url.
+#
+#   plan_name  the suite's test plan
+#   alias      names the plan in the suite
+#   variant    the suite's variant parameters
+#   client     client registration values that differ from the runner's defaults
+#   expects    the expected_modules.json entry with the plan's modules; without it,
+#              the entry of the plan's own name
+#
+# README.md describes the plans.
+
+# Certified profiles
+
+[basic-rp]
+plan_name = "oidcc-client-basic-certification-test-plan"
+alias = "py-identity-model-basic-rp"
+variant = { client_registration = "static_client", request_type = "plain_http_request" }
+
+[form-post-basic-rp]
+plan_name = "oidcc-client-formpost-basic-certification-test-plan"
+alias = "py-identity-model-form-post-basic-rp"
+variant = { client_registration = "static_client", request_type = "plain_http_request" }
+
+[config-rp]
+plan_name = "oidcc-client-config-certification-test-plan"
+alias = "py-identity-model-config-rp"
+variant = { client_registration = "static_client", client_auth_type = "client_secret_basic", request_type = "plain_http_request", response_mode = "default" }
+
+# Config plan, once per client authentication method other than config-rp's
+# client_secret_basic (#1141)
+
+[config-client-secret-post-rp]
+plan_name = "oidcc-client-config-certification-test-plan"
+alias = "py-identity-model-config-client-secret-post-rp"
+variant = { client_registration = "static_client", client_auth_type = "client_secret_post", request_type = "plain_http_request", response_mode = "default" }
+
+[config-private-key-jwt-rp]
+plan_name = "oidcc-client-config-certification-test-plan"
+alias = "py-identity-model-config-private-key-jwt-rp"
+variant = { client_registration = "static_client", client_auth_type = "private_key_jwt", request_type = "plain_http_request", response_mode = "default" }
+
+[config-tls-client-auth-rp]
+plan_name = "oidcc-client-config-certification-test-plan"
+alias = "py-identity-model-config-tls-client-auth-rp"
+variant = { client_registration = "static_client", client_auth_type = "tls_client_auth", request_type = "plain_http_request", response_mode = "default" }
+client = { tls_client_auth_subject_dn = "CN=py-identity-model-mtls-rp" }
+
+[config-self-signed-tls-client-auth-rp]
+plan_name = "oidcc-client-config-certification-test-plan"
+alias = "py-identity-model-config-self-signed-tls-client-auth-rp"
+variant = { client_registration = "static_client", client_auth_type = "self_signed_tls_client_auth", request_type = "plain_http_request", response_mode = "default" }
+
+# Dynamic registration and logout
+
+[dynamic-rp]
+plan_name = "oidcc-client-dynamic-certification-test-plan"
+alias = "py-identity-model-dynamic-rp"
+variant = { client_auth_type = "client_secret_basic", response_mode = "default" }
+client = { client_name = "py-identity-model-dynamic-rp", redirect_uris = ["http://localhost:8888/callback"] }
+
+[rpinitiated-logout-rp]
+plan_name = "oidcc-client-rp-initiated-logout-rp-basic"
+alias = "py-identity-model-rpinitiated-logout-rp"
+variant = { client_auth_type = "client_secret_basic", request_type = "plain_http_request", client_registration = "static_client", response_mode = "default" }
+client = { backchannel_logout_uri = "http://rp:8888/backchannel-logout", post_logout_redirect_uris = ["http://localhost:8888/post-logout-callback"] }
+
+[backchannel-logout-rp]
+plan_name = "oidcc-client-back-channel-logout-rp-basic"
+alias = "py-identity-model-backchannel-logout-rp"
+variant = { client_auth_type = "client_secret_basic", request_type = "plain_http_request", client_registration = "static_client", response_mode = "default" }
+client = { backchannel_logout_uri = "http://rp:8888/backchannel-logout", backchannel_logout_session_required = true, post_logout_redirect_uris = ["http://localhost:8888/post-logout-callback"] }
+
+# Refresh Token: a code flow, then a refresh whose ID Token must keep the original
+# iss/sub/aud (OIDC Core §12.2)
+
+[refresh-token-rp]
+plan_name = "oidcc-client-refreshtoken-test-plan"
+alias = "py-identity-model-refresh-token-rp"
+variant = { client_registration = "static_client", client_auth_type = "client_secret_basic", response_type = "code", response_mode = "default", request_type = "plain_http_request" }
+refresh = true
+
+# Comprehensive plan, not certifiable: the code-flow modules, then the ones that
+# apply only to form_post or to mTLS client authentication (#1334, #1141)
+
+[comprehensive-rp]
+plan_name = "oidcc-client-test-plan"
+alias = "py-identity-model-comprehensive-rp"
+variant = { client_registration = "static_client", client_auth_type = "client_secret_basic", response_type = "code", response_mode = "default", request_type = "plain_http_request" }
+client = { client_secret = "conformance-rp-secret-of-at-least-256-bits" }
+modules = [
+    "oidcc-client-test-missing-aud",
+    "oidcc-client-test-invalid-sig-es256",
+    "oidcc-client-test-userinfo-bearer-header",
+    "oidcc-client-test-userinfo-bearer-body",
+    "oidcc-client-test-invalid-sig-hs256",
+    "oidcc-client-test",
+    "oidcc-client-test-invalid-iss",
+    "oidcc-client-test-missing-sub",
+    "oidcc-client-test-invalid-aud",
+    "oidcc-client-test-missing-iat",
+    "oidcc-client-test-kid-absent-single-jwks",
+    "oidcc-client-test-kid-absent-multiple-jwks",
+    "oidcc-client-test-idtoken-sig-rs256",
+    "oidcc-client-test-idtoken-sig-none",
+    "oidcc-client-test-invalid-sig-rs256",
+    "oidcc-client-test-userinfo-invalid-sub",
+    "oidcc-client-test-nonce-invalid",
+    "oidcc-client-test-scope-userinfo-claims",
+    "oidcc-client-test-client-secret-basic",
+    "oidcc-client-test-discovery-openid-config",
+    "oidcc-client-test-discovery-jwks-uri-keys",
+    "oidcc-client-test-discovery-issuer-mismatch",
+    "oidcc-client-test-signing-key-rotation-just-before-signing",
+    "oidcc-client-test-signing-key-rotation",
+    "oidcc-client-test-userinfo-signed",
+    "oidcc-client-test-aggregated-claims",
+]
+module_id_token_signed_response_alg = { oidcc-client-test-invalid-sig-hs256 = "HS256" }
+module_userinfo_token_placement = { oidcc-client-test-userinfo-bearer-body = "form_body" }
+
+[comprehensive-form-post-rp]
+plan_name = "oidcc-client-test-plan"
+alias = "py-identity-model-comprehensive-form-post-rp"
+variant = { client_registration = "static_client", client_auth_type = "client_secret_basic", response_type = "code", response_mode = "form_post", request_type = "plain_http_request" }
+modules = ["oidcc-client-test-form-post-error"]
+prompt = "none"
+max_age = 0
+
+[comprehensive-mtls-rp]
+plan_name = "oidcc-client-test-plan"
+alias = "py-identity-model-comprehensive-mtls-rp"
+variant = { client_registration = "static_client", client_auth_type = "self_signed_tls_client_auth", response_type = "code", response_mode = "default", request_type = "plain_http_request" }
+modules = ["oidcc-client-test-mtls-endpoint-aliases"]
+
+# FAPI 2.0 Security Profile: each client authentication and sender constraint
+
+[fapi2-rp]
+plan_name = "fapi2-security-profile-final-client-test-plan"
+alias = "py-identity-model-fapi2-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "dpop", authorization_request_type = "simple", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+
+[fapi2-mtls-rp]
+plan_name = "fapi2-security-profile-final-client-test-plan"
+alias = "py-identity-model-fapi2-mtls-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "mtls", authorization_request_type = "simple", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+
+[fapi2-private-key-jwt-mtls-rp]
+plan_name = "fapi2-security-profile-final-client-test-plan"
+alias = "py-identity-model-fapi2-private-key-jwt-mtls-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "mtls", authorization_request_type = "simple", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-mtls-rp"
+
+[fapi2-mtls-dpop-rp]
+plan_name = "fapi2-security-profile-final-client-test-plan"
+alias = "py-identity-model-fapi2-mtls-dpop-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "dpop", authorization_request_type = "simple", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-rp"
+
+# FAPI 2.0 Message Signing: the same four clients, with a signed request, a JARM
+# response, or both (#1407)
+
+[fapi2-message-signing-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "dpop", authorization_request_type = "simple", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+
+[fapi2-message-signing-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-plain-response-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "dpop", authorization_request_type = "simple", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-rp"
+
+[fapi2-message-signing-unsigned-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-unsigned-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "dpop", authorization_request_type = "simple", fapi_request_method = "unsigned", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-rp"
+
+[fapi2-message-signing-private-key-jwt-mtls-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-private-key-jwt-mtls-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "mtls", authorization_request_type = "simple", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-mtls-rp"
+
+[fapi2-message-signing-private-key-jwt-mtls-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-private-key-jwt-mtls-plain-response-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "mtls", authorization_request_type = "simple", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-mtls-rp"
+
+[fapi2-message-signing-private-key-jwt-mtls-unsigned-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-private-key-jwt-mtls-unsigned-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "mtls", authorization_request_type = "simple", fapi_request_method = "unsigned", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-mtls-rp"
+
+[fapi2-message-signing-mtls-dpop-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-dpop-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "dpop", authorization_request_type = "simple", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-rp"
+
+[fapi2-message-signing-mtls-dpop-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-dpop-plain-response-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "dpop", authorization_request_type = "simple", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-rp"
+
+[fapi2-message-signing-mtls-dpop-unsigned-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-dpop-unsigned-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "dpop", authorization_request_type = "simple", fapi_request_method = "unsigned", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-rp"
+
+[fapi2-message-signing-mtls-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "mtls", authorization_request_type = "simple", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+
+[fapi2-message-signing-mtls-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-plain-response-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "mtls", authorization_request_type = "simple", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-mtls-rp"
+
+[fapi2-message-signing-mtls-unsigned-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-unsigned-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "mtls", authorization_request_type = "simple", fapi_request_method = "unsigned", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-mtls-rp"
+
+# The same with authorization_details in the request (RFC 9396), and with neither
+# signing nor JARM too, which no Security Profile plan covers (#1408)
+
+[fapi2-message-signing-rar-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-rar-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "dpop", authorization_request_type = "rar", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-rp"
+
+[fapi2-message-signing-rar-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-rar-plain-response-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "dpop", authorization_request_type = "rar", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-rp"
+
+[fapi2-message-signing-rar-unsigned-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-rar-unsigned-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "dpop", authorization_request_type = "rar", fapi_request_method = "unsigned", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-rp"
+
+[fapi2-message-signing-rar-unsigned-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-rar-unsigned-plain-response-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "dpop", authorization_request_type = "rar", fapi_request_method = "unsigned", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-rp"
+
+[fapi2-message-signing-private-key-jwt-mtls-rar-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-private-key-jwt-mtls-rar-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "mtls", authorization_request_type = "rar", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-mtls-rp"
+
+[fapi2-message-signing-private-key-jwt-mtls-rar-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-private-key-jwt-mtls-rar-plain-response-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "mtls", authorization_request_type = "rar", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-mtls-rp"
+
+[fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "mtls", authorization_request_type = "rar", fapi_request_method = "unsigned", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-mtls-rp"
+
+[fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-private-key-jwt-mtls-rar-unsigned-plain-response-rp"
+variant = { client_auth_type = "private_key_jwt", sender_constrain = "mtls", authorization_request_type = "rar", fapi_request_method = "unsigned", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-mtls-rp"
+
+[fapi2-message-signing-mtls-dpop-rar-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-dpop-rar-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "dpop", authorization_request_type = "rar", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-rp"
+
+[fapi2-message-signing-mtls-dpop-rar-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-dpop-rar-plain-response-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "dpop", authorization_request_type = "rar", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-rp"
+
+[fapi2-message-signing-mtls-dpop-rar-unsigned-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-dpop-rar-unsigned-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "dpop", authorization_request_type = "rar", fapi_request_method = "unsigned", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-rp"
+
+[fapi2-message-signing-mtls-dpop-rar-unsigned-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-dpop-rar-unsigned-plain-response-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "dpop", authorization_request_type = "rar", fapi_request_method = "unsigned", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-rp"
+
+[fapi2-message-signing-mtls-rar-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-rar-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "mtls", authorization_request_type = "rar", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-mtls-rp"
+
+[fapi2-message-signing-mtls-rar-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-rar-plain-response-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "mtls", authorization_request_type = "rar", fapi_request_method = "signed_non_repudiation", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-mtls-rp"
+
+[fapi2-message-signing-mtls-rar-unsigned-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-rar-unsigned-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "mtls", authorization_request_type = "rar", fapi_request_method = "unsigned", fapi_response_mode = "jarm", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-message-signing-mtls-rp"
+
+[fapi2-message-signing-mtls-rar-unsigned-plain-response-rp]
+plan_name = "fapi2-message-signing-final-client-test-plan"
+alias = "py-identity-model-fapi2-message-signing-mtls-rar-unsigned-plain-response-rp"
+variant = { client_auth_type = "mtls", sender_constrain = "mtls", authorization_request_type = "rar", fapi_request_method = "unsigned", fapi_response_mode = "plain_response", fapi_client_type = "oidc", fapi_profile = "plain_fapi" }
+expects = "fapi2-mtls-rp"
+
+# fastapi-identity-model regression, against the rp-fastapi harness on :8889
+
+[fastapi-basic-rp]
+plan_name = "oidcc-client-basic-certification-test-plan"
+alias = "fastapi-identity-model-basic-rp"
+variant = { client_registration = "static_client", request_type = "plain_http_request" }
+
+[fastapi-form-post-basic-rp]
+plan_name = "oidcc-client-formpost-basic-certification-test-plan"
+alias = "fastapi-identity-model-form-post-basic-rp"
+variant = { client_registration = "static_client", request_type = "plain_http_request" }
+
+[fastapi-config-rp]
+plan_name = "oidcc-client-config-certification-test-plan"
+alias = "fastapi-identity-model-config-rp"
+variant = { client_registration = "static_client", client_auth_type = "client_secret_basic", request_type = "plain_http_request", response_mode = "default" }
+
+# Go harness
+
+[go-basic-rp]
+plan_name = "oidcc-client-basic-certification-test-plan"
+alias = "go-identity-model-basic-rp"
+variant = { client_registration = "static_client", request_type = "plain_http_request" }
+rp_url = "http://localhost:8890"
+
+[go-config-rp]
+plan_name = "oidcc-client-config-certification-test-plan"
+alias = "go-identity-model-config-rp"
+variant = { client_registration = "static_client", client_auth_type = "client_secret_basic", request_type = "plain_http_request", response_mode = "default" }
+rp_url = "http://localhost:8890"
+
+[go-form-post-basic-rp]
+plan_name = "oidcc-client-formpost-basic-certification-test-plan"
+alias = "go-identity-model-form-post-basic-rp"
+variant = { client_registration = "static_client", request_type = "plain_http_request" }
+rp_url = "http://localhost:8890"
+
+# Rust harness
+
+[rust-basic-rp]
+plan_name = "oidcc-client-basic-certification-test-plan"
+alias = "rs-identity-model-basic-rp"
+variant = { client_registration = "static_client", request_type = "plain_http_request" }
+rp_url = "http://localhost:8891"
+
+[rust-config-rp]
+plan_name = "oidcc-client-config-certification-test-plan"
+alias = "rs-identity-model-config-rp"
+variant = { client_registration = "static_client", client_auth_type = "client_secret_basic", request_type = "plain_http_request", response_mode = "default" }
+rp_url = "http://localhost:8891"
+
+[rust-form-post-basic-rp]
+plan_name = "oidcc-client-formpost-basic-certification-test-plan"
+alias = "rs-identity-model-form-post-basic-rp"
+variant = { client_registration = "static_client", request_type = "plain_http_request" }
+rp_url = "http://localhost:8891"

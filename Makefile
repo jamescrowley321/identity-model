@@ -449,11 +449,11 @@ conformance-down: ## Tear down conformance suite
 	$(CONFORMANCE_COMPOSE) down -v
 
 # RP harness `make conformance-test` drives: py (default), go or rust. A go/rust
-# harness adds only its own files: the overlay
-# conformance/docker-compose.$(HARNESS).yml (service rp-$(HARNESS)) and
-# conformance/configs/$(HARNESS)-<plan>.json (which carry the harness's rp_url).
+# harness adds only the overlay conformance/docker-compose.$(HARNESS).yml
+# (service rp-$(HARNESS)) and its [$(HARNESS)-<plan>] entries in
+# conformance/plans.toml (which carry the harness's rp_url).
 # For go/rust, PLANS (space-separated) picks plans; unset, every plan with a
-# conformance/configs/$(HARNESS)-<plan>.json runs. On a hosted suite the
+# [$(HARNESS)-<plan>] entry runs. On a hosted suite the
 # Dynamic and logout plans also need RP_PUBLIC_URL.
 # See conformance/adding-conformance-profiles.md, "Adding a harness".
 HARNESS ?= py

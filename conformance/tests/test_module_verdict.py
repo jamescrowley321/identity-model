@@ -295,33 +295,6 @@ def test_load_manifest_rejects_malformed_entries(tmp_path, entry, message):
     assert str(excinfo.value) == message
 
 
-def test_a_plan_can_name_the_plan_whose_modules_it_expects(tmp_path):
-    path = tmp_path / "expected_modules.json"
-    path.write_text(
-        json.dumps(
-            {
-                "plan": {"m": {"expect": "reject", "reasons": ["alg_none"]}},
-                "same": "plan",
-            }
-        )
-    )
-
-    assert load_manifest("same", path) == load_manifest("plan", path) != {}
-
-
-@pytest.mark.parametrize("named", ["absent", "same", "other-name"])
-def test_a_plan_can_only_name_a_plan_that_lists_modules(tmp_path, named):
-    path = tmp_path / "expected_modules.json"
-    path.write_text(json.dumps({"plan": {}, "other-name": "plan", "same": named}))
-
-    with pytest.raises(ManifestError) as excinfo:
-        load_manifest("same", path)
-
-    assert str(excinfo.value) == (
-        f"manifest for plan 'same' names {named!r}, which lists no modules itself"
-    )
-
-
 def test_load_manifest_without_plan_raises(tmp_path):
     path = _write_manifest(tmp_path, {})
 
@@ -439,6 +412,7 @@ def _recorded(harness_app) -> dict:
 
 def test_harness_records_jarm_rejection(harness, monkeypatch):
     from fastapi.testclient import TestClient
+
     from py_identity_model.exceptions import JarmValidationException
 
     def reject(*_args, **_kwargs):
@@ -467,6 +441,7 @@ def test_harness_records_jarm_rejection(harness, monkeypatch):
 
 def test_harness_records_callback_parse_rejection(harness, monkeypatch):
     from fastapi.testclient import TestClient
+
     from py_identity_model.exceptions import PyIdentityModelException
 
     def reject(_url):
@@ -485,6 +460,7 @@ def test_harness_records_callback_parse_rejection(harness, monkeypatch):
 
 def test_harness_records_logout_token_rejection(harness, monkeypatch):
     from fastapi.testclient import TestClient
+
     from py_identity_model.exceptions import LogoutTokenValidationException
 
     def reject(*_args, **_kwargs):
