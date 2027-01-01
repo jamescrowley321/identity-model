@@ -96,20 +96,20 @@ require it.
 
 ### 5. Add the plan config + runner wiring
 
-- Add `conformance/configs/<profile>.json`:
-  ```json
-  {
-    "plan_name": "<exact-planName-from-step-1>",
-    "variant": { "<key>": "<value>" },
-    "alias": "py-identity-model-<profile>",
-    "client": { "client_id": "…", "client_secret": "…" }
-  }
+- Add an entry to `conformance/plans.toml` (its header describes every key):
+  ```toml
+  [<profile>]
+  plan_name = "<exact-planName-from-step-1>"
+  alias = "py-identity-model-<profile>"
+  variant = { <key> = "<value>" }
   ```
-- `run_tests.py --plan <profile>` loads `configs/<profile>.json` automatically —
+- Add the plan's modules to `expected_modules.json`, or name an entry with the same
+  modules in `expects`.
+- `run_tests.py --plan <profile>` finds the entry by its name —
   a standard plan needs **no runner code change**. If the plan needs behavior
   the generic driver doesn't have (new endpoints, a per-module setup hook), add
   it to `run_tests.py` / the harness app.
-- Add a `fastapi-<profile>.json` mirror config so the package harness runs the
+- Add a `[fastapi-<profile>]` mirror entry so the package harness runs the
   same plan (`--rp-url http://localhost:8889`) as a CI regression shield.
 - Register the plan in README's test-plan table.
 
@@ -151,6 +151,91 @@ SKIP is a coverage hole, not a pass.
 - The gap-analysis issues: close with links to the passing run.
 - Auto-memory: the profile, its variant tuple, and any gotchas discovered.
 
+## Adding a harness (Go, Rust)
+
+The Go and Rust RP harnesses run the same OIDF conformance plumbing as the
+Python one. A Go or Rust harness may run any plan in `plans.toml` except the `fastapi-*`
+regression plans: each plan it has a `[<harness>-<plan>]` entry for runs, starting with the `basic-rp`, `config-rp` and `form-post-basic-rp`
+plans against the Go or Rust library. It is added by its own files and plan entries only; the
+runner, Makefile, workflow and manifest already handle it:
+
+| File | Contents |
+|---|---|
+| `conformance/<h>/` | Harness source (`<h>` is `go` or `rust`) |
+| `conformance/Dockerfile.<h>` | Harness image (build context: repo root) |
+| `conformance/docker-compose.<h>.yml` | Overlay on `docker-compose.yml` defining service `rp-<h>` |
+| `conformance/plans.toml` | A `[<h>-<plan>]` entry per plan: the Python plan's entry plus `rp_url` and its own `alias` |
+
+- **Port.** Go serves on `8890`, Rust on `8891`. The overlay publishes the port
+  and each entry's `rp_url` names it (`rp_url = "http://localhost:8890"`).
+  The suite redirects the runner to `<rp_url>/callback`.
+- **Overlay.** `rp-<h>` mounts the `certs` volume read-only, bind-mounts
+  `./results/hosted/rp-logs/<h>` at the harness's `RP_LOG_DIR`, and
+  `depends_on` `cert-init` (completed), `nginx` (started) and `server`
+  (healthy), as `rp-fastapi` does. Hosted runs start it with `--no-deps`, so the
+  harness must trust the local suite's self-signed
+  `/certs/nginx-selfsigned.crt` in addition to the system roots (never instead
+  of them) and tolerate the file being absent.
+- **Expected verdicts** come from the plan's existing entry in
+  `expected_modules.json`; never add `<h>-*` entries. The harness's rejection
+  reason classes must match the ones listed there.
+- **Run.** `make conformance-test HARNESS=<h>` (local suite) or add
+  `HOSTED=1` (hosted suite, needs `CONFORMANCE_TOKEN`; `PUBLISH=` as for the
+  Python harness). Results land in `results/<h>-<plan>-latest.json`
+  (`results/hosted/` for hosted, with `-export.zip` and `-rp-logs.zip`).
+  CI: the `conformance-harness` matrix job in `.github/workflows/conformance.yml`
+  runs one leg per harness; a leg skips until its overlay exists. Hosted:
+  `gh workflow run conformance-hosted.yml -f harness=<h> -f publish=none`.
+
+### What each plan family needs from a harness
+
+A harness turns a plan on by adding a `[<harness>-<plan>]` entry to `conformance/plans.toml`; `make
+conformance-test HARNESS=<harness>` and the `conformance-harness (<harness>)` CI leg then run it
+(`PLANS="..."` picks a subset). Mirror `conformance/app.py` for each family:
+
+| Plans | The harness must provide |
+|---|---|
+| `basic-rp`, `config-rp`, `form-post-basic-rp` | the routes in "Harness protocol" below |
+| `fapi2-rp` | PAR, `private_key_jwt` client authentication, DPoP-bound tokens, FAPI 2.0 checks |
+| `fapi2-message-signing-*` | a FAPI 2.0 client as in the rows around this one, plus signed request objects (JAR), JARM responses, or both: `/authorize` gets them as `signed_request` and `jarm` |
+| `fapi2-message-signing-*rar*` | the same, plus `authorization_details` (RFC 9396) with one object of the type `/authorize` gets as `authorization_details_type` |
+| `fapi2-mtls-rp` | mutual-TLS client authentication and certificate-bound tokens against the suite's mTLS origin |
+| `fapi2-private-key-jwt-mtls-rp`, `fapi2-mtls-dpop-rp` | the client authentication and the sender constraint of the two plans above, chosen separately: `/authorize` gets them as `fapi_client_auth` and `fapi_sender_constraint` |
+| `dynamic-rp` | dynamic client registration and serving signed request objects at `request_uri` |
+| `rpinitiated-logout-rp`, `backchannel-logout-rp` | RP-initiated logout to `end_session_endpoint` and a back-channel logout endpoint |
+
+On the hosted suite, `dynamic-rp` and both logout plans need the harness reachable from the
+internet (`RP_PUBLIC_URL`; the workflow's `rp_public_url` input), because the OP calls the RP
+server-to-server. Whether the hosted FAPI 2.0 plans need the same is unverified: run one and read
+its rp-logs before relying on a GitHub-hosted runner.
+
+### Harness protocol
+
+The runner drives every harness the same way (see `app.py`):
+
+| Route | Purpose |
+|---|---|
+| `GET /health` | 200 once ready |
+| `POST /clear-cache` | Drop discovery and JWKS caches; called before every module |
+| `GET /discover` | `issuer`, `test_id`, `test_name`, `profile`: fetch and validate discovery only |
+| `GET /authorize` | `issuer`, `client_id`, `client_secret`, `test_id`, `test_name`, `profile`, `use_pkce`, `skip_userinfo` (plus flags the Go/Rust plans send as `false`): redirect to the OP |
+| `GET`/`POST /callback` | Authorization response (query, or `form_post` body): exchange the code, validate the ID token, call UserInfo unless skipped |
+| `GET /results/{test_id}` | The module's recorded outcome, or 404 if none |
+
+- **Outcome record.** `{"status": "success"}` when the flow completed, or
+  `{"status": "error", "error": "<reason_class>: <detail>"}` when the RP
+  rejected it. The runner compares the text before the first colon with the
+  manifest's `reasons`.
+- **Status codes.** A rejection the RP decided is `400`. A flow it deliberately
+  refused (discovery failure, issuer mismatch, missing endpoint) is `502`. Any
+  other 5xx from the harness, or a dropped connection, fails the module as a
+  harness crash.
+- **RP logs.** Append each test's log lines to
+  `$RP_LOG_DIR/<profile>/<test_name>.log`, with both values reduced to
+  `[A-Za-z0-9._-]` and the path kept inside `RP_LOG_DIR`. `profile` is the plan
+  name (`basic-rp`, ...); the runner zips `rp-logs/<h>/<plan>/` as the
+  `clientSideData` for a hosted run.
+
 ## Worked example — FAPI 2.0 Security Profile (client), epic #476
 
 Applying the playbook to the profile we're actually adding next.
@@ -170,7 +255,9 @@ signing option (JARM / signed request objects) if we target that add-on.
 | PKCE S256, PAR, JAR request objects | ✅ present + live-tested | — |
 | `private_key_jwt` client auth (ES256/PS256) | ✅ present + tested vs node-oidc | — |
 | DPoP proof at token endpoint (client side) | ✅ `core/dpop.py` | — |
-| **RS-side sender-constraint enforcement (`cnf`/`jkt`, mTLS `x5t#S256`)** | ❌ **missing** — `core/dpop.py` is client-only, `token_validation_logic` never reads `cnf`, middleware only accepts `Bearer` | #215 |
+| RS-side DPoP proof + `cnf.jkt` enforcement in the core library | ✅ `core/dpop_verify.py`, `validate_token(..., presentation=)`, `TokenValidationConfig.required_binding` | #478 |
+| RS-side sender-constraint enforcement in the FastAPI middleware | ❌ missing — middleware only accepts `Bearer` | #1021 |
+| RS-side mTLS `x5t#S256` beyond `validate_certificate_binding` | ❌ missing | #215 |
 | **JARM** (verify signed authorization *response*) | ❌ missing (only JAR, the request side) | #218 |
 | Response `__repr__` redaction hardening | ⏳ in progress | #431 |
 | FAPI-2 plan wired into the harness | ❌ missing | #475 |
@@ -201,8 +288,14 @@ That RS guarantee is verified by our integration tests + the E2E token harness
 (#462–#474), which is why #215 must ship with explicit **negative** tests
 (mismatched `jkt`, replayed `jti`, wrong `htu`, missing proof).
 
+> **The #475 client plan does not exercise the resource-server verifier.** It
+> tests token *acquisition* (client-side DPoP). The RS checks from #478 are
+> proven by `src/tests/unit/test_dpop_verify.py`, `test_token_binding.py`, the
+> `DPOP-006` spec vectors and the live node-oidc matrix in
+> `src/tests/integration/test_dpop_rs_verification_live.py`.
+
 **Steps 5–8 — plan wiring (#475):** add
-`conformance/configs/fapi2-security-profile-rp.json` (+ `fastapi-` mirror),
+a `plans.toml` entry (+ `fastapi-` mirror),
 register the confidential client with `private_key_jwt`, teach the RP harness to
 run PAR + PKCE + `private_key_jwt` + DPoP, then local-green → evidence → hosted →
 portal submission.

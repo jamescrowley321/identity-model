@@ -4,19 +4,25 @@ package idtoken_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
+
 	"github.com/jamescrowley321/identity-model/go/internal/integrationtest"
 	"github.com/jamescrowley321/identity-model/go/pkg/discovery"
 	"github.com/jamescrowley321/identity-model/go/pkg/idtoken"
 	"github.com/jamescrowley321/identity-model/go/pkg/jwks"
+	"github.com/jamescrowley321/identity-model/go/pkg/jwt"
 	"github.com/jamescrowley321/identity-model/go/pkg/token"
 )
 
@@ -41,6 +47,10 @@ type liveIDTokenResult struct {
 	issuer      string
 	keySet      *jwks.JSONWebKeySet
 	allowHTTP   bool
+	// nonce is the nonce argument matching the minted token: the nonce sent,
+	// or NoNonce when the OP did not echo it (TestIntegration_ValidateIDToken_NonceBinding
+	// skips in that case).
+	nonce idtoken.Nonce
 }
 
 func obtainLiveIDToken(t *testing.T, ctx context.Context) liveIDTokenResult {
@@ -106,7 +116,13 @@ func obtainLiveIDToken(t *testing.T, ctx context.Context) liveIDTokenResult {
 		t.Fatalf("fetch live jwks: %v", err)
 	}
 
+	nonce := idtoken.NoNonce()
+	if _, echoed := decodeUnverifiedClaims(t, tokenResp.IDToken)["nonce"]; echoed {
+		nonce = idtoken.SentNonce(liveNonce)
+	}
+
 	return liveIDTokenResult{
+		nonce:       nonce,
 		idToken:     tokenResp.IDToken,
 		accessToken: tokenResp.AccessToken,
 		clientID:    tc.PublicClientID,
@@ -138,21 +154,22 @@ func decodeUnverifiedClaims(t *testing.T, idToken string) map[string]any {
 // TestIntegration_ValidateIDToken_BaseProfile proves the full public entry point
 // ValidateIDToken end-to-end against a live OP: a genuine ID Token is minted via
 // a real auth-code + PKCE flow, its signature is verified against the OP's live
-// JWKS, and the ID-Token profile (sub + azp + the requested nonce/max_age) is
-// enforced on the real claims. node-oidc-provider's code-flow ID Token does not
+// JWKS, and the ID-Token profile (sub + the opt-in azp rules + the requested
+// nonce/max_age) is enforced on the real claims. node-oidc-provider's code-flow ID Token does not
 // carry an at_hash (OPs emit it only for authorization-endpoint responses), so
 // at_hash is asserted only when the OP actually mints one — that leg guards
 // itself and documents the reason. at_hash coverage otherwise lives in the
-// conformance vectors.
+// spec vectors.
 func TestIntegration_ValidateIDToken_BaseProfile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	live := obtainLiveIDToken(t, ctx)
 
-	claims, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	claims, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID(live.clientID),
+		idtoken.WithAZPValidation(),
 	)
 	if err != nil {
 		t.Fatalf("ValidateIDToken against live provider: %v", err)
@@ -171,6 +188,36 @@ func TestIntegration_ValidateIDToken_BaseProfile(t *testing.T) {
 	}
 }
 
+// TestIntegration_ValidateIDToken_IssuerRequired confirms §3.1.3.7 step 2 on a
+// real ID Token: with no OP issuer configured (omitted, empty or blank) the call
+// is refused with ErrIssuerRequired instead of accepting any iss, and a
+// different issuer is rejected by the iss check.
+func TestIntegration_ValidateIDToken_IssuerRequired(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+
+	for name, opts := range map[string][]idtoken.Option{
+		"omitted": {idtoken.WithClientID(live.clientID)},
+		"empty":   {idtoken.WithIssuer(""), idtoken.WithClientID(live.clientID)},
+		"blank":   {idtoken.WithIssuer("  "), idtoken.WithClientID(live.clientID)},
+	} {
+		if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce, opts...); !errors.Is(err, idtoken.ErrIssuerRequired) {
+			t.Errorf("%s issuer: err = %v, want ErrIssuerRequired", name, err)
+		}
+	}
+
+	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
+		idtoken.WithIssuer(live.issuer+"/other"),
+		idtoken.WithClientID(live.clientID),
+	)
+	var cve *jwt.ClaimValidationError
+	if !errors.As(err, &cve) || cve.Claim != "iss" {
+		t.Fatalf("a different issuer: err = %v, want *jwt.ClaimValidationError{Claim: iss}", err)
+	}
+}
+
 // TestIntegration_ValidateIDToken_WrongAudience confirms the same real ID Token
 // is rejected by the base validation when validated for a different client_id.
 func TestIntegration_ValidateIDToken_WrongAudience(t *testing.T) {
@@ -179,12 +226,95 @@ func TestIntegration_ValidateIDToken_WrongAudience(t *testing.T) {
 
 	live := obtainLiveIDToken(t, ctx)
 
-	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID("some-other-audience"),
 	)
 	if err == nil {
 		t.Fatalf("expected rejection for a mismatched audience, got nil")
+	}
+}
+
+// TestIntegration_Validate_AudienceRequired confirms RFC 7519 §4.1.3 (JWT-019)
+// on a real provider-signed token, whose aud names the RP: base validation with
+// no expected audience rejects it on aud instead of skipping the check, and the
+// same token passes once the audience is named.
+func TestIntegration_Validate_AudienceRequired(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+	want := jwt.ClaimValidationError{Claim: "aud", Reason: "token names an audience but no expected audience is configured"}
+
+	for name, opts := range map[string][]jwt.Option{
+		"omitted": {jwt.WithExpectedIssuer(live.issuer)},
+		"empty":   {jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience("")},
+	} {
+		_, err := jwt.Validate(ctx, live.idToken, live.keySet, opts...)
+		var cve *jwt.ClaimValidationError
+		if !errors.As(err, &cve) || *cve != want {
+			t.Errorf("jwt.Validate, audience %s: err = %v, want %#v", name, err, want)
+		}
+	}
+
+	if _, err := jwt.Validate(ctx, live.idToken, live.keySet,
+		jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience(live.clientID)); err != nil {
+		t.Fatalf("jwt.Validate with the RP as audience: %v", err)
+	}
+}
+
+// TestIntegration_ClientIDRequired confirms §3.1.3.7 step 3 (IDT-020, #1210)
+// on a real ID Token: with no client_id, even when every real aud value is
+// trusted through WithTrustedAudiences, ValidateIDToken and ValidateClaims
+// refuse with ErrClientIDRequired instead of accepting; with the client_id the
+// same claims validate.
+func TestIntegration_ClientIDRequired(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+	claims := decodeUnverifiedClaims(t, live.idToken)
+	alg, _ := decodeUnverifiedHeader(t, live.idToken)["alg"].(string)
+	trusted := idtoken.WithTrustedAudiences(liveAudiences(t, claims)...)
+
+	for name, opts := range map[string][]idtoken.Option{
+		"omitted": {trusted},
+		"empty":   {trusted, idtoken.WithClientID("")},
+	} {
+		_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
+			append([]idtoken.Option{idtoken.WithIssuer(live.issuer)}, opts...)...)
+		if !errors.Is(err, idtoken.ErrClientIDRequired) {
+			t.Errorf("ValidateIDToken, client_id %s: err = %v, want ErrClientIDRequired", name, err)
+		}
+		if err := idtoken.ValidateClaims(claims, alg, live.nonce, opts...); !errors.Is(err, idtoken.ErrClientIDRequired) {
+			t.Errorf("ValidateClaims, client_id %s: err = %v, want ErrClientIDRequired", name, err)
+		}
+	}
+
+	if err := idtoken.ValidateClaims(claims, alg, live.nonce, trusted, idtoken.WithClientID(live.clientID)); err != nil {
+		t.Fatalf("ValidateClaims on the live claims with the client_id: %v", err)
+	}
+}
+
+// liveAudiences returns the real token's aud values, a string or an array.
+func liveAudiences(t *testing.T, claims map[string]any) []string {
+	t.Helper()
+	switch aud := claims["aud"].(type) {
+	case string:
+		return []string{aud}
+	case []any:
+		out := make([]string, 0, len(aud))
+		for _, a := range aud {
+			s, ok := a.(string)
+			if !ok {
+				t.Fatalf("live aud element %v is not a string", a)
+			}
+			out = append(out, s)
+		}
+		return out
+	default:
+		t.Fatalf("live aud %v is neither a string nor an array", claims["aud"])
+		return nil
 	}
 }
 
@@ -200,23 +330,57 @@ func TestIntegration_ValidateIDToken_NonceBinding(t *testing.T) {
 	}
 
 	// The nonce we sent passes.
-	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, idtoken.SentNonce(liveNonce),
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID(live.clientID),
-		idtoken.WithNonce(liveNonce),
 	); err != nil {
 		t.Fatalf("ValidateIDToken with the sent nonce: %v", err)
 	}
 
 	// A different nonce is rejected by the profile check.
-	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, idtoken.SentNonce("not-the-nonce-we-sent"),
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID(live.clientID),
-		idtoken.WithNonce("not-the-nonce-we-sent"),
 	)
 	var pe *idtoken.ProfileError
 	if !errors.As(err, &pe) || pe.Reason != idtoken.ReasonNonceMismatch {
 		t.Fatalf("err = %v, want *ProfileError{nonce_mismatch}", err)
+	}
+}
+
+// TestIntegration_ValidateIDToken_NonceCases runs the other two nonce cases and
+// the configuration error on the real token, which carries the nonce we sent:
+// stating that none was sent rejects it (§2), a refresh with the original
+// nonce accepts it and one with another nonce rejects it (§12.2), and an empty
+// nonce is refused before the token is parsed.
+func TestIntegration_ValidateIDToken_NonceCases(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+	if _, ok := decodeUnverifiedClaims(t, live.idToken)["nonce"]; !ok {
+		t.Skip("OP did not echo the requested nonce into the ID Token")
+	}
+	validate := func(nonce idtoken.Nonce) error {
+		_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, nonce,
+			idtoken.WithIssuer(live.issuer), idtoken.WithClientID(live.clientID))
+		return err
+	}
+
+	var pe *idtoken.ProfileError
+	if err := validate(idtoken.NoNonce()); !errors.As(err, &pe) || pe.Reason != idtoken.ReasonNonceMismatch {
+		t.Errorf("NoNonce on a token carrying a nonce: err = %v, want *ProfileError{nonce_mismatch}", err)
+	}
+	if err := validate(idtoken.RefreshNonce(liveNonce)); err != nil {
+		t.Errorf("RefreshNonce with the original nonce: %v", err)
+	}
+	if err := validate(idtoken.RefreshNonce("not-the-original")); !errors.As(err, &pe) || pe.Reason != idtoken.ReasonNonceMismatch {
+		t.Errorf("RefreshNonce with another nonce: err = %v, want *ProfileError{nonce_mismatch}", err)
+	}
+	for name, n := range map[string]idtoken.Nonce{"empty sent": idtoken.SentNonce(""), "empty refresh": idtoken.RefreshNonce("")} {
+		if err := validate(n); !errors.Is(err, idtoken.ErrNonceRequired) {
+			t.Errorf("%s nonce: err = %v, want ErrNonceRequired", name, err)
+		}
 	}
 }
 
@@ -233,7 +397,7 @@ func TestIntegration_ValidateIDToken_MaxAge(t *testing.T) {
 	}
 
 	// A just-minted token whose auth_time is ~now passes a generous max_age.
-	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
+	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
 		idtoken.WithIssuer(live.issuer),
 		idtoken.WithClientID(live.clientID),
 		idtoken.WithMaxAge(liveMaxAge*time.Second),
@@ -242,41 +406,150 @@ func TestIntegration_ValidateIDToken_MaxAge(t *testing.T) {
 	}
 }
 
-// TestIntegration_ValidateIDToken_AtHashWhenPresent asserts the at_hash binding
-// only when the OP actually mints an at_hash in its code-flow ID Token. node-oidc
-// (like most OPs) emits at_hash only for authorization-endpoint responses, so
-// this leg documents its skip; the at_hash construction is covered exhaustively
-// by the conformance vectors (IDT-007/008).
-func TestIntegration_ValidateIDToken_AtHashWhenPresent(t *testing.T) {
+// TestIntegration_ValidateIDToken_AtHashTokenEndpoint asserts the at_hash rules
+// for a code-flow (token-endpoint) ID Token, where at_hash is OPTIONAL
+// (§3.1.3.6), so the access token is marked as not issued with the ID Token:
+// an OP that omits at_hash is then accepted, one that mints it must bind the
+// issued access token. By default at_hash is REQUIRED (§3.2.2.10, §3.3.2.11).
+func TestIntegration_ValidateIDToken_AtHashTokenEndpoint(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	live := obtainLiveIDToken(t, ctx)
-	if _, ok := decodeUnverifiedClaims(t, live.idToken)["at_hash"]; !ok {
-		t.Skip("OP's code-flow ID Token carries no at_hash (emitted only for " +
-			"authorization-endpoint responses) — at_hash binding covered by conformance vectors")
-	}
 	if live.accessToken == "" {
-		t.Fatalf("ID Token carried an at_hash but the flow returned no access_token")
+		t.Fatalf("the code flow returned no access_token")
+	}
+	validate := func(accessToken string, extra ...idtoken.Option) error {
+		opts := append([]idtoken.Option{
+			idtoken.WithIssuer(live.issuer),
+			idtoken.WithClientID(live.clientID),
+			idtoken.WithAccessToken(accessToken),
+		}, extra...)
+		_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce, opts...)
+		return err
 	}
 
-	// The issued access token passes the at_hash binding.
-	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
-		idtoken.WithIssuer(live.issuer),
-		idtoken.WithClientID(live.clientID),
-		idtoken.WithAccessToken(live.accessToken),
-	); err != nil {
-		t.Fatalf("ValidateIDToken with at_hash: %v", err)
+	tokenEndpoint := idtoken.WithAccessTokenIssuedWithIDToken(false)
+
+	// The issued access token passes, with or without an at_hash.
+	if err := validate(live.accessToken, tokenEndpoint); err != nil {
+		t.Fatalf("ValidateIDToken with the issued access token: %v", err)
 	}
 
-	// A tampered access token is rejected by the at_hash check.
-	_, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet,
-		idtoken.WithIssuer(live.issuer),
-		idtoken.WithClientID(live.clientID),
-		idtoken.WithAccessToken(live.accessToken+"tampered"),
-	)
 	var pe *idtoken.ProfileError
-	if !errors.As(err, &pe) || pe.Reason != idtoken.ReasonAtHashMismatch {
-		t.Fatalf("err = %v, want *ProfileError{at_hash_mismatch}", err)
+	if _, ok := decodeUnverifiedClaims(t, live.idToken)["at_hash"]; ok {
+		// A present at_hash binds: a tampered access token is rejected, and
+		// requiring presence changes nothing.
+		err := validate(live.accessToken+"tampered", tokenEndpoint)
+		if !errors.As(err, &pe) || pe.Reason != idtoken.ReasonAtHashMismatch {
+			t.Fatalf("err = %v, want *ProfileError{at_hash_mismatch}", err)
+		}
+		if err := validate(live.accessToken); err != nil {
+			t.Fatalf("ValidateIDToken requiring at_hash: %v", err)
+		}
+		return
 	}
+
+	// No at_hash: nothing binds, so only the default presence rule rejects.
+	err := validate(live.accessToken)
+	if !errors.As(err, &pe) || pe.Reason != idtoken.ReasonAtHashMissing {
+		t.Fatalf("err = %v, want *ProfileError{at_hash_missing}", err)
+	}
+}
+
+// liveAccessTokenAudience is the audience the provider's JWT access tokens
+// carry: TEST_AUDIENCE when the profile sets one, else urn:test:api, the
+// resource the infra/ node-oidc-provider mints JWT access tokens for.
+func liveAccessTokenAudience() string {
+	if aud := strings.TrimSpace(os.Getenv("TEST_AUDIENCE")); aud != "" {
+		return aud
+	}
+	return "urn:test:api"
+}
+
+// TestIntegration_Validate_AccessTokenTyp exercises the access-token typ rule
+// (JWT-016, RFC 9701 §8.1) against the live OP. The OP's real at+jwt access
+// token passes jwt.Validate; a token whose typ names a Logout Token is refused
+// with *jwt.AccessTokenTypeError before its unknown kid drives a JWKS refresh
+// against the live endpoint (otherwise it would surface jwks.ErrKeyNotFound);
+// and the live ID Token still passes ValidateIDToken, which does not apply the
+// access-token rule. node-oidc cannot mint a token with a foreign typ, so the
+// refused token is signed locally.
+func TestIntegration_Validate_AccessTokenTyp(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	live := obtainLiveIDToken(t, ctx)
+	if live.accessToken == "" {
+		t.Fatal("auth-code token response carried no access_token")
+	}
+
+	header := decodeUnverifiedHeader(t, live.accessToken)
+	if header["typ"] != "at+jwt" {
+		t.Fatalf("live access token typ = %#v, want at+jwt", header["typ"])
+	}
+	if _, err := jwt.Validate(ctx, live.accessToken, live.keySet,
+		jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience(liveAccessTokenAudience())); err != nil {
+		t.Fatalf("jwt.Validate live at+jwt access token: %v", err)
+	}
+
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := &jose.JSONWebKey{Key: priv, KeyID: "local-logout-key", Algorithm: "RS256"}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
+		(&jose.SignerOptions{}).WithType("logout+jwt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	payload, err := json.Marshal(map[string]any{
+		"iss": live.issuer,
+		"sub": "integration-subject",
+		"aud": liveAccessTokenAudience(),
+		"exp": now.Add(time.Hour).Unix(),
+		"iat": now.Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := signer.Sign(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logoutTyped, err := obj.CompactSerialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = jwt.Validate(ctx, logoutTyped, live.keySet,
+		jwt.WithExpectedIssuer(live.issuer), jwt.WithExpectedAudience(liveAccessTokenAudience()))
+	var ate *jwt.AccessTokenTypeError
+	if !errors.As(err, &ate) || *ate != (jwt.AccessTokenTypeError{Kind: jwt.AccessTokenTypeLogout}) {
+		t.Fatalf("jwt.Validate logout+jwt: err = %v, want *jwt.AccessTokenTypeError{Kind: logout+jwt}", err)
+	}
+
+	if _, err := idtoken.ValidateIDToken(ctx, live.idToken, live.keySet, live.nonce,
+		idtoken.WithIssuer(live.issuer), idtoken.WithClientID(live.clientID)); err != nil {
+		t.Fatalf("ValidateIDToken live ID Token: %v", err)
+	}
+}
+
+// decodeUnverifiedHeader reads a compact JWS's protected header WITHOUT
+// verifying it, only to assert what the live OP minted.
+func decodeUnverifiedHeader(t *testing.T, token string) map[string]any {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		t.Fatalf("token is not a 3-part JWS")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatalf("decode header: %v", err)
+	}
+	var header map[string]any
+	if err := json.Unmarshal(raw, &header); err != nil {
+		t.Fatalf("parse header: %v", err)
+	}
+	return header
 }

@@ -21,20 +21,21 @@ from typing import TYPE_CHECKING, NamedTuple
 import httpx
 import pytest
 
-from py_identity_model import TokenValidationConfig
+from py_identity_model import CacheConfig, HTTPClient, TokenValidationConfig
 from py_identity_model.core.discovery_policy import DiscoveryPolicy
-from py_identity_model.core.jwks_cache import _reset_env_for_testing
 from py_identity_model.exceptions import (
+    KeyNotFoundException,
     SignatureVerificationException,
-    TokenValidationException,
 )
 from py_identity_model.sync import token_validation as sync_tv
+from py_identity_model.sync.validation_cache import ValidationCache
 
-from ..constants import DISCO_URL, ISSUER
+from ..constants import ISSUER
 from ..token_validation_helpers import (
     DISCO_RESPONSE_WITH_JWKS,
     generate_rsa_keypair,
-    sign_jwt,
+    jwks_cache_key,
+    sign_access_token,
 )
 
 
@@ -63,7 +64,7 @@ class SigningKey(NamedTuple):
     pem: bytes
 
     def token(self) -> str:
-        return sign_jwt(
+        return sign_access_token(
             self.pem, {"sub": "user", "iss": ISSUER}, headers={"kid": self.jwk["kid"]}
         )
 
@@ -98,7 +99,7 @@ BOTH_ROTATIONS = pytest.mark.parametrize(
 BOTH_BAD_TOKENS = pytest.mark.parametrize(
     ("token", "refused_with"),
     [
-        (UNKNOWN_KID_TOKEN, TokenValidationException),
+        (UNKNOWN_KID_TOKEN, KeyNotFoundException),
         (BAD_SIGNATURE_TOKEN, SignatureVerificationException),
     ],
     ids=["unknown_kid", "bad_signature"],
@@ -133,27 +134,23 @@ class Provider:
 
 
 class Rig:
-    """A provider behind the default client, with one good token's keys cached."""
+    """A provider, a client of it, and a cache warmed with one good token."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, config: CacheConfig | None = None) -> None:
         self.provider = Provider()
-        self.client = httpx.Client(transport=httpx.MockTransport(self.provider))
-        for module in ("discovery", "jwks"):
-            monkeypatch.setattr(
-                f"py_identity_model.sync.{module}.get_http_client", lambda: self.client
-            )
-        sync_tv.clear_discovery_cache()
-        sync_tv.clear_jwks_cache()
+        self.client = self.new_client()
+        self.cache = ValidationCache(config=config)
+        self.cache_key = jwks_cache_key(JWKS_URL, self.client.trust_scope)
         self.validate(GOOD_TOKEN)
         self.provider.downloads = 0
 
-    def close(self) -> None:
-        self.client.close()
-        sync_tv.clear_discovery_cache()
-        sync_tv.clear_jwks_cache()
+    def new_client(self) -> HTTPClient:
+        return HTTPClient(httpx.Client(transport=httpx.MockTransport(self.provider)))
 
-    def validate(self, token: str) -> dict:
-        return sync_tv.validate_token(token, CONFIG, DISCO_URL)
+    def validate(self, token: str, client: HTTPClient | None = None) -> dict:
+        return sync_tv.validate_token(
+            token, CONFIG, ISSUER, client or self.client, cache=self.cache
+        )
 
     def outcome(self, token: str) -> type[Exception] | None:
         """The exception type *token* fails with, or ``None`` if it validates."""
@@ -164,7 +161,7 @@ class Rig:
         return None
 
     def cached_response(self) -> JwksResponse:
-        return sync_tv._jwks_cache[JWKS_URL].response
+        return self.cache._jwks[self.cache_key].response
 
     def read_old_keys(self, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
         """Have each token read the key set cached now, as if it had just missed
@@ -184,27 +181,11 @@ class Rig:
         response, _ = sync_tv._refresh_jwks(
             JWKS_URL,
             DiscoveryPolicy(),
+            self.client,
+            self.cache,
             stale_response=self.cached_response(),
         )
         return response
-
-
-@pytest.fixture(autouse=True)
-def _fresh_settings() -> Iterator[None]:
-    """Forget the settings read from the environment before and after a test."""
-    _reset_env_for_testing()
-    yield
-    _reset_env_for_testing()
-
-
-def configure(
-    monkeypatch: pytest.MonkeyPatch, *, base: str, cooldown: str, retries: str = "3"
-) -> None:
-    """Set the refresh settings the way an operator does."""
-    monkeypatch.setenv("JWKS_REFRESH_BACKOFF_BASE", base)
-    monkeypatch.setenv("JWKS_REFRESH_MAX_RETRIES", retries)
-    monkeypatch.setenv("KID_MISS_REFRESH_COOLDOWN", cooldown)
-    _reset_env_for_testing()
 
 
 @pytest.fixture
@@ -217,42 +198,42 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
 
 @pytest.fixture
-def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
-    built = Rig(monkeypatch)
+def rig() -> Iterator[Rig]:
+    built = Rig()
     yield built
-    built.close()
+    built.client.close()
 
 
 @pytest.fixture
-def clocked_rig(clock: list[float], monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
+def clocked_rig(clock: list[float]) -> Iterator[Rig]:
     """A rig warmed at ``START``, with the clock then moved past that instant."""
-    built = Rig(monkeypatch)
+    built = Rig()
     clock[0] = START + 10
     yield built
-    built.close()
+    built.client.close()
 
 
 def _signal_fetch_lock_waiters(
-    monkeypatch: pytest.MonkeyPatch, count: int
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, count: int
 ) -> threading.Event:
     """An event set once *count* callers have asked for the JWKS fetch lock."""
-    fetch_lock = sync_tv._get_jwks_fetch_lock
+    fetch_lock = rig.cache._jwks_fetch_lock
     arrived = threading.Event()
     arrivals: list[None] = []
 
-    def counting_fetch_lock(jwks_uri):
+    def counting_fetch_lock(cache_key):
         arrivals.append(None)
         if len(arrivals) >= count:
             arrived.set()
-        return fetch_lock(jwks_uri)
+        return fetch_lock(cache_key)
 
-    monkeypatch.setattr(sync_tv, "_get_jwks_fetch_lock", counting_fetch_lock)
+    monkeypatch.setattr(rig.cache, "_jwks_fetch_lock", counting_fetch_lock)
     return arrived
 
 
 def _burst(rig: Rig, monkeypatch: pytest.MonkeyPatch, token: str) -> Counter:
     """Validate *token* on ``BURST`` threads and count the outcomes."""
-    all_waiting = _signal_fetch_lock_waiters(monkeypatch, BURST)
+    all_waiting = _signal_fetch_lock_waiters(rig, monkeypatch, BURST)
     rig.provider.before_answer = lambda: all_waiting.wait(DEADLOCK_TIMEOUT)
     barrier = threading.Barrier(BURST)
 
@@ -275,7 +256,7 @@ def _download_times(rig: Rig, clock: list[float], until: float) -> list[float]:
         offset = half_seconds / 2
         clock[0] = began + offset
         before = rig.provider.downloads
-        assert rig.outcome(UNKNOWN_KID_TOKEN) is TokenValidationException
+        assert rig.outcome(UNKNOWN_KID_TOKEN) is KeyNotFoundException
         if rig.provider.downloads > before:
             times.append(offset)
     return times
@@ -285,7 +266,7 @@ class TestBurst:
     def test_unknown_kid_burst_downloads_once(self, rig, monkeypatch):
         outcomes = _burst(rig, monkeypatch, UNKNOWN_KID_TOKEN)
         assert rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {KeyNotFoundException: BURST}
 
     def test_bad_signature_burst_downloads_once(self, rig, monkeypatch):
         outcomes = _burst(rig, monkeypatch, BAD_SIGNATURE_TOKEN)
@@ -298,9 +279,9 @@ class TestBurst:
         clocked_rig.provider.failing = True
         outcomes = _burst(clocked_rig, monkeypatch, UNKNOWN_KID_TOKEN)
         assert clocked_rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {KeyNotFoundException: BURST}
 
-        assert clocked_rig.outcome(UNKNOWN_KID_TOKEN) is TokenValidationException
+        assert clocked_rig.outcome(UNKNOWN_KID_TOKEN) is KeyNotFoundException
         assert clocked_rig.provider.downloads == 1
 
     def test_bad_signature_burst_failing_server_downloads_once(
@@ -309,26 +290,30 @@ class TestBurst:
         clocked_rig.provider.failing = True
         outcomes = _burst(clocked_rig, monkeypatch, BAD_SIGNATURE_TOKEN)
         assert clocked_rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {SignatureVerificationException: BURST}
 
         late = clocked_rig.outcome(BAD_SIGNATURE_TOKEN)
-        assert late is TokenValidationException
+        assert late is SignatureVerificationException
         assert clocked_rig.provider.downloads == 1
 
     @pytest.mark.parametrize(
-        "token",
-        [UNKNOWN_KID_TOKEN, BAD_SIGNATURE_TOKEN],
+        ("token", "refused_with"),
+        [
+            (UNKNOWN_KID_TOKEN, KeyNotFoundException),
+            (BAD_SIGNATURE_TOKEN, SignatureVerificationException),
+        ],
         ids=["unknown_kid", "bad_signature"],
     )
-    def test_waiters_share_a_failure_even_with_no_backoff(self, monkeypatch, token):
+    def test_waiters_share_a_failure_even_with_no_backoff(
+        self, monkeypatch, token, refused_with
+    ):
         """Nothing but having waited for the failed download holds these back."""
-        configure(monkeypatch, base="0", cooldown="0")
-        rig = Rig(monkeypatch)
+        rig = Rig(CacheConfig(jwks_refresh_backoff_base=0, jwks_kid_miss_cooldown=0))
         rig.provider.failing = True
         outcomes = _burst(rig, monkeypatch, token)
-        rig.close()
+        rig.client.close()
         assert rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {refused_with: BURST}
 
     def test_unknown_kid_burst_empty_key_set_downloads_once(
         self, clocked_rig, monkeypatch
@@ -336,9 +321,9 @@ class TestBurst:
         clocked_rig.provider.empty = True
         outcomes = _burst(clocked_rig, monkeypatch, UNKNOWN_KID_TOKEN)
         assert clocked_rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {KeyNotFoundException: BURST}
 
-        assert clocked_rig.outcome(UNKNOWN_KID_TOKEN) is TokenValidationException
+        assert clocked_rig.outcome(UNKNOWN_KID_TOKEN) is KeyNotFoundException
         assert clocked_rig.provider.downloads == 1
 
     def test_bad_signature_burst_empty_key_set_downloads_once(
@@ -357,11 +342,10 @@ class TestBurst:
     def test_empty_key_set_burst_shared_without_backoff(
         self, monkeypatch, token, refused_with
     ):
-        configure(monkeypatch, base="0", cooldown="0")
-        rig = Rig(monkeypatch)
+        rig = Rig(CacheConfig(jwks_refresh_backoff_base=0, jwks_kid_miss_cooldown=0))
         rig.provider.empty = True
         outcomes = _burst(rig, monkeypatch, token)
-        rig.close()
+        rig.client.close()
         assert rig.provider.downloads == 1
         assert outcomes == {refused_with: BURST}
 
@@ -392,13 +376,18 @@ class TestBackoff:
         times = _download_times(clocked_rig, clock, until=17)
         assert times == [0, 1, 3, 7, 12, 17]
 
-    def test_backoff_uses_the_configured_values(self, clock, monkeypatch):
-        configure(monkeypatch, base="0.5", cooldown="2", retries="1")
-        rig = Rig(monkeypatch)
+    def test_backoff_uses_the_configured_values(self, clock):
+        rig = Rig(
+            CacheConfig(
+                jwks_refresh_backoff_base=0.5,
+                jwks_refresh_max_retries=1,
+                jwks_kid_miss_cooldown=2,
+            )
+        )
         clock[0] = START + 10
         rig.provider.failing = True
         assert _download_times(rig, clock, until=2.5) == [0, 0.5, 2.5]
-        rig.close()
+        rig.client.close()
 
     def test_successful_refresh_resets_the_backoff(self, clocked_rig, clock):
         clocked_rig.provider.failing = True
@@ -418,7 +407,7 @@ class TestBackoff:
         assert _download_times(clocked_rig, clock, until=1) == [0, 1]
 
         # Evicted, so the next good token fetches the keys from cold.
-        del sync_tv._jwks_cache[JWKS_URL]
+        del clocked_rig.cache._jwks[clocked_rig.cache_key]
         clocked_rig.provider.failing = False
         clocked_rig.validate(GOOD_TOKEN)
 
@@ -458,14 +447,14 @@ class TestBackoff:
         clocked_rig.provider.failing = True
         clocked_rig.outcome(UNKNOWN_KID_TOKEN)
 
-        failure = sync_tv._jwks_refresh_failures[JWKS_URL]
+        failure = clocked_rig.cache._jwks_refresh_failures[clocked_rig.cache_key]
         assert not failure.response.is_successful
         assert (failure.consecutive, clocked_rig.provider.downloads) == (2, 2)
 
     def test_good_token_validates_while_empty_answers_back_off(self, clocked_rig):
         clocked_rig.provider.empty = True
         clocked_rig.outcome(UNKNOWN_KID_TOKEN)
-        assert JWKS_URL in sync_tv._jwks_refresh_failures
+        assert clocked_rig.cache_key in clocked_rig.cache._jwks_refresh_failures
 
         clocked_rig.provider.downloads = 0
         clocked_rig.validate(GOOD_TOKEN)
@@ -474,7 +463,7 @@ class TestBackoff:
     def test_shared_empty_answer_with_entry_evicted(self, clocked_rig):
         clocked_rig.provider.empty = True
         retained = clocked_rig.cached_response()
-        args = (JWKS_URL, DiscoveryPolicy())
+        args = (JWKS_URL, DiscoveryPolicy(), clocked_rig.client, clocked_rig.cache)
         # The caller that downloaded, then one that shares its record.
         for _ in range(2):
             response, leave_cooldown = sync_tv._refresh_jwks(
@@ -483,19 +472,31 @@ class TestBackoff:
             assert response is retained
             assert leave_cooldown is True
 
-        del sync_tv._jwks_cache[JWKS_URL]
+        del clocked_rig.cache._jwks[clocked_rig.cache_key]
         response, leave_cooldown = sync_tv._refresh_jwks(*args, stale_response=retained)
-        recorded = sync_tv._jwks_refresh_failures[JWKS_URL]
+        recorded = clocked_rig.cache._jwks_refresh_failures[clocked_rig.cache_key]
         assert response is recorded.response
         assert response.is_successful
         assert not response.keys
         assert leave_cooldown is True
         assert clocked_rig.provider.downloads == 1
 
+    def test_failure_does_not_hold_back_other_trust_scope(self, clocked_rig, clock):
+        with clocked_rig.new_client() as other_client:
+            clocked_rig.validate(GOOD_TOKEN, other_client)
+            clock[0] += 1
+            clocked_rig.provider.failing = True
+            clocked_rig.outcome(UNKNOWN_KID_TOKEN)
+
+            clocked_rig.provider.downloads = 0
+            with pytest.raises(KeyNotFoundException):
+                clocked_rig.validate(UNKNOWN_KID_TOKEN, other_client)
+            assert clocked_rig.provider.downloads == 1
+
     def test_shared_failure_leaves_the_cooldown(self, clocked_rig):
         clocked_rig.provider.failing = True
         stale = clocked_rig.cached_response()
-        args = (JWKS_URL, DiscoveryPolicy())
+        args = (JWKS_URL, DiscoveryPolicy(), clocked_rig.client, clocked_rig.cache)
         failed, leave_cooldown = sync_tv._refresh_jwks(*args, stale_response=stale)
         assert leave_cooldown is False
 
@@ -504,14 +505,15 @@ class TestBackoff:
         assert leave_cooldown is True
         assert clocked_rig.provider.downloads == 1
 
-    @pytest.mark.usefixtures("clocked_rig")
-    def test_scheme_rejected_refresh_is_not_recorded(self):
+    def test_scheme_rejected_refresh_is_not_recorded(self, clocked_rig):
         response, _ = sync_tv._refresh_jwks(
             "http://op.example/jwks",
             DiscoveryPolicy(),
+            clocked_rig.client,
+            clocked_rig.cache,
         )
         assert not response.is_successful
-        assert sync_tv._jwks_refresh_failures == {}
+        assert clocked_rig.cache._jwks_refresh_failures == {}
 
 
 class TestRefreshByAnotherCaller:
@@ -540,14 +542,14 @@ class TestRefreshByAnotherCaller:
         rig = clocked_rig
         token = SAME_KID_KEY.token()
         _, _, disco, checked = sync_tv._discover_and_resolve_key(
-            token, DISCO_URL, None, DiscoveryPolicy()
+            token, ISSUER, rig.client, DiscoveryPolicy(), rig.cache
         )
         rig.provider.key = SAME_KID_KEY
         rig.refresh()
-        assert JWKS_URL in sync_tv._kid_miss_last_attempt
+        assert JWKS_URL in rig.cache._kid_miss_last_attempt
 
-        claims = sync_tv._retry_with_refreshed_jwks(
-            token, CONFIG, disco, stale_response=checked
+        claims, _ = sync_tv._retry_with_refreshed_jwks(
+            token, CONFIG, disco, rig.client, rig.cache, stale_response=checked
         )
         assert claims["sub"] == "user"
         assert rig.provider.downloads == 1
@@ -564,7 +566,7 @@ class TestRefreshByAnotherCaller:
         main_thread = threading.current_thread()
         at_gate, open_gate = threading.Event(), threading.Event()
         # The refresh asks for the fetch lock first, then the token past its gate.
-        gate_decided = _signal_fetch_lock_waiters(monkeypatch, 2)
+        gate_decided = _signal_fetch_lock_waiters(rig, monkeypatch, 2)
         gate = sync_tv._may_refresh_jwks
 
         def held_gate(*args):
@@ -586,7 +588,7 @@ class TestRefreshByAnotherCaller:
                     run_gate()
 
         monkeypatch.setattr(sync_tv, "_may_refresh_jwks", held_gate)
-        monkeypatch.setattr(sync_tv, "_kid_miss_last_attempt", PausingStamps())
+        monkeypatch.setattr(rig.cache, "_kid_miss_last_attempt", PausingStamps())
         with ThreadPoolExecutor(1) as pool:
             token = pool.submit(rig.outcome, new_key.token())
             token.add_done_callback(lambda _: gate_decided.set())
@@ -619,14 +621,14 @@ class TestRefreshByAnotherCaller:
     def test_good_token_whose_replacement_was_evicted(
         self, clocked_rig, clock, monkeypatch, new_key
     ):
-        """The gate lets a token through when no key set is cached any more."""
+        """The cooldown outlives the entry when another scope caches the keys."""
         rig = clocked_rig
         rig.read_old_keys(monkeypatch)
         rig.provider.key = new_key
         rig.refresh()
         clock[0] += 1
-        del sync_tv._jwks_cache[JWKS_URL]
-        assert JWKS_URL in sync_tv._kid_miss_last_attempt
+        del rig.cache._jwks[rig.cache_key]
+        assert JWKS_URL in rig.cache._kid_miss_last_attempt
 
         rig.provider.downloads = 0
         rig.validate(new_key.token())
@@ -665,7 +667,7 @@ class TestRefreshByAnotherCaller:
 
     def test_late_bad_signature_token_does_not_download_again(self, clocked_rig, clock):
         clocked_rig.refresh()
-        assert JWKS_URL in sync_tv._kid_miss_last_attempt
+        assert JWKS_URL in clocked_rig.cache._kid_miss_last_attempt
         # Past the instant the entry was cached, so only the cooldown holds it back.
         clock[0] += 1
 
@@ -674,25 +676,15 @@ class TestRefreshByAnotherCaller:
         assert outcome is SignatureVerificationException
         assert clocked_rig.provider.downloads == 0
 
-    def test_entry_cached_at_the_same_instant_is_shared(self, clocked_rig, clock):
-        """Even a caller that names no stale key set takes an entry this new."""
-        clocked_rig.refresh()
-        assert sync_tv._jwks_cache[JWKS_URL].cached_at == clock[0]
-
-        response, leave_cooldown = sync_tv._refresh_jwks(JWKS_URL)
-        assert response is clocked_rig.cached_response()
-        assert leave_cooldown is True
-        assert clocked_rig.provider.downloads == 1
-
     def test_evicted_entry_while_waiting_downloads(self, clocked_rig, monkeypatch):
         rig = clocked_rig
-        fetch_lock = sync_tv._get_jwks_fetch_lock(JWKS_URL)
-        waiting = _signal_fetch_lock_waiters(monkeypatch, 1)
+        fetch_lock = rig.cache._jwks_fetch_lock(rig.cache_key)
+        waiting = _signal_fetch_lock_waiters(rig, monkeypatch, 1)
         with ThreadPoolExecutor(1) as pool:
             with fetch_lock:
                 refreshed = pool.submit(rig.refresh)
                 assert waiting.wait(DEADLOCK_TIMEOUT)
-                del sync_tv._jwks_cache[JWKS_URL]
+                del rig.cache._jwks[rig.cache_key]
             assert refreshed.result(DEADLOCK_TIMEOUT).is_successful
         assert rig.provider.downloads == 1
-        assert JWKS_URL in sync_tv._jwks_cache
+        assert rig.cache_key in rig.cache._jwks

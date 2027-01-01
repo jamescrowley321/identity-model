@@ -33,7 +33,7 @@
 - Pushed Authorization Requests (RFC 9126)
 - JWT Secured Authorization Request (RFC 9101)
 - FAPI 2.0 Security Profile Compliance
-- Policy-Based Configuration (DiscoveryPolicy, DiscoveryEndpoint)
+- Policy-Based Configuration (DiscoveryPolicy)
 
 ### Quality & Testing (v2.16–v2.17)
 - Performance benchmarking tests
@@ -70,7 +70,7 @@
 - [ ] JWT Client Authentication — private_key_jwt / client_secret_jwt ([#213](https://github.com/jamescrowley321/identity-model/issues/213)) — `private_key_jwt` implemented; `client_secret_jwt` not yet
 - [x] AS Issuer Identification — RFC 9207 ([#221](https://github.com/jamescrowley321/identity-model/issues/221))
 - [ ] CIBA — Client-Initiated Backchannel Authentication ([#217](https://github.com/jamescrowley321/identity-model/issues/217))
-- [ ] Rich Authorization Requests — RFC 9396 ([#220](https://github.com/jamescrowley321/identity-model/issues/220))
+- [ ] Rich Authorization Requests — RFC 9396 ([#220](https://github.com/jamescrowley321/identity-model/issues/220)) — `authorization_details` in the authorization request implemented; token requests and typed responses not yet
 - [x] Dynamic Client Registration — RFC 7591 ([#216](https://github.com/jamescrowley321/identity-model/issues/216))
 - [x] mTLS Client Auth — RFC 8705 ([#215](https://github.com/jamescrowley321/identity-model/issues/215))
 - [x] JARM — JWT Secured Authorization Response Mode ([#218](https://github.com/jamescrowley321/identity-model/issues/218))

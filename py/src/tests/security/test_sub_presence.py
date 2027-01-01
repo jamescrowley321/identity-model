@@ -17,7 +17,7 @@ from py_identity_model.core.models import TokenValidationConfig
 from py_identity_model.exceptions import TokenValidationException
 from py_identity_model.sync.token_validation import validate_token
 
-from ._security_helpers import generate_rsa_keypair, sign_jwt
+from ._security_helpers import generate_rsa_keypair, sign_access_token
 
 
 pytestmark = pytest.mark.unit
@@ -27,7 +27,7 @@ ISSUER = "https://idp.example.com"
 
 def _validate(claims: dict) -> None:
     key_dict, pem = generate_rsa_keypair()
-    token = sign_jwt(pem, {"iss": ISSUER, **claims})
+    token = sign_access_token(pem, {"iss": ISSUER, **claims})
     config = TokenValidationConfig(
         perform_disco=False,
         key=key_dict,

@@ -150,6 +150,18 @@ func duplicateTopLevelKey(payload []byte) (string, error) {
 	return "", nil
 }
 
+// reasonNotNumericDate is the [ClaimValidationError] reason for a present
+// exp/nbf/iat that is not a JSON number.
+const reasonNotNumericDate = "must be a JSON number (NumericDate)"
+
+// isJSONNumber reports whether raw is a JSON number literal. A JSON number
+// starts with '-' or a digit; strings, booleans, null, objects and arrays
+// never do.
+func isJSONNumber(raw json.RawMessage) bool {
+	b := bytes.TrimSpace(raw)
+	return len(b) > 0 && (b[0] == '-' || (b[0] >= '0' && b[0] <= '9'))
+}
+
 // parseClaims decodes a JWT payload into typed [Claims], preserving unmodelled
 // claims in Extra (mirrors the jwks key-parsing contract).
 func parseClaims(payload []byte) (*Claims, error) {
@@ -158,13 +170,20 @@ func parseClaims(payload []byte) (*Claims, error) {
 	} else if dup != "" {
 		return nil, &MalformedTokenError{Reason: fmt.Sprintf("duplicate claim %q", dup)}
 	}
-	var c Claims
-	if err := json.Unmarshal(payload, &c); err != nil {
-		return nil, &MalformedTokenError{Reason: fmt.Sprintf("decode claims: %v", err)}
-	}
 	var all map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &all); err != nil {
 		return nil, &MalformedTokenError{Reason: fmt.Sprintf("decode claims object: %v", err)}
+	}
+	// RFC 7519 §4.1.4-§4.1.6: a present exp/nbf/iat MUST be a JSON number. A
+	// null would otherwise decode as absent, so check the raw values first.
+	for _, name := range []string{"exp", "nbf", "iat"} {
+		if raw, ok := all[name]; ok && !isJSONNumber(raw) {
+			return nil, &ClaimValidationError{Claim: name, Reason: reasonNotNumericDate}
+		}
+	}
+	var c Claims
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return nil, &MalformedTokenError{Reason: fmt.Sprintf("decode claims: %v", err)}
 	}
 	c.all = all
 	extra := make(map[string]json.RawMessage, len(all))
@@ -206,21 +225,35 @@ func (c *Claims) GetString(claim string) (string, error) {
 	return s, nil
 }
 
-// validate enforces the registered and configured claim rules. iat must always
-// be present (JWT-013) and exp must not be expired (JWT-005); the remaining
-// checks apply only when the corresponding option was supplied.
+// namesAudience reports whether the token's aud names any audience. An absent
+// or null aud, the empty string and the empty array name none, as in the
+// reference; a non-empty string or array (even [""]) names one. Audience
+// decodes both "" and [""] to one empty string, so the raw value tells them
+// apart.
+func (c *Claims) namesAudience() bool {
+	if len(c.Audience) == 0 {
+		return false
+	}
+	return !bytes.Equal(bytes.TrimSpace(c.all["aud"]), []byte(`""`))
+}
+
+// validate enforces the registered and configured claim rules. exp and iat
+// must always be present (RFC 9068 §2.2 makes both REQUIRED in a JWT access
+// token; JWT-013, JWT-018) and exp must not be expired (JWT-005); no option
+// relaxes these. The remaining checks apply only when the corresponding option
+// was supplied.
 func (c *Claims) validate(cfg *config) error {
 	now := cfg.now()
 	skew := cfg.clockSkew
 
-	// iat MUST be present (JWT-002, JWT-013, RFC 7519 §4.1.6 — required by this
-	// validator even though the RFC marks it optional).
+	// iat MUST be present (RFC 9068 §2.2; JWT-002, JWT-013). RFC 7519 §4.1.6
+	// alone marks it optional.
 	if c.IssuedAt == nil {
 		return &ClaimValidationError{Claim: "iat", Reason: "required claim is missing"}
 	}
 
-	// exp MUST be present and not expired, allowing for clock skew (JWT-005,
-	// JWT-011, RFC 7519 §4.1.4).
+	// exp MUST be present (RFC 9068 §2.2, JWT-018) and not expired, allowing
+	// for clock skew (JWT-005, JWT-011, RFC 7519 §4.1.4).
 	if c.Expiry == nil {
 		return &ClaimValidationError{Claim: "exp", Reason: "required claim is missing"}
 	}
@@ -239,15 +272,16 @@ func (c *Claims) validate(cfg *config) error {
 		return &ClaimValidationError{Claim: "iss", Reason: fmt.Sprintf("expected %q, got %q", cfg.expectedIssuer, c.Issuer)}
 	}
 
-	// aud must contain the expected audience when expected (JWT-008, RFC 7519
-	// §4.1.3).
-	if cfg.expectedAudience != "" && !c.Audience.Contains(cfg.expectedAudience) {
+	// aud must contain the expected audience (JWT-008, RFC 7519 §4.1.3). With
+	// none expected, the processor identifies with no aud value, so a token
+	// that names an audience MUST be rejected (JWT-019, RFC 7519 §4.1.3,
+	// RFC 8725 §3.9); no option turns this off.
+	if cfg.expectedAudience == "" {
+		if c.namesAudience() {
+			return &ClaimValidationError{Claim: "aud", Reason: "token names an audience but no expected audience is configured"}
+		}
+	} else if !c.Audience.Contains(cfg.expectedAudience) {
 		return &ClaimValidationError{Claim: "aud", Reason: fmt.Sprintf("does not contain expected audience %q", cfg.expectedAudience)}
-	}
-
-	// nonce match when expected (JWT-004, OIDC Core 1.0 §3.1.3.7).
-	if cfg.nonceSet && c.Nonce != cfg.expectedNonce {
-		return &ClaimValidationError{Claim: "nonce", Reason: "nonce does not match expected value"}
 	}
 
 	// custom required claims must be present (JWT-012, RFC 7519 §4.1).

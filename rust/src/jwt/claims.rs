@@ -35,17 +35,15 @@ impl Audience {
                     match item {
                         Value::String(s) => out.push(s.clone()),
                         _ => {
-                            return Err(IdentityError::Validation(
-                                "claim \"aud\" invalid: array must contain only strings"
-                                    .to_string(),
-                            ));
+                            return Err(malformed_claim("aud", "array must contain only strings"));
                         }
                     }
                 }
                 Ok(Audience(out))
             }
-            _ => Err(IdentityError::Validation(
-                "claim \"aud\" invalid: must be a string or array of strings".to_string(),
+            _ => Err(malformed_claim(
+                "aud",
+                "must be a string or array of strings",
             )),
         }
     }
@@ -114,12 +112,12 @@ impl Claims {
     ///
     /// # Errors
     ///
-    /// [`IdentityError::Deserialization`] when the payload is not a JSON object;
-    /// [`IdentityError::Validation`] when a claim has the wrong JSON shape (e.g.
-    /// a non-numeric `exp` or a malformed `aud`).
+    /// [`IdentityError::MalformedToken`] when the payload is not a JSON object;
+    /// [`IdentityError::MalformedClaim`] when a claim has the wrong JSON shape
+    /// (e.g. a non-numeric `exp` or a malformed `aud`).
     pub(crate) fn from_value(value: Value) -> Result<Self> {
         let Value::Object(map) = value else {
-            return Err(IdentityError::Deserialization(
+            return Err(IdentityError::MalformedToken(
                 "JWT claims payload is not a JSON object".to_string(),
             ));
         };
@@ -133,13 +131,13 @@ impl Claims {
     /// Most callers obtain [`Claims`] from [`crate::validate_token`]; this is
     /// the entry point for enforcing the ID-Token profile
     /// ([`crate::validate_id_token_claims`]) against a claim set that was
-    /// decoded elsewhere (e.g. the shared cross-language conformance vectors),
+    /// decoded elsewhere (e.g. the shared cross-language spec vectors),
     /// with no network or signature step.
     ///
     /// # Errors
     ///
-    /// [`IdentityError::Deserialization`] when `value` is not a JSON object;
-    /// [`IdentityError::Validation`] when a claim has the wrong JSON shape.
+    /// [`IdentityError::MalformedToken`] when `value` is not a JSON object;
+    /// [`IdentityError::MalformedClaim`] when a claim has the wrong JSON shape.
     pub fn from_json(value: Value) -> Result<Self> {
         Self::from_value(value)
     }
@@ -219,37 +217,37 @@ impl Claims {
     /// Enforces the registered and configured claim rules against `now_unix`
     /// (seconds since the Unix epoch).
     ///
-    /// `iat` must always be present (JWT-013). `exp` must be present and
-    /// unexpired by default (JWT-005), but its presence requirement can be
-    /// relaxed with [`ValidationOptions`] `require_exp(false)` — a present `exp`
-    /// is still checked for expiry. The remaining checks apply only when the
-    /// matching option is configured.
+    /// `iat` and `exp` must always be present, and `exp` unexpired (RFC 9068
+    /// §2.2, JWT-005, JWT-013, JWT-018); no option relaxes either. The
+    /// remaining checks apply only when the matching option is configured.
     ///
     /// # Errors
     ///
-    /// [`IdentityError::Validation`] identifying the offending claim.
+    /// [`IdentityError::MissingClaim`] for an absent required claim (`iat`,
+    /// `exp`, a required `nbf`, a `required_claims` entry);
+    /// [`IdentityError::Expired`] / [`IdentityError::NotYetValid`] for a time
+    /// claim outside the skew; [`IdentityError::IssuerMismatch`] /
+    /// [`IdentityError::AudienceMismatch`] for an expected value the token does
+    /// not carry. A `nonce` is an ID Token rule, never checked here.
     pub(crate) fn validate(&self, opts: &ValidationOptions, now_unix: i64) -> Result<()> {
         let skew = i64::try_from(opts.clock_skew.as_secs()).unwrap_or(i64::MAX);
 
-        // iat MUST be present (JWT-002/JWT-013). Required by this validator even
-        // though RFC 7519 §4.1.6 marks it optional.
+        // iat MUST be present: RFC 9068 §2.2 makes it REQUIRED in a JWT access
+        // token (JWT-002/JWT-013), though RFC 7519 §4.1.6 alone does not.
         if self.issued_at.is_none() {
-            return Err(claim_err("iat", "required claim is missing"));
+            return Err(missing_claim("iat"));
         }
 
-        // exp is required by default and, when present, must not be expired
-        // allowing for clock skew (JWT-005/JWT-011, AC-3/AC-6, RFC 7519 §4.1.4).
+        // exp MUST be present (RFC 9068 §2.2, JWT-018) and not expired allowing
+        // for clock skew (JWT-005/JWT-011, AC-6, RFC 7519 §4.1.4).
         match self.expiry {
-            None if opts.require_exp => {
-                return Err(claim_err("exp", "required claim is missing"));
+            None => {
+                return Err(missing_claim("exp"));
             }
             // AC-6: surface the exp value (and the reference now) so the
             // caller can see how far past expiry the token is.
             Some(exp) if now_unix.saturating_sub(skew) >= exp => {
-                return Err(claim_err(
-                    "exp",
-                    &format!("token expired at {exp} (now {now_unix}, skew {skew}s)"),
-                ));
+                return Err(IdentityError::Expired { exp, now: now_unix });
             }
             _ => {}
         }
@@ -258,85 +256,48 @@ impl Claims {
         // present (JWT-006, AC-3, RFC 7519 §4.1.5).
         match self.not_before {
             None if opts.require_nbf => {
-                return Err(claim_err("nbf", "required claim is missing"));
+                return Err(missing_claim("nbf"));
             }
             Some(nbf) if now_unix.saturating_add(skew) < nbf => {
-                return Err(claim_err("nbf", "token is not yet valid"));
+                return Err(IdentityError::NotYetValid { nbf, now: now_unix });
             }
             _ => {}
         }
 
         // iss exact match when expected (JWT-007, RFC 7519 §4.1.1).
-        if let Some(expected) = &opts.expected_issuer {
-            let actual = self.issuer.as_deref().unwrap_or_default();
-            if actual != expected {
-                return Err(claim_err(
-                    "iss",
-                    &format!("expected {expected:?}, got {actual:?}"),
-                ));
-            }
+        if let Some(expected) = &opts.expected_issuer
+            && self.issuer.as_deref().unwrap_or_default() != expected
+        {
+            return Err(IdentityError::IssuerMismatch {
+                expected: expected.clone(),
+                actual: self.issuer.clone(),
+            });
         }
 
-        // aud must contain the expected audience when expected (JWT-008,
-        // AC-7, RFC 7519 §4.1.3).
-        if let Some(expected) = &opts.expected_audience
-            && !self.audience.contains(expected)
-        {
+        // aud must contain the expected audience (JWT-008, AC-7, RFC 7519
+        // §4.1.3). With none expected the recipient identifies with no aud
+        // value, so a token that names an audience MUST be rejected (JWT-019,
+        // RFC 8725 §3.9). An absent, null, "" or [] aud names none, as in the
+        // reference; no option turns the check off.
+        let names_audience = self.meaningful.contains("aud");
+        let identified = match &opts.expected_audience {
+            Some(expected) => self.audience.contains(expected),
+            None => !names_audience,
+        };
+        if !identified {
             // AC-7: list both the expected value and the token's actual
             // audience(s) so the mismatch is diagnosable.
-            return Err(claim_err(
-                "aud",
-                &format!(
-                    "does not contain expected audience {expected:?} (token audiences: {:?})",
-                    self.audience.values()
-                ),
-            ));
-        }
-
-        // azp — authorized party (OIDC Core 1.0 §3.1.3.7). The claim can only be
-        // checked against the caller's own client_id, which is the expected
-        // audience, so these rules apply only when an audience is configured:
-        //  - a present `azp` MUST equal the client_id: a token authorized for a
-        //    different party must not validate for this client;
-        //  - a token carrying more than one audience MUST name the authorized
-        //    party in `azp`, so the client can confirm it is the intended party.
-        // Single-audience tokens without `azp` are unaffected.
-        if let Some(client_id) = &opts.expected_audience {
-            match &self.authorized_party {
-                Some(azp) if azp != client_id => {
-                    return Err(claim_err(
-                        "azp",
-                        &format!("authorized party {azp:?} does not match client {client_id:?}"),
-                    ));
-                }
-                None if self.audience.values().len() > 1 => {
-                    return Err(claim_err(
-                        "azp",
-                        "token with multiple audiences must carry an azp claim",
-                    ));
-                }
-                _ => {}
-            }
-        }
-
-        // nonce match when expected (JWT-004, OIDC Core 1.0 §3.1.3.7). An
-        // expected nonce (even the empty string) requires the claim to be
-        // present — an absent nonce must not satisfy the expectation.
-        if let Some(expected) = &opts.expected_nonce {
-            match &self.nonce {
-                None => return Err(claim_err("nonce", "required nonce claim is missing")),
-                Some(actual) if actual != expected => {
-                    return Err(claim_err("nonce", "nonce does not match expected value"));
-                }
-                Some(_) => {}
-            }
+            return Err(IdentityError::AudienceMismatch {
+                expected: opts.expected_audience.clone(),
+                actual: self.audience.values().to_vec(),
+            });
         }
 
         // Custom required claims must be present with a meaningful (non-null,
         // non-empty) value (JWT-012, RFC 7519 §4.1).
         for claim in &opts.required_claims {
             if !self.meaningful.contains(claim) {
-                return Err(claim_err(claim, "required claim is missing or empty"));
+                return Err(missing_claim(claim));
             }
         }
 
@@ -344,10 +305,19 @@ impl Claims {
     }
 }
 
-/// Builds the standard claim-validation error, mirroring `go/pkg/jwt`
-/// `ClaimValidationError` message shape.
-fn claim_err(claim: &str, reason: &str) -> IdentityError {
-    IdentityError::Validation(format!("claim {claim:?} invalid: {reason}"))
+/// The error for an absent required claim.
+pub(super) fn missing_claim(claim: &str) -> IdentityError {
+    IdentityError::MissingClaim {
+        claim: claim.to_string(),
+    }
+}
+
+/// The error for a claim with the wrong JSON shape or an out-of-range value.
+pub(super) fn malformed_claim(claim: &str, reason: &str) -> IdentityError {
+    IdentityError::MalformedClaim {
+        claim: claim.to_string(),
+        reason: reason.to_string(),
+    }
 }
 
 /// Extracts a string-valued registered claim, erroring on a wrong JSON type.
@@ -355,7 +325,7 @@ fn string_claim(map: &Map<String, Value>, name: &str) -> Result<Option<String>> 
     match map.get(name) {
         None => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.clone())),
-        Some(_) => Err(claim_err(name, "must be a string")),
+        Some(_) => Err(malformed_claim(name, "must be a string")),
     }
 }
 
@@ -372,15 +342,15 @@ fn numeric_date_claim(map: &Map<String, Value>, name: &str) -> Result<Option<i64
     };
     if let Some(secs) = value.as_i64() {
         if secs.unsigned_abs() > MAX_NUMERIC_DATE as u64 {
-            return Err(claim_err(name, "numeric date is out of range"));
+            return Err(malformed_claim(name, "numeric date is out of range"));
         }
         return Ok(Some(secs));
     }
     let Some(secs) = value.as_f64() else {
-        return Err(claim_err(name, "must be a numeric date"));
+        return Err(malformed_claim(name, "must be a numeric date"));
     };
     if !secs.is_finite() || secs.abs() > MAX_NUMERIC_DATE as f64 {
-        return Err(claim_err(name, "numeric date is out of range"));
+        return Err(malformed_claim(name, "numeric date is out of range"));
     }
     Ok(Some(secs.trunc() as i64))
 }
@@ -436,7 +406,12 @@ mod tests {
         let err = c
             .validate(&ValidationOptions::new(), NOW)
             .expect_err("missing iat rejected");
-        assert!(err.to_string().contains("iat"), "{err}");
+        assert_eq!(
+            err,
+            IdentityError::MissingClaim {
+                claim: "iat".into()
+            }
+        );
     }
 
     // JWT-005: a token whose exp is in the past beyond the skew is expired.
@@ -446,7 +421,13 @@ mod tests {
         let err = c
             .validate(&ValidationOptions::new(), NOW)
             .expect_err("expired rejected");
-        assert!(err.to_string().contains("expired"), "{err}");
+        assert_eq!(
+            err,
+            IdentityError::Expired {
+                exp: NOW - 3600,
+                now: NOW
+            }
+        );
     }
 
     // JWT-011: an exp marginally in the past is tolerated within the skew.
@@ -471,7 +452,13 @@ mod tests {
         let err = c
             .validate(&ValidationOptions::new(), NOW)
             .expect_err("nbf in future rejected");
-        assert!(err.to_string().contains("nbf"), "{err}");
+        assert_eq!(
+            err,
+            IdentityError::NotYetValid {
+                nbf: NOW + 3600,
+                now: NOW
+            }
+        );
     }
 
     // JWT-007: a token whose iss differs from the expected issuer is rejected.
@@ -486,7 +473,25 @@ mod tests {
             .issuer("https://issuer.example.com")
             .build();
         let err = c.validate(&opts, NOW).expect_err("wrong issuer rejected");
-        assert!(err.to_string().contains("iss"), "{err}");
+        assert_eq!(
+            err,
+            IdentityError::IssuerMismatch {
+                expected: "https://issuer.example.com".into(),
+                actual: Some("https://evil.example.com".into()),
+            }
+        );
+
+        let absent = claims(serde_json::json!({ "exp": NOW + 3600, "iat": NOW }));
+        let err = absent
+            .validate(&opts, NOW)
+            .expect_err("absent issuer rejected");
+        assert_eq!(
+            err,
+            IdentityError::IssuerMismatch {
+                expected: "https://issuer.example.com".into(),
+                actual: None,
+            }
+        );
     }
 
     // JWT-008: a token whose aud lacks the expected audience is rejected, and an
@@ -501,124 +506,116 @@ mod tests {
             "iat": NOW,
         }));
         let err = wrong.validate(&opts, NOW).expect_err("wrong aud rejected");
-        assert!(err.to_string().contains("aud"), "{err}");
+        assert_eq!(
+            err,
+            IdentityError::AudienceMismatch {
+                expected: Some("test-client".into()),
+                actual: vec!["other-client".into()],
+            }
+        );
 
         let absent = claims(serde_json::json!({ "exp": NOW + 3600, "iat": NOW }));
-        absent
+        let err = absent
             .validate(&opts, NOW)
             .expect_err("absent aud rejected when expected");
+        assert_eq!(
+            err,
+            IdentityError::AudienceMismatch {
+                expected: Some("test-client".into()),
+                actual: Vec::new(),
+            }
+        );
     }
 
-    // JWT-004: with an expected nonce, a mismatch is rejected and a match passes.
+    // JWT-019: with no expected audience, a token whose aud names an audience
+    // (a non-empty string or array, [""] included) is rejected (RFC 7519
+    // §4.1.3); an absent, null, "" or [] aud names none and passes.
     #[test]
-    fn validates_nonce_when_expected() {
-        let opts = ValidationOptions::builder().expected_nonce("n-123").build();
+    fn rejects_an_audience_when_none_is_expected() {
+        let opts = ValidationOptions::new();
+        let rejected = [
+            (
+                "string",
+                serde_json::json!("test-client"),
+                vec!["test-client"],
+            ),
+            ("array", serde_json::json!(["a", "b"]), vec!["a", "b"]),
+            ("array of empty string", serde_json::json!([""]), vec![""]),
+        ];
+        for (label, aud, actual) in rejected {
+            let c = claims(serde_json::json!({ "aud": aud, "exp": NOW + 3600, "iat": NOW }));
+            let err = c
+                .validate(&opts, NOW)
+                .expect_err("an audience with none expected is rejected");
+            assert_eq!(
+                err,
+                IdentityError::AudienceMismatch {
+                    expected: None,
+                    actual: actual.into_iter().map(String::from).collect(),
+                },
+                "{label}"
+            );
+        }
 
-        let mismatch = claims(serde_json::json!({
-            "nonce": "other",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        mismatch
-            .validate(&opts, NOW)
-            .expect_err("nonce mismatch rejected");
+        let accepted = [
+            ("null", serde_json::json!(null)),
+            ("empty string", serde_json::json!("")),
+            ("empty array", serde_json::json!([])),
+        ];
+        for (label, aud) in accepted {
+            let c = claims(serde_json::json!({ "aud": aud, "exp": NOW + 3600, "iat": NOW }));
+            c.validate(&opts, NOW)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        }
+        let absent = claims(serde_json::json!({ "exp": NOW + 3600, "iat": NOW }));
+        absent.validate(&opts, NOW).expect("absent aud passes");
+    }
 
-        let matching = claims(serde_json::json!({
+    // A nonce is an ID Token rule (`validate_id_token_claims`), not a base
+    // option: base validation exposes the claim and never checks it.
+    #[test]
+    fn base_validation_does_not_check_nonce() {
+        let c = claims(serde_json::json!({
             "nonce": "n-123",
             "exp": NOW + 3600,
             "iat": NOW,
         }));
-        matching
-            .validate(&opts, NOW)
-            .expect("matching nonce passes");
-    }
-
-    // OIDC Core §3.1.3.7: a multi-audience token must carry an azp naming the
-    // authorized party; with the correct azp it passes, without it or with the
-    // wrong value it is rejected.
-    #[test]
-    fn multi_audience_requires_matching_azp() {
-        let opts = ValidationOptions::builder().audience("test-client").build();
-
-        let ok = claims(serde_json::json!({
-            "aud": ["test-client", "other-rp"],
-            "azp": "test-client",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        ok.validate(&opts, NOW)
-            .expect("multi-aud with correct azp passes");
-
-        let no_azp = claims(serde_json::json!({
-            "aud": ["test-client", "other-rp"],
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        let err = no_azp
-            .validate(&opts, NOW)
-            .expect_err("multi-aud without azp rejected");
-        assert!(err.to_string().contains("azp"), "{err}");
-
-        let wrong_azp = claims(serde_json::json!({
-            "aud": ["test-client", "other-rp"],
-            "azp": "other-rp",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        let err = wrong_azp
-            .validate(&opts, NOW)
-            .expect_err("multi-aud with wrong azp rejected");
-        assert!(err.to_string().contains("azp"), "{err}");
-    }
-
-    // OIDC Core §3.1.3.7: a present azp must equal the client_id even for a
-    // single-audience token; a matching azp (or none) passes.
-    #[test]
-    fn present_azp_must_match_client() {
-        let opts = ValidationOptions::builder().audience("test-client").build();
-
-        let wrong = claims(serde_json::json!({
-            "aud": "test-client",
-            "azp": "attacker",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        let err = wrong
-            .validate(&opts, NOW)
-            .expect_err("single-aud wrong azp rejected");
-        assert!(err.to_string().contains("azp"), "{err}");
-
-        let right = claims(serde_json::json!({
-            "aud": "test-client",
-            "azp": "test-client",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        right
-            .validate(&opts, NOW)
-            .expect("single-aud matching azp passes");
-
-        let none = claims(serde_json::json!({
-            "aud": "test-client",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        none.validate(&opts, NOW)
-            .expect("single-aud without azp passes");
-    }
-
-    // Without an expected audience the caller's client_id is unknown, so the
-    // azp rules cannot be evaluated and a multi-aud token is not rejected on
-    // azp grounds.
-    #[test]
-    fn azp_not_enforced_without_expected_audience() {
-        let c = claims(serde_json::json!({
-            "aud": ["a", "b"],
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
         c.validate(&ValidationOptions::new(), NOW)
-            .expect("no expected audience -> azp not enforced");
+            .expect("a token carrying a nonce passes base validation");
+        assert_eq!(c.nonce.as_deref(), Some("n-123"));
+    }
+
+    // azp belongs to the ID-token profile (OIDC Core 1.0 §3.1.3.7 steps 4-6,
+    // `id_token::validate_id_token_claims`), not to base JWT validation: an
+    // access token for a resource server may list several audiences and name
+    // the client that requested it in `azp`. Base validation checks the
+    // expected audience only and leaves azp alone, matching Python and Go.
+    #[test]
+    fn base_validation_ignores_azp() {
+        let opts = ValidationOptions::builder().audience("api").build();
+        let cases = [
+            (
+                "multi-aud access token naming the requesting client",
+                serde_json::json!({ "aud": ["api", "https://idp.example/userinfo"], "azp": "spa-client" }),
+            ),
+            (
+                "multi-aud without azp",
+                serde_json::json!({ "aud": ["api", "other-api"] }),
+            ),
+            (
+                "single-aud with azp other than the audience",
+                serde_json::json!({ "aud": "api", "azp": "spa-client" }),
+            ),
+        ];
+        for (name, mut value) in cases {
+            value["exp"] = serde_json::json!(NOW + 3600);
+            value["iat"] = serde_json::json!(NOW);
+            let expected_azp = value.get("azp").and_then(Value::as_str).map(str::to_owned);
+            let c = claims(value);
+            c.validate(&opts, NOW)
+                .unwrap_or_else(|err| panic!("{name}: base validation rejected azp: {err}"));
+            assert_eq!(c.authorized_party, expected_azp, "{name}: azp still parsed");
+        }
     }
 
     // JWT-012: a token missing a claim named in required_claims is rejected,
@@ -632,7 +629,12 @@ mod tests {
         let err = c
             .validate(&opts, NOW)
             .expect_err("missing required claim rejected");
-        assert!(err.to_string().contains("scope"), "{err}");
+        assert_eq!(
+            err,
+            IdentityError::MissingClaim {
+                claim: "scope".into()
+            }
+        );
 
         // Present required claim passes.
         let with = claims(serde_json::json!({
@@ -667,7 +669,10 @@ mod tests {
     fn rejects_null_audience_element() {
         let err =
             Claims::from_value(serde_json::json!({ "aud": ["a", null] })).expect_err("null aud");
-        assert!(err.to_string().contains("aud"), "{err}");
+        assert!(
+            matches!(&err, IdentityError::MalformedClaim { claim, .. } if claim == "aud"),
+            "{err:?}"
+        );
     }
 
     // A far-future exp beyond the safe numeric-date bound is rejected as
@@ -677,7 +682,10 @@ mod tests {
         let huge = (MAX_NUMERIC_DATE as f64) * 2.0;
         let err = Claims::from_value(serde_json::json!({ "exp": huge, "iat": NOW }))
             .expect_err("out-of-range exp");
-        assert!(err.to_string().contains("exp"), "{err}");
+        assert!(
+            matches!(&err, IdentityError::MalformedClaim { claim, .. } if claim == "exp"),
+            "{err:?}"
+        );
     }
 
     // An integer exp just above 2^53 is bounded on its exact value, not after a
@@ -687,22 +695,58 @@ mod tests {
         let just_over = MAX_NUMERIC_DATE + 1;
         let err = Claims::from_value(serde_json::json!({ "exp": just_over, "iat": NOW }))
             .expect_err("out-of-range integer exp");
-        assert!(err.to_string().contains("exp"), "{err}");
+        assert!(
+            matches!(&err, IdentityError::MalformedClaim { claim, .. } if claim == "exp"),
+            "{err:?}"
+        );
     }
 
-    // AC-3: with require_exp(false), a token lacking exp validates; a present but
-    // expired exp is still rejected.
+    // RFC 9068 §2.2: exp and iat are REQUIRED in a JWT access token, and no
+    // option relaxes either (JWT-013, JWT-018). A present exp is still checked
+    // for expiry.
     #[test]
-    fn require_exp_false_allows_missing_exp() {
-        let opts = ValidationOptions::builder().require_exp(false).build();
+    fn exp_and_iat_required_whatever_the_options() {
+        let option_sets = [
+            ("default", ValidationOptions::new()),
+            (
+                "every knob set",
+                ValidationOptions::builder()
+                    .require_nbf(false)
+                    .required_claims(["sub"])
+                    .clock_skew(std::time::Duration::from_secs(3600))
+                    .build(),
+            ),
+        ];
+        for (label, opts) in option_sets {
+            let no_exp = claims(serde_json::json!({ "iat": NOW, "sub": "s" }));
+            assert_eq!(
+                no_exp.validate(&opts, NOW).expect_err(label),
+                IdentityError::MissingClaim {
+                    claim: "exp".into()
+                },
+                "{label}"
+            );
 
-        let no_exp = claims(serde_json::json!({ "iat": NOW }));
-        no_exp.validate(&opts, NOW).expect("missing exp tolerated");
+            let no_iat = claims(serde_json::json!({ "exp": NOW + 60, "sub": "s" }));
+            assert_eq!(
+                no_iat.validate(&opts, NOW).expect_err(label),
+                IdentityError::MissingClaim {
+                    claim: "iat".into()
+                },
+                "{label}"
+            );
+        }
 
         let expired = claims(serde_json::json!({ "exp": NOW - 3600, "iat": NOW - 7200 }));
-        expired
-            .validate(&opts, NOW)
-            .expect_err("present-but-expired exp still rejected");
+        assert_eq!(
+            expired
+                .validate(&ValidationOptions::new(), NOW)
+                .expect_err("expired"),
+            IdentityError::Expired {
+                exp: NOW - 3600,
+                now: NOW
+            }
+        );
     }
 
     // AC-3: with require_nbf(true), a token lacking nbf is rejected.
@@ -711,33 +755,61 @@ mod tests {
         let opts = ValidationOptions::builder().require_nbf(true).build();
         let c = claims(serde_json::json!({ "exp": NOW + 3600, "iat": NOW }));
         let err = c.validate(&opts, NOW).expect_err("missing nbf rejected");
-        assert!(err.to_string().contains("nbf"), "{err}");
+        assert_eq!(
+            err,
+            IdentityError::MissingClaim {
+                claim: "nbf".into()
+            }
+        );
     }
 
-    // AC-6: the expiry error carries the exp value in its context.
+    // A wrongly typed claim is a malformed claim naming it, not a missing one.
     #[test]
-    fn expired_error_includes_exp_value() {
-        let exp = NOW - 3600;
-        let c = claims(serde_json::json!({ "exp": exp, "iat": NOW - 7200 }));
-        let err = c
-            .validate(&ValidationOptions::new(), NOW)
-            .expect_err("expired rejected");
-        assert!(err.to_string().contains(&exp.to_string()), "{err}");
+    fn rejects_mistyped_claims() {
+        for (name, value) in [
+            ("iss", serde_json::json!({ "iss": 7 })),
+            ("exp", serde_json::json!({ "exp": "soon" })),
+            ("aud", serde_json::json!({ "aud": 7 })),
+        ] {
+            let err = Claims::from_value(value).expect_err("mistyped claim rejected");
+            assert!(
+                matches!(&err, IdentityError::MalformedClaim { claim, .. } if claim == name),
+                "{name}: {err:?}"
+            );
+        }
     }
 
-    // AC-7: the audience-mismatch error lists the token's actual audience(s).
+    // Boundaries: a token whose nbf is exactly now is valid (RFC 7519 §4.1.5:
+    // not accepted *before* nbf), with no skew configured.
     #[test]
-    fn audience_error_lists_actual_values() {
-        let opts = ValidationOptions::builder().audience("test-client").build();
-        let c = claims(serde_json::json!({
-            "aud": ["other-a", "other-b"],
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        let err = c.validate(&opts, NOW).expect_err("aud mismatch rejected");
-        let msg = err.to_string();
-        assert!(msg.contains("test-client"), "expected value missing: {msg}");
-        assert!(msg.contains("other-a"), "actual value missing: {msg}");
+    fn nbf_equal_to_now_is_valid() {
+        let c = claims(serde_json::json!({ "exp": NOW + 3600, "nbf": NOW, "iat": NOW }));
+        c.validate(&ValidationOptions::new(), NOW)
+            .expect("nbf == now is valid");
+    }
+
+    // Boundaries: a NumericDate of exactly 2^53, integer or float, is in
+    // range; a fractional one is truncated rather than rejected.
+    #[test]
+    fn numeric_date_bound_is_inclusive_and_fractions_truncate() {
+        let at_bound = Claims::from_value(serde_json::json!({ "exp": MAX_NUMERIC_DATE }))
+            .expect("integer 2^53 in range");
+        assert_eq!(at_bound.expiry, Some(MAX_NUMERIC_DATE));
+
+        let float_bound = Claims::from_value(serde_json::json!({ "exp": MAX_NUMERIC_DATE as f64 }))
+            .expect("float 2^53 in range");
+        assert_eq!(float_bound.expiry, Some(MAX_NUMERIC_DATE));
+
+        let fractional = Claims::from_value(serde_json::json!({ "iat": 1_700_000_000.75 }))
+            .expect("fractional NumericDate accepted");
+        assert_eq!(fractional.issued_at, Some(1_700_000_000));
+    }
+
+    // A payload that is not a JSON object is a malformed token.
+    #[test]
+    fn rejects_non_object_payload() {
+        let err = Claims::from_value(serde_json::json!(["iss"])).expect_err("array payload");
+        assert!(matches!(err, IdentityError::MalformedToken(_)), "{err:?}");
     }
 
     // Blind: a required claim carrying null or an empty value does not satisfy
@@ -759,29 +831,15 @@ mod tests {
                 "iat": NOW,
                 "scope": empty,
             }));
-            c.validate(&opts, NOW)
+            let err = c
+                .validate(&opts, NOW)
                 .expect_err("null/empty required claim rejected");
+            assert_eq!(
+                err,
+                IdentityError::MissingClaim {
+                    claim: "scope".into()
+                }
+            );
         }
-    }
-
-    // Blind: an expected nonce (even the empty string) is not satisfied by a
-    // token that omits the nonce claim.
-    #[test]
-    fn expected_empty_nonce_requires_presence() {
-        let opts = ValidationOptions::builder().expected_nonce("").build();
-
-        let absent = claims(serde_json::json!({ "exp": NOW + 3600, "iat": NOW }));
-        absent
-            .validate(&opts, NOW)
-            .expect_err("absent nonce rejected when expected");
-
-        let present = claims(serde_json::json!({
-            "nonce": "",
-            "exp": NOW + 3600,
-            "iat": NOW,
-        }));
-        present
-            .validate(&opts, NOW)
-            .expect("present empty nonce matches expected empty nonce");
     }
 }

@@ -9,16 +9,19 @@ Includes:
 from contextlib import suppress
 from dataclasses import dataclass
 import getpass
+import hashlib
 from html.parser import HTMLParser
 import json
 from pathlib import Path
 import secrets
+import ssl
 import tempfile
 import time
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlencode, urljoin, urlparse
 
+from dotenv import dotenv_values
 from filelock import FileLock
 import httpx
 import pytest
@@ -34,6 +37,9 @@ from py_identity_model import (
     ClientCredentialsTokenRequest,
     ClientCredentialsTokenResponse,
     DiscoveryDocumentRequest,
+    DPoPKey,
+    HTTPClient,
+    HTTPConfig,
     JsonWebKey,
     JwksRequest,
     JwksResponse,
@@ -45,7 +51,10 @@ from py_identity_model import (
     request_client_credentials_token,
     validate_authorize_callback_state,
 )
-from py_identity_model.aio.http_client import _reset_async_http_client
+from py_identity_model.aio.http_client import (
+    _reset_async_http_client,
+    _reset_default_async_http_client,
+)
 from py_identity_model.core.discovery_policy import DiscoveryPolicy
 from py_identity_model.core.jwks_cache import is_uncacheable
 from py_identity_model.core.models import DiscoveryDocumentResponse
@@ -55,15 +64,40 @@ from py_identity_model.core.parsers import (
 )
 from py_identity_model.core.pkce import generate_pkce_pair
 from py_identity_model.exceptions import TokenValidationException
-from py_identity_model.sync.http_client import close_http_client
+from py_identity_model.sync.http_client import (
+    _reset_default_http_client,
+    close_http_client,
+)
 
+from ..conftest import TEST_DEFAULT_CONFIG
 from ..harness import (
     HarnessError,
     Provider,
     ProviderConfig,
     TokenSource,
 )
-from .test_utils import _is_valid_jwt_format, get_config
+from .test_utils import (
+    _is_valid_jwt_format,
+    get_config,
+    issuer_from_discovery_address,
+)
+
+
+def _provider_slug(env_file: str | None) -> str:
+    if not env_file:
+        return "default"
+    # Strip any directory component without importing os
+    name = env_file.replace("\\", "/").rsplit("/", 1)[-1]
+    if name.startswith(".env."):
+        return name[len(".env.") :] or "default"
+    return "default"
+
+
+def _cache_slug(env_file: str | None) -> str:
+    values = dotenv_values(env_file) if env_file and Path(env_file).is_file() else {}
+    endpoint = values.get("TEST_DISCO_ADDRESS") or ""
+    digest = hashlib.sha256(endpoint.encode()).hexdigest()[:8]
+    return f"{_provider_slug(env_file)}-{digest}"
 
 
 @pytest.hookimpl(trylast=True)
@@ -80,6 +114,10 @@ def pytest_configure(config: pytest.Config) -> None:
     and the cached JWKS no longer matches the new keys ("Invalid signature" /
     "refresh cooldown active"). That produced ~22 spurious failures on any
     re-run more than a token TTL after the previous one.
+
+    Only this run's namespace (provider plus endpoint, see ``cache_slug``) is
+    cleared: another checkout running concurrently on other host ports keeps
+    its files and locks.
 
     Clear it once, on the xdist controller only (before workers spawn and
     before any fixture reads it). The in-run FileLock + JSON cache still
@@ -101,10 +139,10 @@ def pytest_configure(config: pytest.Config) -> None:
         "client_credentials_token",
         "opaque_access_token",
     )
+    slug = _cache_slug(config.getoption("--env-file") or ".env")
     for stem in stale_cache_stems:
         for ext in ("json", "lock"):
-            for stale in cache_dir.glob(f"*_{stem}.{ext}"):
-                stale.unlink(missing_ok=True)
+            (cache_dir / f"{slug}_{stem}.{ext}").unlink(missing_ok=True)
 
 
 # HTTP status codes
@@ -129,6 +167,12 @@ DEFAULT_VALIDATION_OPTIONS: dict[str, bool] = {
 # ============================================================================
 
 RATE_LIMIT_ERROR_MESSAGE = "Rate limited"
+# Library default for integration runs: a real retry backoff (see
+# _integration_retry_backoff).
+INTEGRATION_RETRY_BASE_DELAY = 1.0
+INTEGRATION_DEFAULT_CONFIG = HTTPConfig(
+    http_retry_base_delay=INTEGRATION_RETRY_BASE_DELAY
+)
 MAX_REDIRECTS = 20
 
 
@@ -155,22 +199,37 @@ def provider_slug(env_file) -> str:
     wrong signing keys. Deriving the slug from the env file
     (``.env.keycloak`` -> ``keycloak``) isolates each provider's caches.
     """
-    if not env_file:
-        return "default"
-    # Strip any directory component without importing os
-    name = env_file.replace("\\", "/").rsplit("/", 1)[-1]
-    if name.startswith(".env."):
-        return name[len(".env.") :] or "default"
-    return "default"
+    return _provider_slug(env_file)
 
 
 @pytest.fixture(scope="session")
-def test_config(env_file, provider_slug, tmp_path_factory):
-    """Session-scoped test configuration with file-lock for xdist safety."""
+def cache_slug(env_file) -> str:
+    """Namespace for the cross-worker cache files: provider plus endpoint.
+
+    The cache directory is shared by every checkout on the host, and two
+    worktrees can run the same provider on different host ports
+    (``IM_PORT_OFFSET``). Keying by the resolved discovery address keeps one
+    checkout from reading another's cached discovery document, JWKS or tokens.
+    """
+    return _cache_slug(env_file)
+
+
+@pytest.fixture(scope="session")
+def test_config(env_file, cache_slug, tmp_path_factory):
+    """Session-scoped test configuration with file-lock for xdist safety.
+
+    ``TEST_ISSUER`` is the ``TEST_ISSUER`` env var when set, else derived from
+    ``TEST_DISCO_ADDRESS``.
+    """
     root_tmp_dir = tmp_path_factory.getbasetemp().parent
-    lock_file = root_tmp_dir / f"{provider_slug}_test_config.lock"
+    lock_file = root_tmp_dir / f"{cache_slug}_test_config.lock"
     with FileLock(str(lock_file)):
-        return get_config(env_file)
+        config = get_config(env_file)
+    if not config["TEST_ISSUER"]:
+        config["TEST_ISSUER"] = issuer_from_discovery_address(
+            config["TEST_DISCO_ADDRESS"]
+        )
+    return config
 
 
 @pytest.fixture(scope="session")
@@ -193,7 +252,7 @@ def expired_token(test_config) -> str:
 
 
 @pytest.fixture(scope="session")
-def discovery_document(test_config, provider_slug, tmp_path_factory):
+def discovery_document(test_config, cache_slug, tmp_path_factory):
     """Cached discovery document, shared across xdist workers.
 
     See ``client_credentials_token`` for the cross-worker FileLock +
@@ -202,8 +261,8 @@ def discovery_document(test_config, provider_slug, tmp_path_factory):
     rate limits.
     """
     root_tmp_dir = tmp_path_factory.getbasetemp().parent
-    cache_file = root_tmp_dir / f"{provider_slug}_discovery_document.json"
-    lock_file = root_tmp_dir / f"{provider_slug}_discovery_document.lock"
+    cache_file = root_tmp_dir / f"{cache_slug}_discovery_document.json"
+    lock_file = root_tmp_dir / f"{cache_slug}_discovery_document.lock"
 
     with FileLock(str(lock_file)):
         if cache_file.exists():
@@ -212,7 +271,7 @@ def discovery_document(test_config, provider_slug, tmp_path_factory):
         require_https = test_config.get("TEST_REQUIRE_HTTPS", True)
         policy = DiscoveryPolicy(require_https=require_https)
         disco_doc_req = DiscoveryDocumentRequest(
-            address=test_config["TEST_DISCO_ADDRESS"],
+            issuer=test_config["TEST_ISSUER"],
             policy=policy,
         )
         response = get_discovery_document(disco_doc_req)
@@ -225,7 +284,7 @@ def discovery_document(test_config, provider_slug, tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def raw_discovery(test_config, provider_slug, tmp_path_factory):
+def raw_discovery(test_config, cache_slug, tmp_path_factory):
     """Raw discovery JSON for capability detection.
 
     Provides access to all RFC 8414 fields, including those not yet
@@ -234,8 +293,8 @@ def raw_discovery(test_config, provider_slug, tmp_path_factory):
     for the rationale.
     """
     root_tmp_dir = tmp_path_factory.getbasetemp().parent
-    cache_file = root_tmp_dir / f"{provider_slug}_raw_discovery.json"
-    lock_file = root_tmp_dir / f"{provider_slug}_raw_discovery.lock"
+    cache_file = root_tmp_dir / f"{cache_slug}_raw_discovery.json"
+    lock_file = root_tmp_dir / f"{cache_slug}_raw_discovery.lock"
 
     with FileLock(str(lock_file)):
         if cache_file.exists():
@@ -349,15 +408,15 @@ def provider_capabilities(raw_discovery):
 
 
 @pytest.fixture(scope="session")
-def jwks_response(test_config, provider_slug, tmp_path_factory):
+def jwks_response(test_config, cache_slug, tmp_path_factory):
     """Cached JWKS response, shared across xdist workers.
 
     See ``client_credentials_token`` for the cross-worker FileLock +
     JSON cache rationale.
     """
     root_tmp_dir = tmp_path_factory.getbasetemp().parent
-    cache_file = root_tmp_dir / f"{provider_slug}_jwks_response.json"
-    lock_file = root_tmp_dir / f"{provider_slug}_jwks_response.lock"
+    cache_file = root_tmp_dir / f"{cache_slug}_jwks_response.json"
+    lock_file = root_tmp_dir / f"{cache_slug}_jwks_response.lock"
 
     with FileLock(str(lock_file)):
         if cache_file.exists():
@@ -413,17 +472,27 @@ async def _clear_async_caches():
     _reset_async_http_client()
 
 
-@pytest.fixture(autouse=True)
-def _integration_retry_backoff(monkeypatch):
-    """Give the library a real retry backoff for integration tests.
+@pytest.fixture(scope="package", autouse=True)
+def _integration_retry_backoff():
+    """Give the library default clients a real retry backoff for integration tests.
 
-    The root conftest zeroes ``HTTP_RETRY_BASE_DELAY`` so unit tests that
-    exercise retry paths don't sleep. Integration tests hit live, rate-limited
-    providers, so a genuine discovery/JWKS fetch that draws a transient 429
-    must actually back off (and honor ``Retry-After``) to recover instead of
-    hammering the endpoint with zero delay.
+    The root conftest installs default clients with
+    ``HTTPConfig(http_retry_base_delay=0)`` so unit tests that exercise retry paths
+    don't sleep. Integration tests hit live, rate-limited providers, so a
+    genuine discovery/JWKS fetch that draws a transient 429 must actually back
+    off (and honor ``Retry-After``) to recover instead of hammering the
+    endpoint with zero delay.
+
+    Package-scoped so the defaults (and their caches) are installed once for
+    the integration package and live across its tests; the session's
+    zero-delay defaults are restored when the package finishes, so unit tests
+    collected in the same session keep their fast retries.
     """
-    monkeypatch.setenv("HTTP_RETRY_BASE_DELAY", "1.0")
+    _reset_default_http_client(INTEGRATION_DEFAULT_CONFIG)
+    _reset_default_async_http_client(INTEGRATION_DEFAULT_CONFIG)
+    yield
+    _reset_default_http_client(TEST_DEFAULT_CONFIG)
+    _reset_default_async_http_client(TEST_DEFAULT_CONFIG)
 
 
 @pytest.fixture(scope="session")
@@ -493,7 +562,7 @@ def _fetch_token_with_extended_backoff(
 def client_credentials_token(
     test_config,
     token_endpoint,
-    provider_slug,
+    cache_slug,
     tmp_path_factory,
 ):
     """Client credentials token, shared across xdist workers.
@@ -510,8 +579,8 @@ def client_credentials_token(
     the response object instead of re-fetching.
     """
     root_tmp_dir = tmp_path_factory.getbasetemp().parent
-    cache_file = root_tmp_dir / f"{provider_slug}_client_credentials_token.json"
-    lock_file = root_tmp_dir / f"{provider_slug}_client_credentials_token.lock"
+    cache_file = root_tmp_dir / f"{cache_slug}_client_credentials_token.json"
+    lock_file = root_tmp_dir / f"{cache_slug}_client_credentials_token.lock"
 
     with FileLock(str(lock_file)):
         if cache_file.exists():
@@ -596,7 +665,7 @@ def jwt_signing_key(jwks_response, jwt_access_token):
 def opaque_access_token(
     test_config,
     token_endpoint,
-    provider_slug,
+    cache_slug,
     tmp_path_factory,
 ):
     """Opaque access token for introspection/revocation tests.
@@ -614,8 +683,8 @@ def opaque_access_token(
         pytest.skip("TEST_OPAQUE_CLIENT_ID not configured")
 
     root_tmp_dir = tmp_path_factory.getbasetemp().parent
-    cache_file = root_tmp_dir / f"{provider_slug}_opaque_access_token.json"
-    lock_file = root_tmp_dir / f"{provider_slug}_opaque_access_token.lock"
+    cache_file = root_tmp_dir / f"{cache_slug}_opaque_access_token.json"
+    lock_file = root_tmp_dir / f"{cache_slug}_opaque_access_token.lock"
 
     with FileLock(str(lock_file)):
         if cache_file.exists():
@@ -668,6 +737,59 @@ def is_node_oidc_fixture(harness_provider) -> bool:
     ``urn:test:api`` resource, the static ``private_key_jwt`` client).
     """
     return harness_provider is Provider.NODE_OIDC
+
+
+class TlsProvider(NamedTuple):
+    """The node-oidc fixture's HTTPS provider and what a client needs to use it."""
+
+    discovery: DiscoveryDocumentResponse
+    http_config: HTTPConfig
+    # The client certificate the provider has registered.
+    certificate_path: str
+    private_key_path: str
+
+
+@pytest.fixture(scope="session")
+def tls_provider(is_node_oidc_fixture, test_config, tmp_path_factory) -> TlsProvider:
+    """The HTTPS provider with mTLS (RFC 8705) and RAR (RFC 9396) enabled.
+
+    It has its own issuer, because a FAPI 2.0 client accepts only https URLs.
+    Certificates are made when the fixture starts, and the plain listener
+    hands them out. A node-oidc fixture without this provider fails the test:
+    a skip would switch the live coverage off with the job still green.
+    """
+    if not is_node_oidc_fixture:
+        pytest.skip("Only the node-oidc fixture has the mTLS and RAR provider")
+    address = f"{test_config['TEST_ISSUER']}/tls-provider"
+    resp = httpx.get(address, timeout=10.0)
+    if resp.status_code != HTTP_OK:
+        pytest.fail(
+            f"The node-oidc fixture has no mTLS and RAR provider: "
+            f"HTTP {resp.status_code} from {address}"
+        )
+    settings = resp.json()
+    directory = tmp_path_factory.mktemp("tls-provider")
+    paths = {}
+    for name in ("server_certificate", "client_certificate", "client_key"):
+        path = directory / f"{name}.pem"
+        path.write_text(settings[name])
+        paths[name] = str(path)
+    http_config = HTTPConfig(
+        ca_bundle=paths["server_certificate"],
+        http_retry_base_delay=INTEGRATION_RETRY_BASE_DELAY,
+    )
+    with HTTPClient(config=http_config) as client:
+        discovery = get_discovery_document(
+            DiscoveryDocumentRequest(issuer=settings["issuer"]), http_client=client
+        )
+    if not discovery.is_successful:
+        pytest.fail(f"HTTPS provider discovery failed: {discovery.error}")
+    return TlsProvider(
+        discovery=discovery,
+        http_config=http_config,
+        certificate_path=paths["client_certificate"],
+        private_key_path=paths["client_key"],
+    )
 
 
 # The token endpoint error for a bad code or refresh token is ``invalid_grant``
@@ -1122,6 +1244,62 @@ class AuthCodeFlowConfig:
     # minted token rather than only synthetic claim sets.
     nonce: str | None = None
     max_age: int | None = None
+    # When set, the code exchange is DPoP-bound (RFC 9449 §5).
+    dpop_key: DPoPKey | None = None
+
+
+def complete_authorization(
+    auth_url: str,
+    redirect_uri: str,
+    config: "AuthCodeFlowConfig",
+    *,
+    verify: ssl.SSLContext | bool = True,
+) -> str:
+    """Log in and consent at ``auth_url``; return the callback URL.
+
+    ``verify`` is httpx's TLS setting, for a provider with a private CA.
+    """
+    # Use a single redirect counter across the entire flow
+    total_redirects = 0
+
+    with _AuthFlowClient(follow_redirects=False, timeout=10.0, verify=verify) as client:
+        resp = client.get(auth_url)
+        while is_redirect(resp.status_code):
+            location = _resolve_location(resp)
+            if location is None:
+                pytest.fail(f"Redirect without Location header at {resp.url}")
+            if _matches_redirect_uri(location, redirect_uri):
+                break
+            total_redirects += 1
+            if total_redirects > MAX_REDIRECTS:
+                pytest.fail(f"Too many redirects (>{MAX_REDIRECTS})")
+            resp = client.get(location)
+
+        if resp.status_code >= HTTP_BAD_REQUEST:
+            pytest.fail(f"Auth request failed: {resp.status_code} at {resp.url}")
+
+        interaction_url = str(resp.url)
+        resp = _submit_login(client, resp, interaction_url, config)
+
+        callback_url, resp = _follow_redirects_counted(
+            client, resp, redirect_uri, total_redirects
+        )
+
+        if callback_url is None:
+            consent_url = str(resp.url)
+            if "/interaction/" in consent_url:
+                resp = client.post(consent_url, data={"prompt": "consent"})
+                callback_url, resp = _follow_redirects_counted(
+                    client, resp, redirect_uri, total_redirects
+                )
+
+        if callback_url is None:
+            pytest.fail(
+                "Auth code flow did not reach redirect_uri. "
+                f"Last: {resp.status_code} at {resp.url}"
+            )
+
+    return callback_url
 
 
 def perform_auth_code_flow(
@@ -1174,46 +1352,7 @@ def perform_auth_code_flow(
 
     auth_url = f"{discovery.authorization_endpoint}?{urlencode(auth_params)}"
 
-    # Use a single redirect counter across the entire flow
-    total_redirects = 0
-
-    with _AuthFlowClient(follow_redirects=False, timeout=10.0) as client:
-        resp = client.get(auth_url)
-        while is_redirect(resp.status_code):
-            location = _resolve_location(resp)
-            if location is None:
-                pytest.fail(f"Redirect without Location header at {resp.url}")
-            if _matches_redirect_uri(location, redirect_uri):
-                break
-            total_redirects += 1
-            if total_redirects > MAX_REDIRECTS:
-                pytest.fail(f"Too many redirects (>{MAX_REDIRECTS})")
-            resp = client.get(location)
-
-        if resp.status_code >= HTTP_BAD_REQUEST:
-            pytest.fail(f"Auth request failed: {resp.status_code} at {resp.url}")
-
-        interaction_url = str(resp.url)
-        resp = _submit_login(client, resp, interaction_url, config)
-
-        callback_url, resp = _follow_redirects_counted(
-            client, resp, redirect_uri, total_redirects
-        )
-
-        if callback_url is None:
-            consent_url = str(resp.url)
-            if "/interaction/" in consent_url:
-                resp = client.post(consent_url, data={"prompt": "consent"})
-                callback_url, resp = _follow_redirects_counted(
-                    client, resp, redirect_uri, total_redirects
-                )
-
-        if callback_url is None:
-            pytest.fail(
-                "Auth code flow did not reach redirect_uri. "
-                f"Last: {resp.status_code} at {resp.url}"
-            )
-
+    callback_url = complete_authorization(auth_url, redirect_uri, config)
     callback = parse_authorize_callback_response(callback_url)
     if not callback.is_successful:
         pytest.fail(f"Auth callback error: {callback.error}")
@@ -1232,6 +1371,7 @@ def perform_auth_code_flow(
         code_verifier=code_verifier,
         client_secret=config.client_secret,
         private_key_jwt=config.private_key_jwt,
+        dpop_key=config.dpop_key,
     )
     token_response = request_authorization_code_token(token_request)
 

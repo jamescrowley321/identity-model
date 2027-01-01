@@ -3,7 +3,7 @@
 Async twin of ``test_jwks_refresh_single_flight``; see there for what is counted
 and why. A burst is 25 calls on one event loop. A refresh that has to land
 inside a step with no ``await`` runs on a second loop in another thread, as it
-can because every loop shares the cache.
+can when one cache serves several loops.
 """
 
 from __future__ import annotations
@@ -19,18 +19,19 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from py_identity_model import get_cache_counters
+from py_identity_model import CacheConfig, get_cache_counters
 from py_identity_model.aio import token_validation as aio_tv
+from py_identity_model.aio.managed_client import AsyncHTTPClient
+from py_identity_model.aio.validation_cache import AsyncValidationCache
 from py_identity_model.core import jwks_cache
 from py_identity_model.core.discovery_policy import DiscoveryPolicy
-from py_identity_model.core.jwks_cache import _reset_env_for_testing
 from py_identity_model.exceptions import (
+    KeyNotFoundException,
     SignatureVerificationException,
-    TokenValidationException,
 )
 
-from ..constants import DISCO_URL
-from ..token_validation_helpers import DISCO_RESPONSE_WITH_JWKS
+from ..constants import ISSUER
+from ..token_validation_helpers import DISCO_RESPONSE_WITH_JWKS, jwks_cache_key
 from .test_jwks_refresh_single_flight import (
     BAD_SIGNATURE_TOKEN,
     BOTH_BAD_TOKENS,
@@ -50,12 +51,11 @@ from .test_jwks_refresh_single_flight import (
     UNKNOWN_KID_TOKEN,
     WITHIN_COOLDOWN,
     SigningKey,
-    configure,
 )
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from py_identity_model.core.models import JwksResponse
 
@@ -93,32 +93,32 @@ class Provider:
 
 
 class Rig:
-    """A provider behind the default client; :meth:`warmed` caches its keys."""
+    """A provider, a client of it, and a cache; :meth:`warmed` adds the keys."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, config: CacheConfig | None = None) -> None:
         self.provider = Provider()
-        self.client = httpx.AsyncClient(transport=httpx.MockTransport(self.provider))
-        for module in ("discovery", "jwks"):
-            monkeypatch.setattr(
-                f"py_identity_model.aio.{module}.get_async_http_client",
-                lambda: self.client,
-            )
+        self.client = self.new_client()
+        self.cache = AsyncValidationCache(config=config)
+        self.cache_key = jwks_cache_key(JWKS_URL, self.client.trust_scope)
 
     @classmethod
     @contextlib.asynccontextmanager
-    async def warmed(cls, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Rig]:
-        rig = cls(monkeypatch)
-        await aio_tv.clear_discovery_cache()
-        await aio_tv.clear_jwks_cache()
+    async def warmed(cls, config: CacheConfig | None = None) -> AsyncIterator[Rig]:
+        rig = cls(config)
         async with rig.client:
             await rig.validate(GOOD_TOKEN)
             rig.provider.downloads = 0
             yield rig
-        await aio_tv.clear_discovery_cache()
-        await aio_tv.clear_jwks_cache()
 
-    async def validate(self, token: str) -> dict:
-        return await aio_tv.validate_token(token, CONFIG, DISCO_URL)
+    def new_client(self) -> AsyncHTTPClient:
+        return AsyncHTTPClient(
+            httpx.AsyncClient(transport=httpx.MockTransport(self.provider))
+        )
+
+    async def validate(self, token: str, client: AsyncHTTPClient | None = None) -> dict:
+        return await aio_tv.validate_token(
+            token, CONFIG, ISSUER, client or self.client, cache=self.cache
+        )
 
     async def outcome(self, token: str) -> type[Exception] | None:
         """The exception type *token* fails with, or ``None`` if it validates."""
@@ -129,7 +129,7 @@ class Rig:
         return None
 
     def cached_response(self) -> JwksResponse:
-        return aio_tv._jwks_cache[JWKS_URL].response
+        return self.cache._jwks[self.cache_key].response
 
     def read_old_keys(self, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
         """Have each token read the key set cached now, as if it had just missed
@@ -149,6 +149,8 @@ class Rig:
         return await aio_tv._refresh_jwks(
             JWKS_URL,
             DiscoveryPolicy(),
+            self.client,
+            self.cache,
             stale_response=self.cached_response(),
         )
 
@@ -156,14 +158,6 @@ class Rig:
         """Run :meth:`refresh` to completion while this loop is blocked."""
         with ThreadPoolExecutor(1) as pool:
             pool.submit(asyncio.run, self.refresh()).result(DEADLOCK_TIMEOUT)
-
-
-@pytest.fixture(autouse=True)
-def _fresh_settings() -> Iterator[None]:
-    """Forget the settings read from the environment before and after a test."""
-    _reset_env_for_testing()
-    yield
-    _reset_env_for_testing()
 
 
 @pytest.fixture
@@ -181,37 +175,36 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
 
 @pytest.fixture
-async def rig(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Rig]:
-    async with Rig.warmed(monkeypatch) as built:
+async def rig() -> AsyncIterator[Rig]:
+    async with Rig.warmed() as built:
         yield built
 
 
 @pytest.fixture
-async def clocked_rig(
-    clock: list[float], monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[Rig]:
+async def clocked_rig(clock: list[float]) -> AsyncIterator[Rig]:
     """A rig warmed at ``START``, with the clock then moved past that instant."""
-    async with Rig.warmed(monkeypatch) as built:
+    async with Rig.warmed() as built:
         clock[0] = START + 10
         yield built
 
 
 def _signal_fetch_lock_waiters(
+    rig: Rig,
     monkeypatch: pytest.MonkeyPatch,
     count: int,
     arrived: asyncio.Event | threading.Event,
 ) -> None:
     """Set *arrived* once *count* callers have asked for the JWKS fetch lock."""
-    fetch_lock = aio_tv._get_jwks_fetch_lock
+    fetch_lock = rig.cache._jwks_fetch_lock
     arrivals: list[None] = []
 
-    def counting_fetch_lock(jwks_uri):
+    def counting_fetch_lock(cache_key):
         arrivals.append(None)
         if len(arrivals) >= count:
             arrived.set()
-        return fetch_lock(jwks_uri)
+        return fetch_lock(cache_key)
 
-    monkeypatch.setattr(aio_tv, "_get_jwks_fetch_lock", counting_fetch_lock)
+    monkeypatch.setattr(rig.cache, "_jwks_fetch_lock", counting_fetch_lock)
 
 
 async def _wait(event: asyncio.Event) -> None:
@@ -221,7 +214,7 @@ async def _wait(event: asyncio.Event) -> None:
 async def _burst(rig: Rig, monkeypatch: pytest.MonkeyPatch, token: str) -> Counter:
     """Validate *token* in ``BURST`` concurrent calls and count the outcomes."""
     all_waiting = asyncio.Event()
-    _signal_fetch_lock_waiters(monkeypatch, BURST, all_waiting)
+    _signal_fetch_lock_waiters(rig, monkeypatch, BURST, all_waiting)
     rig.provider.before_answer = lambda: _wait(all_waiting)
     outcomes = await asyncio.gather(*[rig.outcome(token) for _ in range(BURST)])
     assert all_waiting.is_set()
@@ -236,7 +229,7 @@ async def _download_times(rig: Rig, clock: list[float], until: float) -> list[fl
         offset = half_seconds / 2
         clock[0] = began + offset
         before = rig.provider.downloads
-        assert await rig.outcome(UNKNOWN_KID_TOKEN) is TokenValidationException
+        assert await rig.outcome(UNKNOWN_KID_TOKEN) is KeyNotFoundException
         if rig.provider.downloads > before:
             times.append(offset)
     return times
@@ -246,7 +239,7 @@ class TestAsyncBurst:
     async def test_async_unknown_kid_burst_downloads_once(self, rig, monkeypatch):
         outcomes = await _burst(rig, monkeypatch, UNKNOWN_KID_TOKEN)
         assert rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {KeyNotFoundException: BURST}
 
     async def test_async_bad_signature_burst_downloads_once(self, rig, monkeypatch):
         outcomes = await _burst(rig, monkeypatch, BAD_SIGNATURE_TOKEN)
@@ -259,9 +252,9 @@ class TestAsyncBurst:
         clocked_rig.provider.failing = True
         outcomes = await _burst(clocked_rig, monkeypatch, UNKNOWN_KID_TOKEN)
         assert clocked_rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {KeyNotFoundException: BURST}
 
-        assert await clocked_rig.outcome(UNKNOWN_KID_TOKEN) is TokenValidationException
+        assert await clocked_rig.outcome(UNKNOWN_KID_TOKEN) is KeyNotFoundException
         assert clocked_rig.provider.downloads == 1
 
     async def test_async_bad_signature_burst_failing_server_downloads_once(
@@ -270,27 +263,23 @@ class TestAsyncBurst:
         clocked_rig.provider.failing = True
         outcomes = await _burst(clocked_rig, monkeypatch, BAD_SIGNATURE_TOKEN)
         assert clocked_rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {SignatureVerificationException: BURST}
 
         late = await clocked_rig.outcome(BAD_SIGNATURE_TOKEN)
-        assert late is TokenValidationException
+        assert late is SignatureVerificationException
         assert clocked_rig.provider.downloads == 1
 
-    @pytest.mark.parametrize(
-        "token",
-        [UNKNOWN_KID_TOKEN, BAD_SIGNATURE_TOKEN],
-        ids=["unknown_kid", "bad_signature"],
-    )
+    @BOTH_BAD_TOKENS
     async def test_async_waiters_share_a_failure_even_with_no_backoff(
-        self, monkeypatch, token
+        self, monkeypatch, token, refused_with
     ):
         """Nothing but having waited for the failed download holds these back."""
-        configure(monkeypatch, base="0", cooldown="0")
-        async with Rig.warmed(monkeypatch) as rig:
+        config = CacheConfig(jwks_refresh_backoff_base=0, jwks_kid_miss_cooldown=0)
+        async with Rig.warmed(config) as rig:
             rig.provider.failing = True
             outcomes = await _burst(rig, monkeypatch, token)
         assert rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {refused_with: BURST}
 
     async def test_async_unknown_kid_burst_empty_key_set_downloads_once(
         self, clocked_rig, monkeypatch
@@ -298,9 +287,9 @@ class TestAsyncBurst:
         clocked_rig.provider.empty = True
         outcomes = await _burst(clocked_rig, monkeypatch, UNKNOWN_KID_TOKEN)
         assert clocked_rig.provider.downloads == 1
-        assert outcomes == {TokenValidationException: BURST}
+        assert outcomes == {KeyNotFoundException: BURST}
 
-        assert await clocked_rig.outcome(UNKNOWN_KID_TOKEN) is TokenValidationException
+        assert await clocked_rig.outcome(UNKNOWN_KID_TOKEN) is KeyNotFoundException
         assert clocked_rig.provider.downloads == 1
 
     async def test_async_bad_signature_burst_empty_key_set_downloads_once(
@@ -319,8 +308,8 @@ class TestAsyncBurst:
     async def test_async_empty_key_set_burst_shared_without_backoff(
         self, monkeypatch, token, refused_with
     ):
-        configure(monkeypatch, base="0", cooldown="0")
-        async with Rig.warmed(monkeypatch) as rig:
+        config = CacheConfig(jwks_refresh_backoff_base=0, jwks_kid_miss_cooldown=0)
+        async with Rig.warmed(config) as rig:
             rig.provider.empty = True
             outcomes = await _burst(rig, monkeypatch, token)
         assert rig.provider.downloads == 1
@@ -353,8 +342,7 @@ class TestAsyncBurst:
         clocked_rig.provider.failing = failing
         before = get_cache_counters().snapshot()["jwks_refreshes"]
         outcomes = await _burst(clocked_rig, monkeypatch, token)
-        expected = TokenValidationException if failing else refused_with
-        assert outcomes == {expected: BURST}
+        assert outcomes == {refused_with: BURST}
         assert get_cache_counters().snapshot()["jwks_refreshes"] == before + 1
 
     @pytest.mark.parametrize("failing", [False, True], ids=["server_up", "failing"])
@@ -365,14 +353,14 @@ class TestAsyncBurst:
         rig = clocked_rig
         rig.provider.failing = failing
         downloading, all_waiting = asyncio.Event(), asyncio.Event()
-        _signal_fetch_lock_waiters(monkeypatch, BURST, all_waiting)
+        _signal_fetch_lock_waiters(rig, monkeypatch, BURST, all_waiting)
         failures_at_takeover: list[dict] = []
 
         async def hang_first_download() -> None:
             if rig.provider.downloads == 1:
                 downloading.set()
                 await asyncio.Event().wait()
-            failures_at_takeover.append(dict(aio_tv._jwks_refresh_failures))
+            failures_at_takeover.append(dict(rig.cache._jwks_refresh_failures))
 
         rig.provider.before_answer = hang_first_download
         first = asyncio.create_task(rig.outcome(token))
@@ -384,12 +372,11 @@ class TestAsyncBurst:
 
         with pytest.raises(asyncio.CancelledError):
             await first
-        expected = TokenValidationException if failing else refused_with
-        assert Counter(outcomes) == {expected: BURST - 1}
+        assert Counter(outcomes) == {refused_with: BURST - 1}
         assert rig.provider.downloads == DOWNLOADS_WITH_ONE_CANCELLED
         assert failures_at_takeover == [{}]
-        assert not aio_tv._get_jwks_fetch_lock(JWKS_URL).locked()
-        assert not aio_tv._get_jwks_cache_write_lock().locked()
+        assert not rig.cache._jwks_fetch_lock(rig.cache_key).locked()
+        assert not rig.cache._jwks_write_lock().locked()
 
 
 class TestAsyncBackoff:
@@ -400,9 +387,13 @@ class TestAsyncBackoff:
         times = await _download_times(clocked_rig, clock, until=17)
         assert times == [0, 1, 3, 7, 12, 17]
 
-    async def test_async_backoff_uses_the_configured_values(self, clock, monkeypatch):
-        configure(monkeypatch, base="0.5", cooldown="2", retries="1")
-        async with Rig.warmed(monkeypatch) as rig:
+    async def test_async_backoff_uses_the_configured_values(self, clock):
+        config = CacheConfig(
+            jwks_refresh_backoff_base=0.5,
+            jwks_refresh_max_retries=1,
+            jwks_kid_miss_cooldown=2,
+        )
+        async with Rig.warmed(config) as rig:
             clock[0] = START + 10
             rig.provider.failing = True
             assert await _download_times(rig, clock, until=2.5) == [0, 0.5, 2.5]
@@ -429,7 +420,7 @@ class TestAsyncBackoff:
         assert await _download_times(clocked_rig, clock, until=1) == [0, 1]
 
         # Evicted, so the next good token fetches the keys from cold.
-        del aio_tv._jwks_cache[JWKS_URL]
+        del clocked_rig.cache._jwks[clocked_rig.cache_key]
         clocked_rig.provider.failing = False
         await clocked_rig.validate(GOOD_TOKEN)
 
@@ -473,7 +464,7 @@ class TestAsyncBackoff:
         clocked_rig.provider.failing = True
         await clocked_rig.outcome(UNKNOWN_KID_TOKEN)
 
-        failure = aio_tv._jwks_refresh_failures[JWKS_URL]
+        failure = clocked_rig.cache._jwks_refresh_failures[clocked_rig.cache_key]
         assert not failure.response.is_successful
         assert (failure.consecutive, clocked_rig.provider.downloads) == (2, 2)
 
@@ -482,7 +473,7 @@ class TestAsyncBackoff:
     ):
         clocked_rig.provider.empty = True
         await clocked_rig.outcome(UNKNOWN_KID_TOKEN)
-        assert JWKS_URL in aio_tv._jwks_refresh_failures
+        assert clocked_rig.cache_key in clocked_rig.cache._jwks_refresh_failures
 
         clocked_rig.provider.downloads = 0
         await clocked_rig.validate(GOOD_TOKEN)
@@ -491,7 +482,7 @@ class TestAsyncBackoff:
     async def test_async_shared_empty_answer_with_entry_evicted(self, clocked_rig):
         clocked_rig.provider.empty = True
         retained = clocked_rig.cached_response()
-        args = (JWKS_URL, DiscoveryPolicy())
+        args = (JWKS_URL, DiscoveryPolicy(), clocked_rig.client, clocked_rig.cache)
         # The caller that downloaded, then one that shares its record.
         for _ in range(2):
             response, leave_cooldown = await aio_tv._refresh_jwks(
@@ -500,16 +491,30 @@ class TestAsyncBackoff:
             assert response is retained
             assert leave_cooldown is True
 
-        del aio_tv._jwks_cache[JWKS_URL]
+        del clocked_rig.cache._jwks[clocked_rig.cache_key]
         response, leave_cooldown = await aio_tv._refresh_jwks(
             *args, stale_response=retained
         )
-        recorded = aio_tv._jwks_refresh_failures[JWKS_URL]
+        recorded = clocked_rig.cache._jwks_refresh_failures[clocked_rig.cache_key]
         assert response is recorded.response
         assert response.is_successful
         assert not response.keys
         assert leave_cooldown is True
         assert clocked_rig.provider.downloads == 1
+
+    async def test_async_failure_does_not_hold_back_other_trust_scope(
+        self, clocked_rig, clock
+    ):
+        async with clocked_rig.new_client() as other_client:
+            await clocked_rig.validate(GOOD_TOKEN, other_client)
+            clock[0] += 1
+            clocked_rig.provider.failing = True
+            await clocked_rig.outcome(UNKNOWN_KID_TOKEN)
+
+            clocked_rig.provider.downloads = 0
+            with pytest.raises(KeyNotFoundException):
+                await clocked_rig.validate(UNKNOWN_KID_TOKEN, other_client)
+            assert clocked_rig.provider.downloads == 1
 
     async def test_async_shared_failure_leaves_the_cooldown(self, clocked_rig):
         clocked_rig.provider.failing = True
@@ -521,14 +526,15 @@ class TestAsyncBackoff:
         assert leave_cooldown is True
         assert clocked_rig.provider.downloads == 1
 
-    @pytest.mark.usefixtures("clocked_rig")
-    async def test_async_scheme_rejected_refresh_is_not_recorded(self):
+    async def test_async_scheme_rejected_refresh_is_not_recorded(self, clocked_rig):
         response, _ = await aio_tv._refresh_jwks(
             "http://op.example/jwks",
             DiscoveryPolicy(),
+            clocked_rig.client,
+            clocked_rig.cache,
         )
         assert not response.is_successful
-        assert aio_tv._jwks_refresh_failures == {}
+        assert clocked_rig.cache._jwks_refresh_failures == {}
 
 
 class TestAsyncRefreshByAnotherCaller:
@@ -557,14 +563,14 @@ class TestAsyncRefreshByAnotherCaller:
         rig = clocked_rig
         token = SAME_KID_KEY.token()
         _, _, disco, checked = await aio_tv._discover_and_resolve_key(
-            token, DISCO_URL, None, DiscoveryPolicy()
+            token, ISSUER, rig.client, DiscoveryPolicy(), rig.cache
         )
         rig.provider.key = SAME_KID_KEY
         await rig.refresh()
-        assert JWKS_URL in aio_tv._kid_miss_last_attempt
+        assert JWKS_URL in rig.cache._kid_miss_last_attempt
 
-        claims = await aio_tv._retry_with_refreshed_jwks(
-            token, CONFIG, disco, stale_response=checked
+        claims, _ = await aio_tv._retry_with_refreshed_jwks(
+            token, CONFIG, disco, rig.client, rig.cache, stale_response=checked
         )
         assert claims["sub"] == "user"
         assert rig.provider.downloads == 1
@@ -582,7 +588,7 @@ class TestAsyncRefreshByAnotherCaller:
         at_gate, open_gate = threading.Event(), threading.Event()
         # The refresh asks for a fetch lock first, then the token past its gate.
         gate_decided = threading.Event()
-        _signal_fetch_lock_waiters(monkeypatch, 2, gate_decided)
+        _signal_fetch_lock_waiters(rig, monkeypatch, 2, gate_decided)
         gate = aio_tv._may_refresh_jwks
 
         def held_gate(*args):
@@ -604,7 +610,7 @@ class TestAsyncRefreshByAnotherCaller:
                     run_gate()
 
         monkeypatch.setattr(aio_tv, "_may_refresh_jwks", held_gate)
-        monkeypatch.setattr(aio_tv, "_kid_miss_last_attempt", PausingStamps())
+        monkeypatch.setattr(rig.cache, "_kid_miss_last_attempt", PausingStamps())
         with ThreadPoolExecutor(1) as pool:
             token = pool.submit(asyncio.run, rig.outcome(new_key.token()))
             token.add_done_callback(lambda _: gate_decided.set())
@@ -637,14 +643,14 @@ class TestAsyncRefreshByAnotherCaller:
     async def test_async_good_token_whose_replacement_was_evicted(
         self, clocked_rig, clock, monkeypatch, new_key
     ):
-        """The gate lets a token through when no key set is cached any more."""
+        """The cooldown outlives the entry when another scope caches the keys."""
         rig = clocked_rig
         rig.read_old_keys(monkeypatch)
         rig.provider.key = new_key
         await rig.refresh()
         clock[0] += 1
-        del aio_tv._jwks_cache[JWKS_URL]
-        assert JWKS_URL in aio_tv._kid_miss_last_attempt
+        del rig.cache._jwks[rig.cache_key]
+        assert JWKS_URL in rig.cache._kid_miss_last_attempt
 
         rig.provider.downloads = 0
         await rig.validate(new_key.token())
@@ -685,7 +691,7 @@ class TestAsyncRefreshByAnotherCaller:
         self, clocked_rig, clock
     ):
         await clocked_rig.refresh()
-        assert JWKS_URL in aio_tv._kid_miss_last_attempt
+        assert JWKS_URL in clocked_rig.cache._kid_miss_last_attempt
         # Past the instant the entry was cached, so only the cooldown holds it back.
         clock[0] += 1
 
@@ -698,14 +704,14 @@ class TestAsyncRefreshByAnotherCaller:
         self, clocked_rig, monkeypatch
     ):
         rig = clocked_rig
-        fetch_lock = aio_tv._get_jwks_fetch_lock(JWKS_URL)
+        fetch_lock = rig.cache._jwks_fetch_lock(rig.cache_key)
         waiting = asyncio.Event()
-        _signal_fetch_lock_waiters(monkeypatch, 1, waiting)
+        _signal_fetch_lock_waiters(rig, monkeypatch, 1, waiting)
         async with fetch_lock:
             refreshed = asyncio.create_task(rig.refresh())
             await _wait(waiting)
-            del aio_tv._jwks_cache[JWKS_URL]
+            del rig.cache._jwks[rig.cache_key]
         response, _ = await asyncio.wait_for(refreshed, DEADLOCK_TIMEOUT)
         assert response.is_successful
         assert rig.provider.downloads == 1
-        assert JWKS_URL in aio_tv._jwks_cache
+        assert rig.cache_key in rig.cache._jwks

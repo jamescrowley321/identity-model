@@ -456,6 +456,13 @@ jobs:
         working-directory: go
         run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
 
+      # The contract gate reads ../spec/*.json, outside the module, which Go's
+      # test cache never rechecks (and setup-go restores the cache): run it
+      # uncached so a manifest- or vector-only change is tested.
+      - name: Contract gate (uncached)
+        working-directory: go
+        run: go test -race -count=1 ./internal/contract/
+
       - name: Upload coverage profile
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

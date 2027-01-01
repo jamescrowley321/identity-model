@@ -37,7 +37,9 @@ def exchange_token(
 
     Returns:
         TokenExchangeResponse with exchanged ``token`` and
-        ``issued_token_type``.
+        ``issued_token_type``. A success response missing ``access_token``,
+        ``token_type`` or ``issued_token_type`` (RFC 8693 §2.2.1) fails with
+        ``error_kind`` ``TokenErrorKind.INVALID_TOKEN_RESPONSE``.
     """
     log_token_exchange_request(request)
 

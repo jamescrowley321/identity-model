@@ -1,14 +1,22 @@
 import { generateKeyPair, exportJWK, decodeJwt } from "jose";
 import Provider from "oidc-provider";
 import crypto from "node:crypto";
+import { startTlsProvider } from "./tls-provider.js";
 import { vectorRoutes } from "./vectors.js";
 
-const PORT = parseInt(process.env.PORT || "9010", 10);
-if (Number.isNaN(PORT) || PORT < 1 || PORT > 65535) {
-  console.error(`Invalid PORT: ${process.env.PORT} (must be 1-65535)`);
-  process.exit(1);
+function portFromEnv(name, fallback) {
+  const port = parseInt(process.env[name] || fallback, 10);
+  if (Number.isNaN(port) || port < 1 || port > 65535) {
+    console.error(`Invalid ${name}: ${process.env[name]} (must be 1-65535)`);
+    process.exit(1);
+  }
+  return port;
 }
+
+const PORT = portFromEnv("PORT", "9010");
+const TLS_PORT = portFromEnv("TLS_PORT", "9011");
 const ISSUER = process.env.ISSUER || `http://localhost:${PORT}`;
+const TLS_ISSUER = process.env.TLS_ISSUER || `https://localhost:${TLS_PORT}`;
 const SPEC_DIR = process.env.SPEC_DIR || "/spec";
 
 // --- Key Generation ---
@@ -60,6 +68,19 @@ function findAccount(ctx, id) {
   };
 }
 
+// The public key of the private_key_jwt clients, on both providers. The
+// integration tests hold the private key
+// (src/tests/integration/test_private_key_jwt.py).
+const PRIVATE_KEY_JWT_JWK = {
+  kty: "EC",
+  crv: "P-256",
+  x: "2zO8YKrKpBuAyVED2ChwZYFfzkt52RNvkmpqU8FaJU8",
+  y: "8EQbtyg7N1h6bdivYWQGJxNeGpY0aIbtFaQP53-tWFY",
+  kid: "pkjwt-client-key",
+  use: "sig",
+  alg: "ES256",
+};
+
 // --- Provider Configuration ---
 
 const ACCESS_TOKEN_TTL = 300;
@@ -89,6 +110,33 @@ async function startProvider() {
         response_types: ["code"],
         redirect_uris: ["http://localhost:8080/callback"],
         scope: "openid profile email offline_access api",
+        token_endpoint_auth_method: "client_secret_basic",
+      },
+      {
+        // ID Tokens MAC-signed with the client_secret (OIDC Core 1.0
+        // §3.1.3.7 step 8), used by
+        // src/tests/integration/test_id_token_validation.py. HS256 needs a
+        // secret of at least 32 octets (RFC 7518 §3.2).
+        client_id: "test-hs256-id-token",
+        client_secret: "test-hs256-id-token-secret-of-32-octets-or-more",
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        redirect_uris: ["http://localhost:8080/callback"],
+        scope: "openid profile email",
+        token_endpoint_auth_method: "client_secret_basic",
+        id_token_signed_response_alg: "HS256",
+      },
+      {
+        // Auth-code client whose access tokens the UserInfo endpoint accepts,
+        // because defaultResource excludes this client: a token issued for
+        // urn:test:api is refused there. Used by
+        // src/tests/integration/test_userinfo.py.
+        client_id: "test-userinfo",
+        client_secret: "test-userinfo-secret",
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        redirect_uris: ["http://localhost:8080/callback"],
+        scope: "openid profile email",
         token_endpoint_auth_method: "client_secret_basic",
       },
       {
@@ -148,19 +196,17 @@ async function startProvider() {
         scope: "openid profile email offline_access api",
         token_endpoint_auth_method: "private_key_jwt",
         token_endpoint_auth_signing_alg: "ES256",
-        jwks: {
-          keys: [
-            {
-              kty: "EC",
-              crv: "P-256",
-              x: "2zO8YKrKpBuAyVED2ChwZYFfzkt52RNvkmpqU8FaJU8",
-              y: "8EQbtyg7N1h6bdivYWQGJxNeGpY0aIbtFaQP53-tWFY",
-              kid: "pkjwt-client-key",
-              use: "sig",
-              alg: "ES256",
-            },
-          ],
-        },
+        jwks: { keys: [PRIVATE_KEY_JWT_JWK] },
+      },
+      {
+        // client_secret_post client (RFC 6749 §2.3.1), used by
+        // src/tests/integration/test_client_secret_post.py.
+        client_id: "test-client-secret-post",
+        client_secret: "test-client-secret-post-secret",
+        grant_types: ["client_credentials"],
+        response_types: [],
+        scope: "api",
+        token_endpoint_auth_method: "client_secret_post",
       },
     ],
 
@@ -197,8 +243,11 @@ async function startProvider() {
       clientCredentials: { enabled: true },
       dPoP: { enabled: true },
       pushedAuthorizationRequests: { enabled: true },
+      // JAR (RFC 9101): accept the `request` parameter, including a signed
+      // request object sent to PAR (RFC 9126 §3). oidc-provider v9 reads
+      // `enabled`; the older `request: true` key is ignored.
       requestObjects: {
-        request: true,
+        enabled: true,
       },
       // JARM — JWT-Secured Authorization Response Mode. Advertises
       // authorization_signing_alg_values_supported and the *.jwt response
@@ -211,10 +260,13 @@ async function startProvider() {
         // Default to urn:test:api so tokens are issued as JWTs.
         // This allows integration tests to validate tokens without
         // explicitly passing a resource parameter.
-        // Exception: test-opaque client gets no resource → opaque tokens
-        // for introspection/revocation testing.
+        // Exceptions: these clients get no resource → opaque tokens, for
+        // introspection/revocation (test-opaque) and the UserInfo endpoint
+        // (test-userinfo).
         defaultResource: (ctx) => {
-          if (ctx.oidc?.client?.clientId === "test-opaque") return undefined;
+          if (["test-opaque", "test-userinfo"].includes(ctx.oidc?.client?.clientId)) {
+            return undefined;
+          }
           return "urn:test:api";
         },
         getResourceServerInfo: (ctx, resourceIndicator) => {
@@ -300,9 +352,12 @@ async function startProvider() {
 
     // JWA algorithms — explicit for JAR and DPoP test coverage
     enabledJWA: {
+      // HS256 is off by default; test-hs256-id-token registers it.
+      idTokenSigningAlgValues: ["RS256", "ES256", "HS256"],
       authorizationSigningAlgValues: ["RS256", "ES256"],
       requestObjectSigningAlgValues: ["RS256", "ES256"],
-      dPoPSigningAlgValues: ["RS256", "ES256"],
+      // PS256 and EdDSA: the FAPI 2.0 §5.4.1 DPoP algorithms besides ES256.
+      dPoPSigningAlgValues: ["RS256", "ES256", "PS256", "EdDSA"],
       introspectionSigningAlgValues: ["RS256", "ES256"],
       // FAPI 2.0 client authentication algorithms for private_key_jwt.
       clientAuthSigningAlgValues: ["PS256", "ES256"],
@@ -311,6 +366,19 @@ async function startProvider() {
 
   const provider = new Provider(ISSUER, configuration);
   provider.use(vectorRoutes({ issuer: ISSUER, specDir: SPEC_DIR }));
+
+  // Started before the plain listener, so the health check covers both.
+  const tls = await startTlsProvider({
+    issuer: TLS_ISSUER,
+    port: TLS_PORT,
+    jwks,
+    findAccount,
+    privateKeyJwtJwk: PRIVATE_KEY_JWT_JWK,
+  });
+  provider.use(async (ctx, next) => {
+    if (ctx.method !== "GET" || ctx.path !== "/tls-provider") return next();
+    ctx.body = tls.settings;
+  });
 
   // Allow HTTP (non-TLS) for local test fixture
   provider.proxy = true;
@@ -458,6 +526,7 @@ async function startProvider() {
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.on(signal, () => {
       console.log(`Received ${signal}, shutting down...`);
+      tls.server.close();
       server.close(() => process.exit(0));
     });
   }

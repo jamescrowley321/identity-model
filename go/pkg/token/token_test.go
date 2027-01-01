@@ -498,3 +498,129 @@ func parseBasicAuth(header string) (user, pass string, ok bool) {
 	r.Header.Set("Authorization", header)
 	return r.BasicAuth()
 }
+
+// An empty code is an omitted REQUIRED parameter (RFC 6749 §4.1.3, §3.2): it
+// is ErrCodeRequired before any request, never code= on the wire.
+func TestAuthorizationCode_RejectsEmptyCode(t *testing.T) {
+	var got capturedRequest
+	srv := newTokenServer(t, http.StatusOK, successBody, &got)
+
+	_, err := AuthorizationCode(context.Background(), srv.URL, "cid", "", "https://rp.example.com/cb",
+		WithCodeVerifier(strings.Repeat("v", 43)), WithInsecureAllowHTTP())
+	if !errors.Is(err, ErrCodeRequired) {
+		t.Fatalf("error = %v, want ErrCodeRequired", err)
+	}
+	if errors.Is(err, ErrRequest) {
+		t.Errorf("error = %v also matches ErrRequest, the transport/response sentinel", err)
+	}
+	if got.method != "" {
+		t.Error("an empty code must be refused before the network, but the server was called")
+	}
+}
+
+// An empty clientID identifies no client (RFC 6749 §2.3.1, §3.2): every grant
+// refuses it with ErrClientIDRequired before any request, whether the client
+// is public or presents a secret by Basic or in the body.
+func TestTokenRequests_RejectEmptyClientID(t *testing.T) {
+	verifier := WithCodeVerifier(strings.Repeat("v", 43))
+	cases := map[string]func(endpoint string) error{
+		"client_credentials basic": func(endpoint string) error {
+			_, err := ClientCredentials(context.Background(), endpoint, "", "secret", WithInsecureAllowHTTP())
+			return err
+		},
+		"client_credentials post": func(endpoint string) error {
+			_, err := ClientCredentials(context.Background(), endpoint, "", "secret",
+				WithClientAuth(ClientSecretPost), WithInsecureAllowHTTP())
+			return err
+		},
+		"authorization_code public": func(endpoint string) error {
+			_, err := AuthorizationCode(context.Background(), endpoint, "", "code", "", verifier, WithInsecureAllowHTTP())
+			return err
+		},
+		"authorization_code confidential": func(endpoint string) error {
+			_, err := AuthorizationCode(context.Background(), endpoint, "", "code", "", verifier,
+				WithClientSecret("secret"), WithInsecureAllowHTTP())
+			return err
+		},
+		"token_exchange": func(endpoint string) error {
+			_, err := TokenExchange(context.Background(), endpoint, "", "secret", "subject", TokenTypeAccessToken,
+				WithInsecureAllowHTTP())
+			return err
+		},
+	}
+	for name, call := range cases {
+		t.Run(name, func(t *testing.T) {
+			var got capturedRequest
+			srv := newTokenServer(t, http.StatusOK, successBody, &got)
+
+			err := call(srv.URL)
+			if !errors.Is(err, ErrClientIDRequired) {
+				t.Fatalf("error = %v, want ErrClientIDRequired", err)
+			}
+			if errors.Is(err, ErrRequest) {
+				t.Errorf("error = %v also matches ErrRequest, the transport/response sentinel", err)
+			}
+			if got.method != "" {
+				t.Error("an empty client_id must be refused before the network, but the server was called")
+			}
+		})
+	}
+}
+
+// The client credentials grant is for confidential clients only and the client
+// MUST authenticate (RFC 6749 §4.4, §4.4.2): an empty clientSecret is refused
+// with ErrClientSecretRequired before any request, never sent as a public
+// request, whichever ClientAuthMethod is configured.
+func TestClientCredentials_RejectsEmptySecret(t *testing.T) {
+	for name, opts := range map[string][]Option{
+		"default basic": {WithInsecureAllowHTTP()},
+		"post":          {WithClientAuth(ClientSecretPost), WithInsecureAllowHTTP()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got capturedRequest
+			srv := newTokenServer(t, http.StatusOK, successBody, &got)
+
+			_, err := ClientCredentials(context.Background(), srv.URL, "cid", "", opts...)
+			if !errors.Is(err, ErrClientSecretRequired) {
+				t.Fatalf("error = %v, want ErrClientSecretRequired", err)
+			}
+			if errors.Is(err, ErrRequest) || errors.Is(err, ErrClientIDRequired) {
+				t.Errorf("error = %v also matches another sentinel", err)
+			}
+			if got.method != "" {
+				t.Error("an empty client secret must be refused before the network, but the server was called")
+			}
+		})
+	}
+}
+
+// With both clientID and clientSecret empty the client_id refusal wins, as in
+// Python: the client is identified before it is authenticated.
+func TestClientCredentials_EmptyClientIDBeforeEmptySecret(t *testing.T) {
+	var got capturedRequest
+	srv := newTokenServer(t, http.StatusOK, successBody, &got)
+
+	_, err := ClientCredentials(context.Background(), srv.URL, "", "", WithInsecureAllowHTTP())
+	if !errors.Is(err, ErrClientIDRequired) {
+		t.Fatalf("error = %v, want ErrClientIDRequired", err)
+	}
+	if got.method != "" {
+		t.Error("the server was called")
+	}
+}
+
+// The refusal is the client credentials grant's alone: a public client's
+// authorization code exchange still goes out with client_id in the body.
+func TestAuthorizationCode_PublicClientStillAllowed(t *testing.T) {
+	var got capturedRequest
+	srv := newTokenServer(t, http.StatusOK, successBody, &got)
+
+	_, err := AuthorizationCode(context.Background(), srv.URL, "cid", "code", "https://rp.example.com/cb",
+		WithCodeVerifier(strings.Repeat("v", 43)), WithInsecureAllowHTTP())
+	if err != nil {
+		t.Fatalf("error = %v, want nil", err)
+	}
+	if got.method != http.MethodPost {
+		t.Fatalf("method = %q, want POST", got.method)
+	}
+}

@@ -2,7 +2,14 @@
 
 import pytest
 
-from py_identity_model import RefreshTokenRequest
+from py_identity_model import (
+    IdTokenRefreshContinuityError,
+    RefreshContinuityClaim,
+    RefreshNonce,
+    RefreshTokenRequest,
+    TokenValidationConfig,
+    validate_id_token,
+)
 from py_identity_model.sync.token_client import refresh_token
 
 from .conftest import AuthCodeFlowConfig, perform_auth_code_flow
@@ -118,9 +125,8 @@ class TestLiveRefreshToken:
         discovery_document,
         test_config,
         provider_capabilities,
-        invalid_grant_error,
     ):
-        """Invalid refresh token returns invalid_grant error."""
+        """Invalid refresh token is refused without echoing the error body."""
         if "dev_interactions" not in provider_capabilities:
             pytest.skip("Provider does not support devInteractions")
         if "refresh_token" not in provider_capabilities:
@@ -135,8 +141,9 @@ class TestLiveRefreshToken:
             )
         )
         assert response.is_successful is False
-        assert response.error is not None
-        assert invalid_grant_error in response.error
+        # The error body (error, error_description) may echo secrets, so the
+        # message reports the status code only (#1182).
+        assert response.error == "Token refresh failed with status code: 400"
 
     def test_refresh_token_scope_downscope(
         self,
@@ -165,3 +172,113 @@ class TestLiveRefreshToken:
         )
         assert response.token is not None
         assert "access_token" in response.token
+
+
+# Sent on the authorization request so the original ID Token carries a nonce;
+# a refreshed ID Token may omit it but, if present, MUST repeat it (§12.2).
+_REFRESH_NONCE = "live-refresh-continuity-nonce-5b21"
+
+
+@pytest.fixture(scope="class")
+def refreshed_id_tokens(
+    provider_capabilities, discovery_document, test_config, issuer, require_https
+):
+    """One live auth-code flow plus one refresh, with both ID Tokens.
+
+    Returns the validated claims of the original ID Token, the raw refreshed
+    ID Token, and what is needed to validate it (OIDC Core §12.2).
+    """
+    if "dev_interactions" not in provider_capabilities:
+        pytest.skip("Provider does not support devInteractions")
+    if "refresh_token" not in provider_capabilities:
+        pytest.skip("Provider does not support refresh_token grant")
+
+    client_id = test_config["TEST_AUTH_CODE_CLIENT_ID"]
+    client_secret = test_config.get("TEST_AUTH_CODE_CLIENT_SECRET")
+    result = perform_auth_code_flow(
+        discovery=discovery_document,
+        client_id=client_id,
+        redirect_uri=test_config["TEST_AUTH_CODE_REDIRECT_URI"],
+        config=AuthCodeFlowConfig(
+            client_secret=client_secret,
+            scope="openid profile email offline_access",
+            nonce=_REFRESH_NONCE,
+        ),
+    )
+    token = result["token_response"].token or {}
+    assert "id_token" in token, "Auth code flow returned no id_token"
+    assert "refresh_token" in token, "No refresh_token — offline_access not granted?"
+
+    config = TokenValidationConfig(
+        perform_disco=True,
+        audience=client_id,
+        issuer=issuer,
+        require_https=require_https,
+    )
+    trusted = test_config["TEST_ID_TOKEN_TRUSTED_AUDIENCES"]
+    original_claims = validate_id_token(
+        token["id_token"],
+        config,
+        issuer=test_config["TEST_ISSUER"],
+        trusted_audiences=trusted,
+        nonce=_REFRESH_NONCE,
+    )
+
+    response = refresh_token(
+        RefreshTokenRequest(
+            address=discovery_document.token_endpoint,
+            client_id=client_id,
+            refresh_token=token["refresh_token"],
+            client_secret=client_secret,
+        )
+    )
+    assert response.is_successful is True, f"Refresh failed: {response.error}"
+    refreshed = (response.token or {}).get("id_token")
+    assert refreshed, "Refresh response carried no id_token (OIDC Core §12.2)"
+    return {
+        "original_claims": original_claims,
+        "refreshed_id_token": refreshed,
+        "config": config,
+        "issuer": test_config["TEST_ISSUER"],
+        "trusted_audiences": trusted,
+    }
+
+
+@pytest.mark.integration
+class TestLiveRefreshedIdTokenContinuity:
+    """A live refreshed ID Token against the original's claims (OIDC Core §12.2)."""
+
+    def _validate(self, flow: dict, original_claims: dict) -> dict:
+        return validate_id_token(
+            flow["refreshed_id_token"],
+            flow["config"],
+            issuer=flow["issuer"],
+            trusted_audiences=flow["trusted_audiences"],
+            nonce=RefreshNonce(_REFRESH_NONCE),
+            original_claims=original_claims,
+        )
+
+    def test_refreshed_id_token_keeps_continuity(self, refreshed_id_tokens):
+        """The OP's refreshed ID Token carries over iss, sub and aud."""
+        original = refreshed_id_tokens["original_claims"]
+
+        claims = self._validate(refreshed_id_tokens, original)
+
+        assert {k: claims[k] for k in ("iss", "sub", "aud")} == {
+            k: original[k] for k in ("iss", "sub", "aud")
+        }
+        assert claims["iat"] >= original["iat"]
+
+    def test_refreshed_id_token_for_another_subject_is_rejected(
+        self, refreshed_id_tokens
+    ):
+        """Against an original for a different End-User, the same token fails on sub."""
+        original = {
+            **refreshed_id_tokens["original_claims"],
+            "sub": "a-different-end-user",
+        }
+
+        with pytest.raises(IdTokenRefreshContinuityError) as excinfo:
+            self._validate(refreshed_id_tokens, original)
+
+        assert excinfo.value.claim is RefreshContinuityClaim.SUB

@@ -24,6 +24,7 @@ missing a timing budget that a loaded runner can also miss (#1288).
 """
 
 import asyncio
+from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
@@ -32,7 +33,7 @@ import httpx
 import pytest
 import respx
 
-from py_identity_model.aio import token_validation as aio_tv
+from py_identity_model.aio.managed_client import AsyncHTTPClient
 from py_identity_model.aio.token_validation import (
     _get_cached_jwks as async_get_cached_jwks,
 )
@@ -42,12 +43,14 @@ from py_identity_model.aio.token_validation import (
 from py_identity_model.aio.token_validation import (
     clear_jwks_cache as async_clear_jwks_cache,
 )
-from py_identity_model.sync import token_validation as sync_tv
+from py_identity_model.aio.validation_cache import AsyncValidationCache
+from py_identity_model.sync.managed_client import HTTPClient
 from py_identity_model.sync.token_validation import (
     _get_cached_jwks,
     clear_discovery_cache,
     clear_jwks_cache,
 )
+from py_identity_model.sync.validation_cache import ValidationCache
 
 from ..token_validation_helpers import generate_rsa_keypair
 
@@ -66,7 +69,30 @@ async def _clear_caches():
 
 
 @pytest.fixture
-def _distinct_lock_per_uri(monkeypatch):
+def sync_client() -> Iterator[HTTPClient]:
+    with HTTPClient() as client:
+        yield client
+
+
+@pytest.fixture
+async def async_client() -> AsyncIterator[AsyncHTTPClient]:
+    async with AsyncHTTPClient() as client:
+        yield client
+
+
+@pytest.fixture
+def sync_cache() -> ValidationCache:
+    """An injected cache; its JWKS cache and fetch locks are its own."""
+    return ValidationCache()
+
+
+@pytest.fixture
+def async_cache() -> AsyncValidationCache:
+    return AsyncValidationCache()
+
+
+@pytest.fixture
+def _distinct_lock_per_uri(monkeypatch, sync_cache, async_cache):
     """Force each distinct URI to get its own fetch lock for the duration
     of the test, side-stepping ``PYTHONHASHSEED``-driven stripe collisions.
 
@@ -102,8 +128,8 @@ def _distinct_lock_per_uri(monkeypatch):
             aio_locks[uri] = asyncio.Lock()
         return aio_locks[uri]
 
-    monkeypatch.setattr(sync_tv, "_get_jwks_fetch_lock", _sync_per_uri)
-    monkeypatch.setattr(aio_tv, "_get_jwks_fetch_lock", _aio_per_uri)
+    monkeypatch.setattr(sync_cache, "_jwks_fetch_lock", _sync_per_uri)
+    monkeypatch.setattr(async_cache, "_jwks_fetch_lock", _aio_per_uri)
 
 
 # How long a fetch waits inside the upstream handler for its sibling fetch to
@@ -144,7 +170,9 @@ def _build_slow_async_handler(payload: dict):
     return handler
 
 
-def _sync_fetches_overlap(timeout: float) -> bool:
+def _sync_fetches_overlap(
+    timeout: float, client: HTTPClient, cache: ValidationCache
+) -> bool:
     """Fetch two distinct URIs from two threads; report whether both were
     inside their upstream fetch at the same time.
 
@@ -177,8 +205,8 @@ def _sync_fetches_overlap(timeout: float) -> bool:
         respx.get(url_b).mock(side_effect=handler)
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [
-                pool.submit(_get_cached_jwks, url_a),
-                pool.submit(_get_cached_jwks, url_b),
+                pool.submit(_get_cached_jwks, url_a, http_client=client, cache=cache),
+                pool.submit(_get_cached_jwks, url_b, http_client=client, cache=cache),
             ]
             for f in futures:
                 f.result()
@@ -186,7 +214,9 @@ def _sync_fetches_overlap(timeout: float) -> bool:
     return met == [True, True]
 
 
-async def _async_fetches_overlap(timeout: float) -> bool:
+async def _async_fetches_overlap(
+    timeout: float, client: AsyncHTTPClient, cache: AsyncValidationCache
+) -> bool:
     """Async mirror of :func:`_sync_fetches_overlap`: two distinct-URI
     fetches must both be awaiting inside their upstream handler at once.
     A single ``asyncio.Lock`` held across the await prevents that.
@@ -212,8 +242,8 @@ async def _async_fetches_overlap(timeout: float) -> bool:
         respx.get(url_a).mock(side_effect=handler)
         respx.get(url_b).mock(side_effect=handler)
         await asyncio.gather(
-            async_get_cached_jwks(url_a),
-            async_get_cached_jwks(url_b),
+            async_get_cached_jwks(url_a, http_client=client, cache=cache),
+            async_get_cached_jwks(url_b, http_client=client, cache=cache),
         )
 
     return met == [True, True]
@@ -231,15 +261,17 @@ class TestSyncDistinctUrisParallelizeFetches:
     #398, including any future tests added below the existing two.
     """
 
-    def test_two_distinct_uris_fetch_in_parallel(self):
-        assert _sync_fetches_overlap(RENDEZVOUS_TIMEOUT_SECONDS), (
+    def test_two_distinct_uris_fetch_in_parallel(self, sync_client, sync_cache):
+        assert _sync_fetches_overlap(
+            RENDEZVOUS_TIMEOUT_SECONDS, sync_client, sync_cache
+        ), (
             "Distinct-URI fetches serialized: the two fetches were never in "
             f"flight together within {RENDEZVOUS_TIMEOUT_SECONDS:.0f}s. The "
             "cache must use per-URI locking, not a single global lock."
         )
 
     @respx.mock
-    def test_same_uri_still_single_flight(self):
+    def test_same_uri_still_single_flight(self, sync_client, sync_cache):
         """The fix must not regress single-flight semantics: two concurrent
         requests for the *same* URI must coalesce into one upstream fetch."""
         url = "https://op-shared.example/jwks"
@@ -251,7 +283,7 @@ class TestSyncDistinctUrisParallelizeFetches:
 
         def fetch() -> None:
             barrier.wait()
-            _get_cached_jwks(url)
+            _get_cached_jwks(url, http_client=sync_client, cache=sync_cache)
 
         with ThreadPoolExecutor(max_workers=5) as pool:
             futures = [pool.submit(fetch) for _ in range(5)]
@@ -272,8 +304,12 @@ class TestAsyncDistinctUrisParallelizeFetches:
     """Async mirror — see ``TestSyncDistinctUrisParallelizeFetches``."""
 
     @pytest.mark.asyncio
-    async def test_two_distinct_uris_fetch_in_parallel_async(self):
-        assert await _async_fetches_overlap(RENDEZVOUS_TIMEOUT_SECONDS), (
+    async def test_two_distinct_uris_fetch_in_parallel_async(
+        self, async_client, async_cache
+    ):
+        assert await _async_fetches_overlap(
+            RENDEZVOUS_TIMEOUT_SECONDS, async_client, async_cache
+        ), (
             "Distinct-URI async fetches serialized: the two fetches were "
             f"never in flight together within {RENDEZVOUS_TIMEOUT_SECONDS:.0f}s. "
             "The async cache must use per-URI locks, not a single "
@@ -282,13 +318,18 @@ class TestAsyncDistinctUrisParallelizeFetches:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_same_uri_still_single_flight_async(self):
+    async def test_same_uri_still_single_flight_async(self, async_client, async_cache):
         url = "https://op-shared.example/jwks"
         route = respx.get(url).mock(
             side_effect=_build_slow_async_handler(_make_jwks_payload())
         )
 
-        await asyncio.gather(*(async_get_cached_jwks(url) for _ in range(5)))
+        await asyncio.gather(
+            *(
+                async_get_cached_jwks(url, http_client=async_client, cache=async_cache)
+                for _ in range(5)
+            )
+        )
         assert route.call_count == 1
 
 
@@ -312,22 +353,26 @@ class TestSharedLockProducesSerialization:
     correctly.
     """
 
-    def test_sync_shared_lock_serializes(self, monkeypatch):
+    def test_sync_shared_lock_serializes(self, monkeypatch, sync_client, sync_cache):
         shared_lock = threading.Lock()
-        monkeypatch.setattr(sync_tv, "_get_jwks_fetch_lock", lambda _uri: shared_lock)
+        monkeypatch.setattr(sync_cache, "_jwks_fetch_lock", lambda _uri: shared_lock)
 
-        assert not _sync_fetches_overlap(SERIALIZED_RENDEZVOUS_TIMEOUT_SECONDS), (
+        assert not _sync_fetches_overlap(
+            SERIALIZED_RENDEZVOUS_TIMEOUT_SECONDS, sync_client, sync_cache
+        ), (
             "Methodology check failed: two fetches met inside the upstream "
             "handler while a single shared lock should have serialized them."
         )
 
     @pytest.mark.asyncio
-    async def test_async_shared_lock_serializes(self, monkeypatch):
+    async def test_async_shared_lock_serializes(
+        self, monkeypatch, async_client, async_cache
+    ):
         shared_lock = asyncio.Lock()
-        monkeypatch.setattr(aio_tv, "_get_jwks_fetch_lock", lambda _uri: shared_lock)
+        monkeypatch.setattr(async_cache, "_jwks_fetch_lock", lambda _uri: shared_lock)
 
         assert not await _async_fetches_overlap(
-            SERIALIZED_RENDEZVOUS_TIMEOUT_SECONDS
+            SERIALIZED_RENDEZVOUS_TIMEOUT_SECONDS, async_client, async_cache
         ), (
             "Methodology check failed: two async fetches met inside the "
             "upstream handler while a single shared lock should have "

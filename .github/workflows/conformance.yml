@@ -5,6 +5,10 @@ permissions:
 
 on:
   pull_request:
+  # 5.0 is developed on release/v5, which release.yml does not cover: run on
+  # every merge into it as well as on every PR that targets it.
+  push:
+    branches: [release/v5]
   # Runs as a required pre-release gate too: release.yml calls this workflow
   # (workflow_call) and its release job `needs` it, so no tag/publish happens
   # unless conformance passes. That call also covers every push to main, so a
@@ -13,15 +17,22 @@ on:
     - cron: '0 6 * * *' # daily conformance run off main (06:00 UTC)
   workflow_dispatch:
   workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to checkout (release.yml passes the branch being released)'
+        required: false
+        type: string
+        default: ''
 
 jobs:
   conformance:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
 
       - name: Start conformance suite
@@ -83,12 +94,40 @@ jobs:
             --verbose
 
       - name: Run Config RP conformance tests
-        # signing-key-rotation is a known pre-existing timeout — don't block other profiles
-        continue-on-error: true
         run: |
           uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan config-rp \
             --output conformance/results/config-rp-latest.json \
+            --verbose
+
+      # The Config plan once per client authentication method the library
+      # implements; config-rp above is client_secret_basic.
+      - name: Run Config RP conformance tests (client_secret_post)
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan config-client-secret-post-rp \
+            --output conformance/results/config-client-secret-post-rp-latest.json \
+            --verbose
+
+      - name: Run Config RP conformance tests (private_key_jwt)
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan config-private-key-jwt-rp \
+            --output conformance/results/config-private-key-jwt-rp-latest.json \
+            --verbose
+
+      - name: Run Config RP conformance tests (tls_client_auth)
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan config-tls-client-auth-rp \
+            --output conformance/results/config-tls-client-auth-rp-latest.json \
+            --verbose
+
+      - name: Run Config RP conformance tests (self_signed_tls_client_auth)
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan config-self-signed-tls-client-auth-rp \
+            --output conformance/results/config-self-signed-tls-client-auth-rp-latest.json \
             --verbose
 
       - name: Run Form Post Basic RP conformance tests
@@ -98,15 +137,51 @@ jobs:
             --output conformance/results/form-post-basic-rp-latest.json \
             --verbose
 
+      # oidcc-client-refreshtoken-test-plan: the refreshed ID Token must keep
+      # the original iss/sub/aud (OIDC Core §12.2).
+      - name: Run Refresh Token RP conformance tests
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan refresh-token-rp \
+            --output conformance/results/refresh-token-rp-latest.json \
+            --verbose
+
+      # oidcc-client-test-plan (Comprehensive, not certifiable): every module
+      # that applies to the code flow with client_secret_basic, except the ones
+      # conformance/README.md lists as needing a feature the library lacks. The
+      # two steps after it run the form_post and mTLS modules.
+      - name: Run Comprehensive RP conformance tests
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan comprehensive-rp \
+            --output conformance/results/comprehensive-rp-latest.json \
+            --verbose
+
+      - name: Run Comprehensive form_post RP conformance tests
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan comprehensive-form-post-rp \
+            --output conformance/results/comprehensive-form-post-rp-latest.json \
+            --verbose
+
+      # The client authenticates with a self-signed certificate at the token
+      # endpoint in mtls_endpoint_aliases (RFC 8705 §5), outside FAPI 2.0.
+      - name: Run Comprehensive mTLS RP conformance tests
+        run: |
+          uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
+            --plan comprehensive-mtls-rp \
+            --output conformance/results/comprehensive-mtls-rp-latest.json \
+            --verbose
+
       - name: Export HTML results and logs
         if: always()
         run: |
           mkdir -p conformance/results/logs
 
-          # Export HTML results for each plan that produced results
-          for RESULTS_FILE in conformance/results/*-latest.json; do
+          # Export HTML results for each plan this job ran that produced results.
+          for PLAN_NAME in basic-rp config-rp form-post-basic-rp refresh-token-rp comprehensive-rp comprehensive-form-post-rp comprehensive-mtls-rp config-client-secret-post-rp config-private-key-jwt-rp config-tls-client-auth-rp config-self-signed-tls-client-auth-rp; do
+            RESULTS_FILE="conformance/results/${PLAN_NAME}-latest.json"
             [ -f "$RESULTS_FILE" ] || continue
-            PLAN_NAME=$(basename "$RESULTS_FILE" -latest.json)
             PLAN_ID=$(python3 -c "
           import json, sys
           try:
@@ -134,9 +209,405 @@ jobs:
         if: always()
         with:
           name: conformance-results
+          # Only the files this job writes: one owner per evidence file (#1082).
           path: |
-            conformance/results/*-latest.json
-            conformance/results/*-report.zip
+            conformance/results/basic-rp-latest.json
+            conformance/results/config-rp-latest.json
+            conformance/results/form-post-basic-rp-latest.json
+            conformance/results/refresh-token-rp-latest.json
+            conformance/results/comprehensive-rp-latest.json
+            conformance/results/comprehensive-form-post-rp-latest.json
+            conformance/results/comprehensive-mtls-rp-latest.json
+            conformance/results/config-client-secret-post-rp-latest.json
+            conformance/results/config-private-key-jwt-rp-latest.json
+            conformance/results/config-tls-client-auth-rp-latest.json
+            conformance/results/config-self-signed-tls-client-auth-rp-latest.json
+            conformance/results/basic-rp-report.zip
+            conformance/results/config-rp-report.zip
+            conformance/results/form-post-basic-rp-report.zip
+            conformance/results/refresh-token-rp-report.zip
+            conformance/results/comprehensive-rp-report.zip
+            conformance/results/comprehensive-form-post-rp-report.zip
+            conformance/results/comprehensive-mtls-rp-report.zip
+            conformance/results/config-client-secret-post-rp-report.zip
+            conformance/results/config-private-key-jwt-rp-report.zip
+            conformance/results/config-tls-client-auth-rp-report.zip
+            conformance/results/config-self-signed-tls-client-auth-rp-report.zip
+            conformance/results/logs/
+          retention-days: 30
+
+      - name: Teardown
+        if: always()
+        working-directory: conformance
+        run: docker compose down -v
+
+  # FAPI 2.0 Security Profile RP plans, one per client authentication and sender
+  # constraint. Own job so it runs in parallel with the basic trio rather than
+  # lengthening it.
+  conformance-fapi2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Start conformance suite
+        working-directory: conformance
+        run: docker compose up -d --build --wait
+        timeout-minutes: 10
+
+      - name: Wait for conformance suite
+        run: |
+          echo "Waiting for conformance suite at https://localhost.emobix.co.uk:8443..."
+          for i in $(seq 1 60); do
+            HTTP_CODE=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost.emobix.co.uk:8443/ || true)
+            if [ "$HTTP_CODE" -ge 200 ] 2>/dev/null && [ "$HTTP_CODE" -lt 400 ] 2>/dev/null; then
+              echo "Conformance suite is ready (HTTP $HTTP_CODE)"
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              echo "Timed out waiting for conformance suite"
+              docker compose -f conformance/docker-compose.yml logs server
+              exit 1
+            fi
+            sleep 5
+          done
+
+      - name: Wait for RP harness
+        run: |
+          echo "Waiting for RP harness at http://localhost:8888/health..."
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8888/health > /dev/null 2>&1; then
+              echo "RP harness is ready"
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Timed out waiting for RP harness"
+              docker compose -f conformance/docker-compose.yml logs rp
+              exit 1
+            fi
+            sleep 2
+          done
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Install test runner dependencies
+        run: uv pip install --system httpx cryptography
+
+      - name: Run FAPI 2.0 Security Profile RP conformance tests
+        run: |
+          python conformance/run_tests.py \
+            --plan fapi2-rp \
+            --output conformance/results/fapi2-rp-latest.json \
+            --verbose
+
+      - name: Run FAPI 2.0 mTLS RP conformance tests
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan fapi2-mtls-rp \
+            --output conformance/results/fapi2-mtls-rp-latest.json \
+            --verbose
+
+      - name: Run FAPI 2.0 private_key_jwt + mTLS-bound RP conformance tests
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan fapi2-private-key-jwt-mtls-rp \
+            --output conformance/results/fapi2-private-key-jwt-mtls-rp-latest.json \
+            --verbose
+
+      - name: Run FAPI 2.0 mTLS + DPoP RP conformance tests
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan fapi2-mtls-dpop-rp \
+            --output conformance/results/fapi2-mtls-dpop-rp-latest.json \
+            --verbose
+
+      - name: Collect suite and harness logs
+        if: always()
+        run: |
+          mkdir -p conformance/results/logs
+          docker compose -f conformance/docker-compose.yml logs server > conformance/results/logs/server.log 2>&1 || true
+          docker compose -f conformance/docker-compose.yml logs rp > conformance/results/logs/rp.log 2>&1 || true
+
+      - name: Upload conformance results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: conformance-fapi2-results
+          # Only the files this job writes: one owner per evidence file (#1082).
+          path: |
+            conformance/results/fapi2-rp-latest.json
+            conformance/results/fapi2-mtls-rp-latest.json
+            conformance/results/fapi2-private-key-jwt-mtls-rp-latest.json
+            conformance/results/fapi2-mtls-dpop-rp-latest.json
+            conformance/results/logs/
+          retention-days: 30
+
+      - name: Teardown
+        if: always()
+        working-directory: conformance
+        run: docker compose down -v
+
+  # FAPI 2.0 Message Signing RP plans, one leg per client authentication and
+  # sender constraint. Each leg runs a signed request with a JARM response, then
+  # each of them alone. The rar legs do the same with authorization_details in
+  # the request (RFC 9396), then run neither: no Security Profile plan uses rar.
+  conformance-fapi2-message-signing:
+    name: conformance-fapi2-message-signing (${{ matrix.client }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - client: private_key_jwt + dpop
+            plan_prefix: fapi2-message-signing
+          - client: private_key_jwt + mtls
+            plan_prefix: fapi2-message-signing-private-key-jwt-mtls
+          - client: mtls + dpop
+            plan_prefix: fapi2-message-signing-mtls-dpop
+          - client: mtls + mtls
+            plan_prefix: fapi2-message-signing-mtls
+          - client: private_key_jwt + dpop, rar
+            plan_prefix: fapi2-message-signing-rar
+            rar: true
+          - client: private_key_jwt + mtls, rar
+            plan_prefix: fapi2-message-signing-private-key-jwt-mtls-rar
+            rar: true
+          - client: mtls + dpop, rar
+            plan_prefix: fapi2-message-signing-mtls-dpop-rar
+            rar: true
+          - client: mtls + mtls, rar
+            plan_prefix: fapi2-message-signing-mtls-rar
+            rar: true
+    env:
+      PLAN_PREFIX: ${{ matrix.plan_prefix }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Start conformance suite
+        working-directory: conformance
+        run: docker compose up -d --build --wait
+        timeout-minutes: 10
+
+      - name: Wait for conformance suite
+        run: |
+          echo "Waiting for conformance suite at https://localhost.emobix.co.uk:8443..."
+          for i in $(seq 1 60); do
+            HTTP_CODE=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost.emobix.co.uk:8443/ || true)
+            if [ "$HTTP_CODE" -ge 200 ] 2>/dev/null && [ "$HTTP_CODE" -lt 400 ] 2>/dev/null; then
+              echo "Conformance suite is ready (HTTP $HTTP_CODE)"
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              echo "Timed out waiting for conformance suite"
+              docker compose -f conformance/docker-compose.yml logs server
+              exit 1
+            fi
+            sleep 5
+          done
+
+      - name: Wait for RP harness
+        run: |
+          echo "Waiting for RP harness at http://localhost:8888/health..."
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8888/health > /dev/null 2>&1; then
+              echo "RP harness is ready"
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Timed out waiting for RP harness"
+              docker compose -f conformance/docker-compose.yml logs rp
+              exit 1
+            fi
+            sleep 2
+          done
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Install test runner dependencies
+        run: uv pip install --system httpx cryptography
+
+      - name: Run FAPI 2.0 Message Signing RP conformance tests (signed request, JARM)
+        run: |
+          python conformance/run_tests.py \
+            --plan "$PLAN_PREFIX-rp" \
+            --output "conformance/results/$PLAN_PREFIX-rp-latest.json" \
+            --verbose
+
+      - name: Run FAPI 2.0 Message Signing RP conformance tests (signed request)
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan "$PLAN_PREFIX-plain-response-rp" \
+            --output "conformance/results/$PLAN_PREFIX-plain-response-rp-latest.json" \
+            --verbose
+
+      - name: Run FAPI 2.0 Message Signing RP conformance tests (JARM)
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan "$PLAN_PREFIX-unsigned-rp" \
+            --output "conformance/results/$PLAN_PREFIX-unsigned-rp-latest.json" \
+            --verbose
+
+      - name: Run FAPI 2.0 Message Signing RP conformance tests (unsigned request, plain response)
+        if: ${{ !cancelled() && matrix.rar }}
+        run: |
+          python conformance/run_tests.py \
+            --plan "$PLAN_PREFIX-unsigned-plain-response-rp" \
+            --output "conformance/results/$PLAN_PREFIX-unsigned-plain-response-rp-latest.json" \
+            --verbose
+
+      - name: Collect suite and harness logs
+        if: always()
+        run: |
+          mkdir -p conformance/results/logs
+          docker compose -f conformance/docker-compose.yml logs server > conformance/results/logs/server.log 2>&1 || true
+          docker compose -f conformance/docker-compose.yml logs rp > conformance/results/logs/rp.log 2>&1 || true
+
+      - name: Upload conformance results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: conformance-${{ matrix.plan_prefix }}-results
+          # Only the files this job writes: one owner per evidence file (#1082).
+          path: |
+            conformance/results/${{ matrix.plan_prefix }}-rp-latest.json
+            conformance/results/${{ matrix.plan_prefix }}-plain-response-rp-latest.json
+            conformance/results/${{ matrix.plan_prefix }}-unsigned-rp-latest.json
+            ${{ matrix.rar && format('conformance/results/{0}-unsigned-plain-response-rp-latest.json', matrix.plan_prefix) || '' }}
+            conformance/results/logs/
+          retention-days: 30
+
+      - name: Teardown
+        if: always()
+        working-directory: conformance
+        run: docker compose down -v
+
+  # Dynamic RP (registration, request_uri) and the two logout RP plans. Own job
+  # so it runs in parallel with the others.
+  conformance-dynamic-logout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Start conformance suite
+        working-directory: conformance
+        run: docker compose up -d --build --wait
+        timeout-minutes: 10
+
+      - name: Wait for conformance suite
+        run: |
+          echo "Waiting for conformance suite at https://localhost.emobix.co.uk:8443..."
+          for i in $(seq 1 60); do
+            HTTP_CODE=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost.emobix.co.uk:8443/ || true)
+            if [ "$HTTP_CODE" -ge 200 ] 2>/dev/null && [ "$HTTP_CODE" -lt 400 ] 2>/dev/null; then
+              echo "Conformance suite is ready (HTTP $HTTP_CODE)"
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              echo "Timed out waiting for conformance suite"
+              docker compose -f conformance/docker-compose.yml logs server
+              exit 1
+            fi
+            sleep 5
+          done
+
+      - name: Wait for RP harness
+        run: |
+          echo "Waiting for RP harness at http://localhost:8888/health..."
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8888/health > /dev/null 2>&1; then
+              echo "RP harness is ready"
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Timed out waiting for RP harness"
+              docker compose -f conformance/docker-compose.yml logs rp
+              exit 1
+            fi
+            sleep 2
+          done
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Install test runner dependencies
+        run: uv pip install --system httpx cryptography
+
+      - name: Run Dynamic RP conformance tests
+        run: |
+          python conformance/run_tests.py \
+            --plan dynamic-rp \
+            --output conformance/results/dynamic-rp-latest.json \
+            --verbose
+
+      - name: Run RP-Initiated Logout RP conformance tests
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan rpinitiated-logout-rp \
+            --output conformance/results/rpinitiated-logout-rp-latest.json \
+            --verbose
+
+      - name: Run Back-Channel Logout RP conformance tests
+        if: ${{ !cancelled() }}
+        run: |
+          python conformance/run_tests.py \
+            --plan backchannel-logout-rp \
+            --output conformance/results/backchannel-logout-rp-latest.json \
+            --verbose
+
+      - name: Collect suite and harness logs
+        if: always()
+        run: |
+          mkdir -p conformance/results/logs
+          docker compose -f conformance/docker-compose.yml logs server > conformance/results/logs/server.log 2>&1 || true
+          docker compose -f conformance/docker-compose.yml logs rp > conformance/results/logs/rp.log 2>&1 || true
+
+      - name: Upload conformance results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: conformance-dynamic-logout-results
+          # Only the files this job writes: one owner per evidence file (#1082).
+          path: |
+            conformance/results/dynamic-rp-latest.json
+            conformance/results/rpinitiated-logout-rp-latest.json
+            conformance/results/backchannel-logout-rp-latest.json
             conformance/results/logs/
           retention-days: 30
 
@@ -150,11 +621,12 @@ jobs:
   # Regression stage only — no hosted suite, no certification export (#242).
   conformance-fastapi:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
 
       - name: Start conformance suite
@@ -217,8 +689,6 @@ jobs:
             --verbose
 
       - name: Run Config RP package regression
-        # signing-key-rotation is a known pre-existing timeout — don't block other profiles
-        continue-on-error: true
         run: |
           uv run --frozen --no-dev --project conformance python conformance/run_tests.py \
             --plan fastapi-config-rp \
@@ -246,8 +716,11 @@ jobs:
         if: always()
         with:
           name: conformance-fastapi-results
+          # Only the files this job writes: one owner per evidence file (#1082).
           path: |
-            conformance/results/fastapi-*-latest.json
+            conformance/results/fastapi-basic-rp-latest.json
+            conformance/results/fastapi-config-rp-latest.json
+            conformance/results/fastapi-form-post-basic-rp-latest.json
             conformance/results/logs/
           retention-days: 30
 
@@ -255,3 +728,80 @@ jobs:
         if: always()
         working-directory: conformance
         run: docker compose down -v
+
+  # Go and Rust RP harnesses: the basic trio through `make conformance-test
+  # HARNESS=<h>`, one leg per harness. A harness exists once its compose overlay
+  # (conformance/docker-compose.<h>.yml) does; until then its leg passes with
+  # every step skipped. See conformance/adding-conformance-profiles.md,
+  # "Adding a harness".
+  conformance-harness:
+    name: conformance-harness (${{ matrix.harness }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: [go, rust]
+    env:
+      HARNESS: ${{ matrix.harness }}
+      # The steps below call `docker compose` directly; keep make on the same
+      # project name compose derives from conformance/.
+      CONFORMANCE_PROJECT: conformance
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Check for harness overlay
+        id: overlay
+        run: |
+          if [ -f "conformance/docker-compose.$HARNESS.yml" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::conformance/docker-compose.$HARNESS.yml does not exist; skipping the $HARNESS harness"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Python
+        if: steps.overlay.outputs.present == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        if: steps.overlay.outputs.present == 'true'
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Install test runner dependencies
+        if: steps.overlay.outputs.present == 'true'
+        run: uv pip install --system httpx cryptography
+
+      # UVROOT= runs the runner on the system Python set up above instead of
+      # syncing the whole uv workspace.
+      - name: Run conformance plans
+        if: steps.overlay.outputs.present == 'true'
+        run: |
+          make conformance-test HARNESS="$HARNESS" UVROOT=
+
+      - name: Collect suite and harness logs
+        if: always() && steps.overlay.outputs.present == 'true'
+        run: |
+          mkdir -p conformance/results/logs
+          docker compose -f conformance/docker-compose.yml -f "conformance/docker-compose.$HARNESS.yml" \
+            logs > "conformance/results/logs/$HARNESS-compose.log" 2>&1 || true
+
+      - name: Upload conformance results
+        if: always() && steps.overlay.outputs.present == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: conformance-${{ matrix.harness }}-results
+          path: |
+            conformance/results/${{ matrix.harness }}-*-latest.json
+            conformance/results/logs/
+          retention-days: 30
+
+      - name: Teardown
+        if: always() && steps.overlay.outputs.present == 'true'
+        run: docker compose -f conformance/docker-compose.yml -f "conformance/docker-compose.$HARNESS.yml" down -v

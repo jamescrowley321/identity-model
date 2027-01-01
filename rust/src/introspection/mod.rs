@@ -111,13 +111,20 @@ impl IntrospectionClient {
     /// - [`IdentityError::Http`] — a transport failure or non-OAuth error body.
     /// - [`IdentityError::Deserialization`] — a 2xx body that is not a valid
     ///   introspection response (e.g. missing the required `active` member).
-    /// - [`IdentityError::Configuration`] — a non-https endpoint without
-    ///   `allow_http`.
+    /// - [`IdentityError::Configuration`] — an empty `token` (RFC 7662 §2.1:
+    ///   REQUIRED; an empty value counts as omitted, RFC 6749 §3.2), or a
+    ///   non-https endpoint without `allow_http`. Both before any request.
     pub async fn introspect(
         &self,
         token: &str,
         token_type_hint: Option<&str>,
     ) -> Result<Introspection> {
+        if token.is_empty() {
+            return Err(IdentityError::Configuration(
+                "token is required (RFC 7662 §2.1): refusing to send an empty introspection request"
+                    .to_string(),
+            ));
+        }
         // Require an https endpoint unless http was explicitly allowed.
         let scheme = self.introspection_endpoint.to_ascii_lowercase();
         let scheme_ok =
@@ -392,6 +399,32 @@ mod tests {
             .respond_with(template)
             .mount(server)
             .await;
+    }
+
+    // RFC 7662 §2.1 / RFC 6749 §3.2: an empty token is an omitted REQUIRED
+    // parameter, refused with a typed configuration error before any request
+    // (CFG-011), never sent as `token=`.
+    #[tokio::test]
+    async fn empty_token_is_rejected_before_the_network() {
+        let server = MockServer::start().await;
+        mount(
+            &server,
+            ResponseTemplate::new(200).set_body_string(ACTIVE_BODY),
+        )
+        .await;
+
+        let err = client(&format!("{}/introspect", server.uri()))
+            .build()
+            .unwrap()
+            .introspect("", None)
+            .await
+            .expect_err("an empty token must not be sent");
+
+        assert!(matches!(err, IdentityError::Configuration(_)), "{err:?}");
+        assert!(
+            server.received_requests().await.unwrap().is_empty(),
+            "an empty token must be refused before the network, but the server was called"
+        );
     }
 
     // INTR-001: an active token yields active=true with standard metadata and

@@ -26,7 +26,7 @@ from py_identity_model.sync.token_validation import (
     validate_token,
 )
 
-from ._security_helpers import generate_rsa_keypair, sign_jwt
+from ._security_helpers import generate_rsa_keypair, sign_access_token
 
 
 pytestmark = pytest.mark.unit
@@ -55,7 +55,7 @@ def _clear_caches():
 @respx.mock
 def test_configured_issuer_pin_rejects_mismatched_discovery_issuer() -> None:
     key_dict, pem = generate_rsa_keypair()
-    token = sign_jwt(
+    token = sign_access_token(
         pem,
         {"sub": "user", "iss": WRONG_ISSUER},
         headers={"kid": key_dict["kid"]},
@@ -83,5 +83,5 @@ def test_configured_issuer_pin_rejects_mismatched_discovery_issuer() -> None:
         validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address=DISCO_URL,
+            issuer=WRONG_ISSUER,
         )

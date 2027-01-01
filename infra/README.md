@@ -9,6 +9,7 @@ providers catches provider-specific behavior a single fixture cannot.
 | Provider | Where | Issuer | Fixture |
 |----------|-------|--------|---------|
 | [`node-oidc-provider`](https://github.com/panva/node-oidc-provider) | local compose | `http://localhost:9010` | [`node-oidc-provider/`](node-oidc-provider/) |
+| node-oidc-provider over HTTPS, with mTLS and RAR | same container | `https://localhost:9011` | [`tls-provider.js`](node-oidc-provider/tls-provider.js) |
 | [Duende IdentityServer](https://duendesoftware.com/products/identityserver) | local compose | `http://localhost:9001` | [`identityserver/`](identityserver/) |
 | [Keycloak](https://www.keycloak.org/) | local compose | `http://localhost:8080/realms/py-identity-model` | [`keycloak/`](keycloak/) |
 | [Zitadel](https://zitadel.com/) | local compose | `http://localhost:9020` | [`zitadel/`](zitadel/) |
@@ -41,12 +42,33 @@ half-booted provider; the Keycloak probe additionally waits for the realm
 import to finish, and `zitadel-setup` turns healthy only once Zitadel is
 provisioned).
 
-> All fixtures share one compose project, so every fixture-backed `make`
+> All fixtures share one compose project per checkout, so every fixture-backed `make`
 > target's teardown (`test-integration-node-oidc`, `-keycloak`, `-zitadel`, `-go`, `-rust`,
 > the `test-harness-*` targets that boot a provider) runs `docker compose down`
 > for the whole project —
 > including providers you started separately with `make infra-up`. Re-run
 > `make infra-up` afterwards if you need them back.
+
+### Several worktrees at once
+
+The `make` targets run the stack as a compose project named after the
+checkout (`im-<path hash>-infra`), so a teardown in one worktree never stops
+another's providers. Two worktrees can't publish the same host ports, so give
+the second one an offset:
+
+```bash
+make test-integration-node-oidc IM_PORT_OFFSET=100   # node-oidc on :9110, Keycloak :8180, ...
+make test-integration-node-oidc IM_PORT_OFFSET=auto  # offset derived from the checkout path
+make stack-info IM_PORT_OFFSET=100                   # print the project names and ports
+```
+
+`IM_PORT_OFFSET` defaults to 0 (the ports above). Each port can also be set on
+its own (`IM_NODE_OIDC_PORT`, `IM_NODE_OIDC_TLS_PORT`, `IM_IDENTITYSERVER_PORT`,
+`IM_KEYCLOAK_PORT`, `IM_ZITADEL_PORT`), and `IM_STACK` or `COMPOSE_PROJECT_NAME` replaces the
+project-name stem. The `.env.*` profiles and the spec-vector runners read the
+same variables, falling back to the default ports. A target exits with an error
+naming the owning compose project when one of its ports is published by another
+project's container; it never reuses that container.
 
 ## Test selection
 
@@ -70,6 +92,7 @@ Pre-registered clients: `test-client-credentials`, `test-auth-code`, and
 `test-pkce-public` (public, PKCE) are **mirrored** across node-oidc-provider
 and IdentityServer so the same `TEST_CLIENT_ID`/`TEST_CLIENT_SECRET` work
 against both. `test-opaque` (opaque tokens for introspection/revocation),
+`test-userinfo` (auth-code tokens the UserInfo endpoint accepts),
 `test-device`, `test-token-exchange`, and `test-private-key-jwt` are
 **node-oidc-provider only**. Keycloak registers `py-identity-model-client`,
 `test-auth-code`, and `test-pkce-public` in the imported `py-identity-model`
@@ -78,6 +101,30 @@ user), `test-auth-code`, `test-pkce-public`, and `test-device`; see
 [`zitadel/README.md`](zitadel/README.md). Custom multi-tenant claims (`dct`, `tenants`) are injected by the
 node-oidc fixture; see
 [`node-oidc-provider/provider.js`](node-oidc-provider/provider.js).
+
+## HTTPS provider (mTLS and RAR)
+
+The node-oidc-provider container runs a second provider on
+`https://localhost:9011`, for clients that need TLS: mutual TLS (RFC 8705) and
+FAPI 2.0 clients, which accept only https URLs. It asks for a client
+certificate, issues certificate-bound and DPoP-bound tokens, and supports
+`authorization_details` (RFC 9396) with the type `payment_initiation`. The
+plain HTTP provider and its metadata are not affected.
+
+Its certificates are made when the container starts.
+`GET http://localhost:9010/tls-provider` returns what a test client needs, as
+JSON: `issuer`, `server_certificate` (trust this one), and `client_certificate`
+and `client_key` (the certificate registered for the mTLS clients), all PEM.
+
+| Client | Authentication | Access token |
+|---|---|---|
+| `test-mtls` | `self_signed_tls_client_auth` | JWT, certificate-bound (client credentials) |
+| `test-fapi-certificate-bound` | `private_key_jwt` | opaque, certificate-bound |
+| `test-fapi-mtls-dpop` | `self_signed_tls_client_auth` | opaque, DPoP-bound |
+| `test-fapi-rar` | `private_key_jwt` | JWT, DPoP-bound, with `authorization_details` |
+
+The `private_key_jwt` clients use the same key as `test-private-key-jwt`. The
+UserInfo endpoint accepts the opaque tokens and checks their binding.
 
 ## Spec vector routes
 
@@ -94,6 +141,10 @@ the real OP — see
   unnamed); `{run}` must be a **unique token per suite invocation**, using
   `[A-Za-z0-9_.-]`. Use a UUID or random token, including when multiple
   language suites share the container; a vector name alone is not unique.
+- `http://localhost:9010/.well-known/oauth-authorization-server/v/{run}/{capability}/{case_id}/{vector}`
+  is the RFC 8414 §3.1 metadata location of the issuer
+  `http://localhost:9010/v/{run}/{capability}/{case_id}/{vector}`; it answers
+  as that vector's `/.well-known/oauth-authorization-server` path.
 - `.../_check` returns `{"ok": bool, "diffs": [...]}`, comparing the requests
   received against the vector's `expect_request` and `expect_calls`. It checks
   every recorded request to `expect_request.path` and preserves the records

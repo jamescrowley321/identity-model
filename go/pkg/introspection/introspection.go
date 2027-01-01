@@ -36,7 +36,9 @@ var reservedParams = map[string]bool{
 // [WithClientAuth] to switch to client_secret_post. Attach the optional
 // token_type_hint with [WithTokenTypeHint]. A non-2xx OAuth error response —
 // typically an HTTP 401 invalid_client — is returned as a typed
-// [IntrospectionError] (RFC 7662 §2.3).
+// [IntrospectionError] (RFC 7662 §2.3). An empty token returns
+// [ErrTokenRequired] and an empty clientID [ErrClientIDRequired], both before
+// any request.
 func Introspect(ctx context.Context, introspectionEndpoint, clientID, clientSecret, token string, opts ...Option) (*Introspection, error) {
 	cfg := newConfig(opts...)
 
@@ -51,6 +53,16 @@ func Introspect(ctx context.Context, introspectionEndpoint, clientID, clientSecr
 		return nil, &RequestError{Op: "introspection endpoint", Err: fmt.Errorf("endpoint has no host: %q", introspectionEndpoint)}
 	}
 
+	// token is REQUIRED (RFC 7662 §2.1), and an empty value counts as omitted
+	// (RFC 6749 §3.2): refuse it rather than send token=.
+	if token == "" {
+		return nil, ErrTokenRequired
+	}
+	// An empty client_id identifies no client (RFC 6749 §2.3.1).
+	if clientID == "" {
+		return nil, ErrClientIDRequired
+	}
+
 	form := url.Values{}
 	form.Set("token", token)
 	if cfg.tokenTypeHint != "" {
@@ -61,10 +73,10 @@ func Introspect(ctx context.Context, introspectionEndpoint, clientID, clientSecr
 	// set on the request after it is built; post credentials go in the body.
 	useBasic := false
 	switch {
-	case clientID == "" || clientSecret == "":
-		// Both client_secret_basic and client_secret_post require a full
-		// credential pair; a half-credential would emit a malformed auth request
-		// that only fails server-side, so reject it before hitting the network.
+	case clientSecret == "":
+		// Both client_secret_basic and client_secret_post require a secret
+		// (clientID was checked above); without one the auth request would
+		// only fail server-side, so reject it before hitting the network.
 		return nil, &RequestError{Op: "client authentication", Err: fmt.Errorf("introspection endpoint requires client authentication with both client_id and client_secret (RFC 7662 §2.1)")}
 	case cfg.authMethod == ClientSecretPost:
 		form.Set("client_id", clientID)

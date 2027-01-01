@@ -19,7 +19,7 @@ obtained. Decoding is WITHOUT signature verification (we only read fields).
 
 Run against node-oidc locally (clear the stale token/JWKS caches first)::
 
-    rm -f /tmp/pytest-of-*/node-oidc_*.json
+    rm -f /tmp/pytest-of-*/node-oidc-*_*.json
     make test-integration-node-oidc
 
 To see the printed comparison table, bring the fixture up the way the Makefile

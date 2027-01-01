@@ -34,6 +34,15 @@ pub fn env_nonempty(name: &str) -> Option<String> {
     if v.is_empty() { None } else { Some(v) }
 }
 
+/// The audience a JWT access token from the provider carries: `TEST_AUDIENCE`
+/// when the profile sets one, else `urn:test:api`, the default resource the
+/// `infra/` node-oidc-provider mints JWT access tokens for. Base validation
+/// rejects a token that names an audience when none is expected (RFC 7519
+/// §4.1.3), so a resource-server check must name it.
+pub fn access_token_audience() -> String {
+    env_nonempty("TEST_AUDIENCE").unwrap_or_else(|| "urn:test:api".to_string())
+}
+
 /// Fails the test: a live prerequisite (reachable provider, sourced profile,
 /// client credentials, advertised endpoint) is missing.
 ///

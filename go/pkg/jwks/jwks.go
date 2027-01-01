@@ -89,6 +89,10 @@ type JSONWebKeySet struct {
 	uri   string
 	cfg   *config
 	cache *cache
+
+	// bindings holds the algorithm each key with no alg is bound to; it is
+	// shared with the cache entry the keys came from (see BindAlgorithm).
+	bindings *algBindings
 }
 
 // FetchKeySet fetches, parses and caches the JWK Set at jwksURI (typically the
@@ -101,11 +105,11 @@ type JSONWebKeySet struct {
 // (singleflight).
 func FetchKeySet(ctx context.Context, jwksURI string, opts ...Option) (*JSONWebKeySet, error) {
 	cfg := newConfig(opts...)
-	keys, err := globalCache.fetch(ctx, jwksURI, cfg)
+	keys, bindings, err := globalCache.fetch(ctx, jwksURI, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &JSONWebKeySet{Keys: keys, uri: jwksURI, cfg: cfg, cache: globalCache}, nil
+	return &JSONWebKeySet{Keys: keys, uri: jwksURI, cfg: cfg, cache: globalCache, bindings: bindings}, nil
 }
 
 // ClearCache drops every cached JWK Set and refresh-cooldown record from the
@@ -119,8 +123,15 @@ func ClearCache() { globalCache.clear() }
 // ResolveKey returns the key whose kid matches and reports whether one was
 // found, scanning the in-memory set only (JWKS-003, RFC 7517 §4.5). It makes no
 // network request; use [JSONWebKeySet.ResolveKeyWithRefresh] to re-fetch on a
-// miss.
+// miss. It returns a key whatever its use; to pick a key that verifies a
+// signature, use [JSONWebKeySet.ResolveSigningKey].
 func (s *JSONWebKeySet) ResolveKey(kid string) (*JSONWebKey, bool) {
+	return s.lookup(kid)
+}
+
+// lookup returns a copy of the first key whose kid matches, scanning the
+// in-memory set only.
+func (s *JSONWebKeySet) lookup(kid string) (*JSONWebKey, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for i := range s.Keys {
@@ -132,6 +143,60 @@ func (s *JSONWebKeySet) ResolveKey(kid string) (*JSONWebKey, bool) {
 	return nil, false
 }
 
+// lookupSigning returns a copy of the signing key whose kid matches, scanning
+// the in-memory set only. When several share the kid (RFC 7517 §4.5) it is the
+// first that fits alg (see [keyFitsAlg]), else the first of them, so a key
+// that cannot verify the token still reaches the alg check in
+// [JSONWebKeySet.ResolveSigningKey] (JWKS-012).
+func (s *JSONWebKeySet) lookupSigning(kid, alg string) (*JSONWebKey, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var first *JSONWebKey
+	for i := range s.Keys {
+		k := &s.Keys[i]
+		if k.Kid != kid || !isSigningKey(k) {
+			continue
+		}
+		if keyFitsAlg(k, alg) {
+			c := cloneKey(*k)
+			return &c, true
+		}
+		if first == nil {
+			first = k
+		}
+	}
+	if first == nil {
+		return nil, false
+	}
+	c := cloneKey(*first)
+	return &c, true
+}
+
+// keyFitsAlg reports whether k can verify a token signed with alg: its kty is
+// the one alg needs (RFC 7518 §3.1), it declares no alg or alg (RFC 7517
+// §4.4), and for an ECDSA alg or a fully specified EdDSA alg its crv is the
+// curve alg is defined on (RFC 7518 §3.4, RFC 8812 §3.2, RFC 9864). No key
+// fits an empty alg.
+func keyFitsAlg(k *JSONWebKey, alg string) bool {
+	if alg == "" {
+		return false
+	}
+	if kty, ok := algKty[alg]; ok && k.Kty != kty {
+		return false
+	}
+	if k.Alg != "" && k.Alg != alg {
+		return false
+	}
+	if crv, ok := algCrv[alg]; ok && k.Crv != crv {
+		return false
+	}
+	return true
+}
+
+// isSigningKey reports whether k may verify a signature: its use is "sig" or
+// absent (RFC 7517 §4.2). A use "enc" key is for encryption only.
+func isSigningKey(k *JSONWebKey) bool { return k.Use == "" || k.Use == "sig" }
+
 // ResolveKeyWithRefresh resolves kid, and on a miss performs one forced refresh
 // and retries before returning a [KeyNotFoundError] (JWKS-004). This handles
 // key rotation: a token signed with a freshly published key whose kid is not
@@ -142,8 +207,17 @@ func (s *JSONWebKeySet) ResolveKey(kid string) (*JSONWebKey, bool) {
 // header, an attacker presenting tokens with random kid values would otherwise
 // drive an unbounded number of outbound JWKS fetches. Within the cooldown a miss
 // returns [KeyNotFoundError] without re-fetching.
+//
+// Like [JSONWebKeySet.ResolveKey] it returns a key whatever its use; to pick a
+// key that verifies a signature, use [JSONWebKeySet.ResolveSigningKey].
 func (s *JSONWebKeySet) ResolveKeyWithRefresh(ctx context.Context, kid string) (*JSONWebKey, error) {
-	if k, ok := s.ResolveKey(kid); ok {
+	return s.resolveWithRefresh(ctx, kid, func() (*JSONWebKey, bool) { return s.lookup(kid) })
+}
+
+// resolveWithRefresh resolves kid with find, with the throttled forced refresh
+// on a miss described on [JSONWebKeySet.ResolveKeyWithRefresh].
+func (s *JSONWebKeySet) resolveWithRefresh(ctx context.Context, kid string, find func() (*JSONWebKey, bool)) (*JSONWebKey, error) {
+	if k, ok := find(); ok {
 		return k, nil
 	}
 	if s.cache.refreshThrottled(s.uri, s.cfg.refreshCooldown) {
@@ -152,27 +226,142 @@ func (s *JSONWebKeySet) ResolveKeyWithRefresh(ctx context.Context, kid string) (
 	if err := s.ForceRefresh(ctx); err != nil {
 		return nil, err
 	}
-	if k, ok := s.ResolveKey(kid); ok {
+	if k, ok := find(); ok {
 		return k, nil
 	}
 	return nil, &KeyNotFoundError{Kid: kid}
 }
 
+// ResolveSigningKey resolves the key that verifies a token whose JOSE header
+// carries kid and alg.
+//
+// Only signing keys are candidates: keys whose use is "sig" or absent
+// (RFC 7517 §4.2). A use "enc" key is never returned (JWKS-011).
+//
+// With a kid it is [JSONWebKeySet.ResolveKeyWithRefresh] over the signing keys:
+// a kid that names no signing key, including one that names only an enc key,
+// is a miss that gets the throttled forced refresh, then a [KeyNotFoundError].
+// When several signing keys share the kid (RFC 7517 §4.5) it is the first whose
+// kty is the one alg needs, whose alg is absent or equals alg, and, for an
+// ECDSA alg or a fully specified EdDSA alg (Ed25519, Ed448), whose crv is the
+// curve alg is defined on; when none fits, the first of them (JWKS-012). The
+// same choice is made in the set a forced refresh fetches.
+// With no kid (an OP may omit it when its set holds a single key, OIDC Core 1.0
+// §10.1) it scans the in-memory signing keys only, with no forced refresh:
+// while more than one remains, they are narrowed to keys whose alg is absent or
+// equals alg (§4.4) and to keys whose kty matches alg, each step applied only
+// when it leaves a key. The one remaining key is returned; more than one is an
+// [AmbiguousKeyError] (JWKS-009), and none is a [KeyNotFoundError] with an
+// empty Kid. Callers must reject alg "none" before calling it.
+//
+// Either way, a key that declares an alg other than a non-empty alg is not
+// returned: that is a [KeyAlgorithmMismatchError] (JWKS-010, RFC 7517 §4.4).
+func (s *JSONWebKeySet) ResolveSigningKey(ctx context.Context, kid, alg string) (*JSONWebKey, error) {
+	var key *JSONWebKey
+	var err error
+	if kid != "" {
+		key, err = s.resolveWithRefresh(ctx, kid, func() (*JSONWebKey, bool) { return s.lookupSigning(kid, alg) })
+	} else {
+		key, err = s.resolveKidless(alg)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if alg != "" && key.Alg != "" && key.Alg != alg {
+		return nil, &KeyAlgorithmMismatchError{Kid: key.Kid, KeyAlg: key.Alg, Alg: alg}
+	}
+	return key, nil
+}
+
+// resolveKidless selects the key for a token with no kid from the in-memory
+// set, as described on [JSONWebKeySet.ResolveSigningKey].
+func (s *JSONWebKeySet) resolveKidless(alg string) (*JSONWebKey, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	candidates := kidlessCandidates(s.Keys, alg)
+	switch len(candidates) {
+	case 0:
+		return nil, &KeyNotFoundError{}
+	case 1:
+		k := cloneKey(*candidates[0])
+		return &k, nil
+	}
+	kids := make([]string, 0, len(candidates))
+	for _, k := range candidates {
+		if k.Kid != "" {
+			kids = append(kids, k.Kid)
+		}
+	}
+	return nil, &AmbiguousKeyError{Alg: alg, Kids: kids, Count: len(candidates)}
+}
+
+// algKty maps a JWS alg to the JWK kty that can verify it (RFC 7518 §3.1).
+var algKty = map[string]string{
+	"RS256": "RSA", "RS384": "RSA", "RS512": "RSA",
+	"PS256": "RSA", "PS384": "RSA", "PS512": "RSA",
+	"ES256": "EC", "ES384": "EC", "ES512": "EC", "ES256K": "EC",
+	"EdDSA": "OKP", "Ed25519": "OKP", "Ed448": "OKP",
+	"HS256": "oct", "HS384": "oct", "HS512": "oct",
+}
+
+// algCrv maps an ECDSA or fully specified EdDSA alg to the curve it is defined
+// on (RFC 7518 §3.4, RFC 8812 §3.2, RFC 9864). Plain EdDSA names no curve.
+var algCrv = map[string]string{
+	"ES256": "P-256", "ES384": "P-384", "ES512": "P-521", "ES256K": "secp256k1",
+	"Ed25519": "Ed25519", "Ed448": "Ed448",
+}
+
+// kidlessCandidates narrows keys to the signing keys that could verify a token
+// with no kid, in the order and with the fallbacks described on
+// [JSONWebKeySet.ResolveSigningKey].
+func kidlessCandidates(keys []JSONWebKey, alg string) []*JSONWebKey {
+	// RFC 7517 §4.2: a hard filter, with no fallback to non-signing keys.
+	candidates := make([]*JSONWebKey, 0, len(keys))
+	for i := range keys {
+		if isSigningKey(&keys[i]) {
+			candidates = append(candidates, &keys[i])
+		}
+	}
+	if len(candidates) > 1 && alg != "" {
+		candidates = narrow(candidates, func(k *JSONWebKey) bool { return k.Alg == "" || k.Alg == alg })
+		if kty, ok := algKty[alg]; ok {
+			candidates = narrow(candidates, func(k *JSONWebKey) bool { return k.Kty == kty })
+		}
+	}
+	return candidates
+}
+
+// narrow returns the keys that satisfy keep, or keys unchanged when none does.
+func narrow(keys []*JSONWebKey, keep func(*JSONWebKey) bool) []*JSONWebKey {
+	kept := make([]*JSONWebKey, 0, len(keys))
+	for _, k := range keys {
+		if keep(k) {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) == 0 {
+		return keys
+	}
+	return kept
+}
+
 // ForceRefresh invalidates the cached set for this URI and re-fetches it,
-// replacing Keys with the fresh set (JWKS-006). Callers invoke it after a
+// replacing Keys with the fresh set (JWKS-006), which starts with no algorithm
+// bindings (see [JSONWebKeySet.BindAlgorithm]). Callers invoke it after a
 // signature verification failure that may indicate the provider has rotated its
 // keys. Unlike the automatic refresh in [JSONWebKeySet.ResolveKeyWithRefresh],
 // an explicit ForceRefresh is never throttled, but it does start the cooldown
 // window that gates subsequent automatic refreshes.
 func (s *JSONWebKeySet) ForceRefresh(ctx context.Context) error {
 	s.cache.invalidate(s.uri)
-	keys, err := s.cache.fetch(ctx, s.uri, s.cfg)
+	keys, bindings, err := s.cache.fetch(ctx, s.uri, s.cfg)
 	if err != nil {
 		return err
 	}
 	s.cache.markRefresh(s.uri, s.cfg.maxEntries)
 	s.mu.Lock()
 	s.Keys = keys
+	s.bindings = bindings
 	s.mu.Unlock()
 	return nil
 }

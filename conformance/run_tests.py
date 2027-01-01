@@ -9,17 +9,20 @@ from __future__ import annotations
 
 import argparse
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from email.message import Message
+from enum import StrEnum
 from html.parser import HTMLParser
 import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import textwrap
 import time
+import tomllib
 from urllib.parse import urljoin, urlparse
 import zipfile
 
@@ -58,6 +61,133 @@ def _is_local_suite(url: str) -> bool:
     return hostname in LOCAL_HOSTNAMES
 
 
+# Plans whose OP calls the RP server-to-server, keyed to the call it makes. A
+# hosted suite cannot reach any harness (py, go or rust) at the runner's
+# localhost, so these plans need the RP's publicly reachable base URL
+# (--rp-public-url). The FAPI 2.0 plans make no such call: the suite reads the
+# client keys from the registered jwks and PAR carries the request by value.
+# The browser-facing URLs (redirect_uri, post_logout_redirect_uri) stay on
+# RP_BASE_URL: the runner itself plays the user agent and follows them.
+OP_CALLBACK_PROFILES = {
+    "dynamic-rp": (
+        "fetches each signed request object from the RP's "
+        "/request-object/{id} (the plan forces request_type=request_uri)"
+    ),
+    "rpinitiated-logout-rp": (
+        "POSTs a Logout Token to the RP's /backchannel-logout (the plan stops "
+        "unless the client registers a back- or front-channel logout URI)"
+    ),
+    "backchannel-logout-rp": ("POSTs a Logout Token to the RP's /backchannel-logout"),
+}
+
+
+def effective_rp_public_url(suite_url: str, rp_public_url: str | None) -> str | None:
+    """Return the public RP URL to use against ``suite_url``.
+
+    A local suite reaches the harness over the docker network, so a leftover
+    public URL must not replace the config's ``backchannel_logout_uri`` there.
+    """
+    if not rp_public_url or _is_local_suite(suite_url):
+        return None
+    return rp_public_url
+
+
+def rp_public_url_problem(
+    profile: str, suite_url: str, rp_public_url: str | None
+) -> str | None:
+    """Return why ``profile`` cannot run against ``suite_url``, or ``None``.
+
+    Only a hosted suite running an OP-callback plan needs a public RP URL; a
+    local suite reaches the harness over the docker network.
+    """
+    if profile not in OP_CALLBACK_PROFILES or _is_local_suite(suite_url):
+        return None
+    if not rp_public_url:
+        return (
+            f"{profile} on a hosted suite needs --rp-public-url "
+            f"(env CONFORMANCE_RP_PUBLIC_URL): the OP "
+            f"{OP_CALLBACK_PROFILES[profile]}, and it cannot reach the harness "
+            "at this machine's localhost"
+        )
+    parsed = urlparse(rp_public_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return f"--rp-public-url {rp_public_url!r} is not an absolute http(s) URL"
+    if parsed.hostname in LOCAL_HOSTNAMES:
+        return (
+            f"--rp-public-url {rp_public_url!r} is a local address the hosted "
+            "suite cannot reach"
+        )
+    return None
+
+
+def apply_rp_public_url(
+    client_overrides: dict | None, rp_public_url: str | None
+) -> dict | None:
+    """Point the registered ``backchannel_logout_uri`` at the RP's public URL.
+
+    The logout plans register the docker-network address the local
+    suite uses; a hosted OP must be given the public one instead.
+    """
+    if (
+        not rp_public_url
+        or not client_overrides
+        or "backchannel_logout_uri" not in client_overrides
+    ):
+        return client_overrides
+    return {
+        **client_overrides,
+        "backchannel_logout_uri": f"{rp_public_url.rstrip('/')}/backchannel-logout",
+    }
+
+
+def rebase_rp_urls(client_overrides: dict | None, rp_base_url: str) -> dict | None:
+    """Move the config's browser-facing RP URLs onto ``rp_base_url``.
+
+    ``plans.toml`` spells them on the default ``RP_BASE_URL``; a harness
+    published on another host port (per-worktree port offset) needs them on
+    its own origin. Values on any other origin are left alone.
+    """
+    if not client_overrides:
+        return client_overrides
+    default = RP_BASE_URL.rstrip("/") + "/"
+    target = rp_base_url.rstrip("/") + "/"
+
+    def rebase(value: object) -> object:
+        if isinstance(value, str) and value.startswith(default):
+            return target + value[len(default) :]
+        if isinstance(value, list):
+            return [rebase(item) for item in value]
+        return value
+
+    return {key: rebase(value) for key, value in client_overrides.items()}
+
+
+def rp_public_url_unreachable(rp_public_url: str) -> str | None:
+    """Return why the harness is not usable at ``rp_public_url``, or ``None``.
+
+    Fetches ``/health`` through the public URL (so it proves the ingress works,
+    at least from here) and checks the harness hands the OP that same base in
+    ``request_uri``; otherwise a plan would fail module by module much later.
+    """
+    base = rp_public_url.rstrip("/")
+    try:
+        response = httpx.get(f"{base}/health", timeout=15.0)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        return f"RP harness not reachable at {base}/health: {exc}"
+    if response.status_code != 200:
+        return f"RP harness at {base}/health answered HTTP {response.status_code}"
+    try:
+        op_facing = str(response.json().get("op_facing_base_url", ""))
+    except (ValueError, AttributeError):
+        return f"{base}/health did not return the harness's JSON health body"
+    if op_facing != base:
+        return (
+            f"the harness at {base} hands the OP {op_facing!r} as its base URL; "
+            f"start it with RP_INTERNAL_BASE_URL={base}"
+        )
+    return None
+
+
 def _parse_content_disposition_filename(disposition: str) -> str | None:
     """Extract the filename from a ``Content-Disposition`` header.
 
@@ -89,9 +219,137 @@ class TestResult:
     detail: str = ""
 
 
+class Expectation(StrEnum):
+    """What the RP harness must have recorded for a module to pass.
+
+    ``ACCEPT``: the harness completed the flow (result ``status: success``).
+    ``REJECT``: the harness refused the flow (result ``status: error``) for one
+    of the module's listed reason classes.
+    ``NONE``: the module records no harness verdict (a declared-unsupported
+    module the runner never drives, or one satisfied by registration alone);
+    the suite's verdict stands on its own.
+    """
+
+    ACCEPT = "accept"
+    REJECT = "reject"
+    NONE = "none"
+
+
+@dataclass(frozen=True)
+class ModuleExpectation:
+    """One module's entry in the expected-module manifest."""
+
+    expect: Expectation
+    reasons: frozenset[str] = frozenset()
+    # Non-PASSED suite statuses (SKIPPED / WARNING) this module may end in,
+    # each mapped to the reason it is acceptable.
+    allowed_statuses: tuple[tuple[str, str], ...] = ()
+
+    def allows(self, status: str) -> bool:
+        return any(allowed == status for allowed, _ in self.allowed_statuses)
+
+
+@dataclass(frozen=True)
+class RPEvidence:
+    """What the RP harness reported for one module.
+
+    ``recorded`` is the harness's ``/results/{test_id}`` body (``None`` when it
+    recorded nothing). ``crashes`` lists RP responses that show the harness
+    failed rather than decided: an HTTP 5xx other than its deliberate 502, or a
+    transport error talking to it.
+    """
+
+    recorded: dict | None
+    crashes: tuple[str, ...] = ()
+    # What the harness recorded after each earlier flow of a multi-flow
+    # module (key rotation), before the last flow overwrote it.
+    earlier: tuple[dict | None, ...] = ()
+
+
 # ---------------------------------------------------------------------------
 # Suite API client
 # ---------------------------------------------------------------------------
+
+
+CLIENT_SECRET_BASIC = "client_secret_basic"
+# client_auth_type values of the plans whose client has no secret.
+SECRETLESS_CLIENT_AUTH_METHODS = frozenset(
+    {"private_key_jwt", "tls_client_auth", "self_signed_tls_client_auth"}
+)
+# Where the RP publishes the jwks the suite checks the client against: the
+# assertion key (RFC 7523 §3) or the certificate as x5c (RFC 8705 §2.2). For
+# tls_client_auth the plan's entry registers the certificate subject (§2.1).
+_REGISTERED_JWKS_PATHS = {
+    "private_key_jwt": "/fapi2-jwks",
+    "self_signed_tls_client_auth": "/fapi2-mtls-jwks",
+}
+
+
+class FapiClientAuth(StrEnum):
+    """How a FAPI 2.0 client authenticates (the suite's ``client_auth_type``)."""
+
+    PRIVATE_KEY_JWT = "private_key_jwt"
+    MTLS = "mtls"
+
+
+class FapiSenderConstraint(StrEnum):
+    """What a FAPI 2.0 client's tokens are bound to (``sender_constrain``)."""
+
+    DPOP = "dpop"
+    MTLS = "mtls"
+
+
+class FapiRequestMethod(StrEnum):
+    """How the client pushes its request parameters (``fapi_request_method``)."""
+
+    UNSIGNED = "unsigned"
+    SIGNED_NON_REPUDIATION = "signed_non_repudiation"
+
+
+class FapiResponseMode(StrEnum):
+    """How the OP returns the authorization response (``fapi_response_mode``)."""
+
+    PLAIN_RESPONSE = "plain_response"
+    JARM = "jarm"
+
+
+class FapiRequestType(StrEnum):
+    """What the client asks for access with (``authorization_request_type``)."""
+
+    SIMPLE = "simple"
+    RAR = "rar"
+
+
+# The RFC 9396 type a ``rar`` plan supports and the RP asks for. The suite
+# compares only the type (EnsureEffectiveAuthorizationEndpointRequestContainsValidRAR).
+AUTHORIZATION_DETAILS_TYPE = "payment_initiation"
+
+FAPI_SECURITY_PROFILE_PLAN = "fapi2-security-profile-final-client-test-plan"
+FAPI_MESSAGE_SIGNING_PLAN = "fapi2-message-signing-final-client-test-plan"
+FAPI_PLANS = frozenset({FAPI_SECURITY_PROFILE_PLAN, FAPI_MESSAGE_SIGNING_PLAN})
+
+
+@dataclass(frozen=True)
+class FapiClient:
+    """The choices a FAPI 2.0 plan variant makes for the client.
+
+    ``signed_request`` and ``jarm`` are Message Signing's; the Security Profile
+    uses neither. ``rar`` adds ``authorization_details`` to the request.
+    """
+
+    client_auth: FapiClientAuth
+    sender_constraint: FapiSenderConstraint
+    signed_request: bool = False
+    jarm: bool = False
+    rar: bool = False
+
+    @property
+    def presents_certificate(self) -> bool:
+        """Whether the client uses its certificate, for either purpose."""
+        return (
+            self.client_auth is FapiClientAuth.MTLS
+            or self.sender_constraint is FapiSenderConstraint.MTLS
+        )
 
 
 class ConformanceSuiteClient:
@@ -125,7 +383,7 @@ class ConformanceSuiteClient:
         "summary" / "everything" publish it. The downloadable plan export is
         available regardless of this setting.
 
-        ``client_overrides`` is the config file's ``client`` block, merged over
+        ``client_overrides`` is the plan's ``client`` table, merged over
         the default client registration. The logout profiles use it to register a
         ``backchannel_logout_uri`` / ``post_logout_redirect_uris`` (without which
         the OP cannot post a Back-Channel Logout Token or accept an RP-Initiated
@@ -133,10 +391,15 @@ class ConformanceSuiteClient:
         (for ``private_key_jwt`` assertion verification) and set
         ``token_endpoint_auth_method``. For the certified OIDC-client profiles the
         block is just ``{client_id, client_secret}``, so the merge is a no-op.
+        A client whose ``client_auth_type`` uses no secret is registered without
+        one, so the OP has nothing to accept a secret against.
 
         ``server_jwks`` supplies the OP's own signing key set — required by the
         FAPI 2.0 client plan's ``LoadServerJWKs`` step (the certified OIDC-client
         plans auto-generate theirs, so they pass ``None``).
+
+        A variant with ``authorization_request_type=rar`` gets the ``resource``
+        block that names the supported ``authorization_details`` type.
 
         Returns the plan response including plan ID and list of test modules.
         """
@@ -148,6 +411,8 @@ class ConformanceSuiteClient:
         }
         if client_overrides:
             client_config.update(client_overrides)
+        if variant.get("client_auth_type") in SECRETLESS_CLIENT_AUTH_METHODS:
+            client_config.pop("client_secret", None)
         server_config: dict = {"discoveryUrl": ""}
         if server_jwks:
             server_config["jwks"] = server_jwks
@@ -162,6 +427,10 @@ class ConformanceSuiteClient:
                 "client_secret": "conformance-rp-2-secret",
             },
         }
+        if variant.get("authorization_request_type") == FapiRequestType.RAR:
+            plan_config["resource"] = {
+                "authorization_details_types_supported": [AUTHORIZATION_DETAILS_TYPE]
+            }
 
         # Variant is a single JSON-encoded query parameter (per official conformance.py)
         params: dict[str, str] = {"planName": plan_name}
@@ -322,27 +591,23 @@ LOGOUT_PROFILES = frozenset(
     }
 )
 
-# RP-Initiated Logout modules that must be driven WITHOUT a ``state`` on the
-# logout request (state is optional per RP-Initiated Logout 1.0 §2). The rest
-# send a state and verify the OP echoes it back unchanged.
-NO_STATE_LOGOUT_TESTS = frozenset(
-    {
-        "oidcc-client-test-rp-init-logout-no-state",
-    }
+# Modules for an OPTIONAL feature the library does not support, with the reason.
+# The RP declares non-support rather than driving a doomed flow: the module is
+# recorded SKIPPED with the reason and never sent to the suite. This is a
+# declared non-support for OIDF certification, not a masked failure.
+_NO_WEBFINGER = (
+    "py-identity-model does not implement WebFinger issuer discovery (OpenID "
+    "Connect Discovery 1.0 §2, which is OPTIONAL); it takes the issuer as input"
 )
-
-# Modules for an OPTIONAL feature the library deliberately does not support, so
-# the RP declares non-support rather than driving a doomed flow.
-# request-uri-signed-none requires an UNSIGNED (alg=none) request object, but
-# py-identity-model excludes ``none`` from SUPPORTED_SIGNING_ALGORITHMS by design
-# (unsigned request objects are a security downgrade). This is a legitimate
-# declared non-support for OIDF certification, not a masked failure — recorded
-# SKIPPED with the reason and never sent to the suite.
-DECLARED_UNSUPPORTED_TESTS = frozenset(
-    {
-        "oidcc-client-test-request-uri-signed-none",
-    }
-)
+DECLARED_UNSUPPORTED_TESTS = {
+    # An unsigned (alg=none) request object is a security downgrade.
+    "oidcc-client-test-request-uri-signed-none": (
+        "py-identity-model does not create unsigned (alg=none) request objects "
+        "(SUPPORTED_SIGNING_ALGORITHMS excludes 'none' by design)"
+    ),
+    "oidcc-client-test-discovery-webfinger-acct": _NO_WEBFINGER,
+    "oidcc-client-test-discovery-webfinger-url": _NO_WEBFINGER,
+}
 
 
 def _get_test_type(test_name: str) -> str:
@@ -359,17 +624,54 @@ def _get_test_type(test_name: str) -> str:
     return "auth_full"
 
 
+# The harness answers a flow it deliberately refused (discovery failure, issuer
+# mismatch, missing endpoint) with 502 and records the refusal. Any other 5xx
+# from the RP is the harness failing, not the RP deciding.
+HARNESS_REJECTION_STATUS = 502
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parsed = urlparse(url)
+    return parsed.scheme, parsed.hostname or "", parsed.port
+
+
+def _rp_crashes(responses: list[httpx.Response], rp_base_url: str) -> list[str]:
+    """RP responses in a driven flow that show the harness crashed."""
+    rp_origin = _origin(rp_base_url)
+    return [
+        f"RP returned HTTP {r.status_code} at {r.url.path}"
+        for r in responses
+        if _origin(str(r.url)) == rp_origin
+        and r.status_code >= httpx.codes.INTERNAL_SERVER_ERROR
+        and r.status_code != HARNESS_REJECTION_STATUS
+    ]
+
+
+def _rp_transport_crash(exc: httpx.HTTPError, rp_base_url: str) -> list[str]:
+    """A transport error is a crash when the failed request targeted the RP."""
+    try:
+        url = str(exc.request.url)
+    except RuntimeError:
+        return []
+    if _origin(url) != _origin(rp_base_url):
+        return []
+    return [f"RP request failed at {urlparse(url).path}: {exc}"]
+
+
 def drive_rp_discover(
     rp_base_url: str,
     issuer: str,
     test_id: str,
     test_name: str = "",
     profile: str = "",
-) -> None:
+    client_auth_method: str | None = None,
+) -> list[str]:
     """Hit the RP's /discover endpoint to fetch discovery without starting an auth flow.
 
     Used for Config RP discovery-only tests where the suite only needs to
-    observe the RP fetching the openid-configuration document.
+    observe the RP fetching the openid-configuration document. With an mTLS
+    ``client_auth_method`` the suite advertises the token endpoint on its mTLS
+    origin, which the RP accepts for those methods only.
     """
     params = {
         "issuer": issuer,
@@ -377,6 +679,8 @@ def drive_rp_discover(
         "test_name": test_name,
         "profile": profile,
     }
+    if client_auth_method is not None:
+        params["client_auth_method"] = client_auth_method
 
     with httpx.Client(verify=False, timeout=30.0) as client:
         try:
@@ -387,6 +691,8 @@ def drive_rp_discover(
             )
         except httpx.HTTPError as exc:
             logger.warning("RP discover HTTP error (may be expected): %s", exc)
+            return _rp_transport_crash(exc, rp_base_url)
+    return _rp_crashes([response], rp_base_url)
 
 
 def drive_rp_register(
@@ -394,27 +700,28 @@ def drive_rp_register(
     issuer: str,
     test_name: str = "",
     profile: str = "",
-) -> str | None:
+) -> tuple[str | None, list[str]]:
     """Register the RP dynamically (RFC 7591) for a Dynamic RP test module.
 
     The Dynamic RP plan has no pre-configured client, so the RP must register
     itself with each per-test OP before the auth flow. Returns the issued
     client_id (which the runner passes to /authorize; the RP fills the matching
     secret from its remembered registration), or None if registration did not
-    complete.
+    complete, together with the harness crashes seen (see :func:`_rp_crashes`).
     """
     params = {"issuer": issuer, "test_name": test_name, "profile": profile}
     with httpx.Client(verify=False, timeout=30.0) as client:
         try:
             response = client.get(f"{rp_base_url}/register", params=params)
-            if response.is_success:
-                client_id = response.json().get("client_id")
-                logger.info("RP registered dynamically: client_id=%s", client_id)
-                return client_id
-            logger.warning("RP register returned status=%d", response.status_code)
         except httpx.HTTPError as exc:
             logger.warning("RP register HTTP error (may be expected): %s", exc)
-    return None
+            return None, _rp_transport_crash(exc, rp_base_url)
+    if response.is_success:
+        client_id = response.json().get("client_id")
+        logger.info("RP registered dynamically: client_id=%s", client_id)
+        return client_id, []
+    logger.warning("RP register returned status=%d", response.status_code)
+    return None, _rp_crashes([response], rp_base_url)
 
 
 class _FormPostParser(HTMLParser):
@@ -462,11 +769,25 @@ def drive_rp_authorize(
     use_request_uri: bool = False,
     test_name: str = "",
     profile: str = "",
-    fapi2: bool = False,
-    jarm: bool = False,
-    mtls: bool = False,
-) -> None:
+    fapi_client: FapiClient | None = None,
+    refresh: bool = False,
+    prompt: str | None = None,
+    max_age: int | None = None,
+    id_token_signed_response_alg: str | None = None,
+    userinfo_token_placement: str | None = None,
+    client_auth_method: str | None = None,
+) -> list[str]:
     """Hit the RP's /authorize endpoint to start an auth flow.
+
+    ``prompt`` and ``max_age`` ride on the authorization request when set
+    (OIDC Core §3.1.2.1); the form-post-error module requires ``prompt=none``
+    with ``max_age=0``. ``id_token_signed_response_alg`` is the MAC algorithm
+    the client is registered with: the RP then verifies the ID Token with
+    ``client_secret`` (OIDC Core §3.1.3.7 step 8). ``userinfo_token_placement``
+    is where the RP puts the access token on the UserInfo request (RFC 6750
+    §2.1, §2.2); unset, it uses the Authorization header. ``client_auth_method``
+    is how the RP authenticates at the token endpoint of a plain code flow.
+    ``fapi_client`` makes it a FAPI 2.0 flow with that client's choices.
 
     The RP will redirect to the conformance suite's OP, which handles
     the entire flow and redirects back to /callback. We just need to
@@ -475,6 +796,8 @@ def drive_rp_authorize(
     In form_post mode, the OP returns an HTML page with a self-submitting
     form instead of a redirect. We detect this and POST the form data
     to the callback URL ourselves.
+
+    Returns the harness crashes seen along the way (see :func:`_rp_crashes`).
     """
     params = {
         "issuer": issuer,
@@ -486,15 +809,35 @@ def drive_rp_authorize(
         "use_pkce": str(use_pkce).lower(),
         "skip_userinfo": str(skip_userinfo).lower(),
         "use_request_uri": str(use_request_uri).lower(),
-        "fapi2": str(fapi2).lower(),
-        "jarm": str(jarm).lower(),
-        "mtls": str(mtls).lower(),
+        "fapi2": str(fapi_client is not None).lower(),
+        "jarm": str(fapi_client is not None and fapi_client.jarm).lower(),
+        "signed_request": str(
+            fapi_client is not None and fapi_client.signed_request
+        ).lower(),
+        "refresh": str(refresh).lower(),
     }
+    if fapi_client is not None:
+        params["fapi_client_auth"] = fapi_client.client_auth
+        params["fapi_sender_constraint"] = fapi_client.sender_constraint
+        if fapi_client.rar:
+            params["authorization_details_type"] = AUTHORIZATION_DETAILS_TYPE
+    if prompt is not None:
+        params["prompt"] = prompt
+    if max_age is not None:
+        params["max_age"] = str(max_age)
+    if id_token_signed_response_alg is not None:
+        params["id_token_signed_response_alg"] = id_token_signed_response_alg
+    if userinfo_token_placement is not None:
+        params["userinfo_token_placement"] = userinfo_token_placement
+    if client_auth_method is not None:
+        params["client_auth_method"] = client_auth_method
 
     # Follow all redirects through the full auth flow
+    seen: list[httpx.Response] = []
     with httpx.Client(verify=False, timeout=30.0, follow_redirects=True) as client:
         try:
             response = client.get(f"{rp_base_url}/authorize", params=params)
+            seen.extend([*response.history, response])
             logger.info(
                 "RP flow completed: status=%d, url=%s",
                 response.status_code,
@@ -521,6 +864,7 @@ def drive_rp_authorize(
                         len(fields),
                     )
                     post_response = client.post(resolved_action, data=fields)
+                    seen.extend([*post_response.history, post_response])
                     if post_response.is_error:
                         logger.warning(
                             "Form post callback failed: status=%d, url=%s",
@@ -539,6 +883,11 @@ def drive_rp_authorize(
             # form_post handler regresses the resolution, we'd rather log
             # and continue than crash the runner process uncaught.
             logger.warning("RP flow HTTP error (may be expected): %s", exc)
+            crashes = _rp_crashes(seen, rp_base_url)
+            if isinstance(exc, httpx.HTTPError):
+                crashes += _rp_transport_crash(exc, rp_base_url)
+            return crashes
+    return _rp_crashes(seen, rp_base_url)
 
 
 def drive_rp_logout(
@@ -547,10 +896,9 @@ def drive_rp_logout(
     client_id: str,
     client_secret: str,
     test_id: str,
-    send_state: bool = True,
     test_name: str = "",
     profile: str = "",
-) -> None:
+) -> list[str]:
     """Drive a login followed by an RP-Initiated Logout for a logout profile.
 
     Both logout profiles (RP-Initiated and Back-Channel) start the same way: the
@@ -565,11 +913,11 @@ def drive_rp_logout(
     request — that is a server-to-server call the RP handles on its own, so no
     extra driving is needed here.
 
-    ``send_state=False`` tells the RP to omit ``state`` from the logout request
-    (the -no-state module); the default sends a state and expects it echoed.
+    The RP always sends a ``state`` on the logout request and checks the value
+    the OP returns.
     """
     # Step 1: log in so the RP has an id_token_hint + end_session endpoint.
-    drive_rp_authorize(
+    crashes = drive_rp_authorize(
         rp_base_url=rp_base_url,
         issuer=issuer,
         client_id=client_id,
@@ -580,11 +928,7 @@ def drive_rp_logout(
     )
 
     # Step 2: initiate RP-Initiated Logout and follow the redirect chain.
-    params = {
-        "test_name": test_name,
-        "profile": profile,
-        "send_state": str(send_state).lower(),
-    }
+    params = {"test_name": test_name, "profile": profile}
     with httpx.Client(verify=False, timeout=30.0, follow_redirects=True) as client:
         try:
             response = client.get(f"{rp_base_url}/logout", params=params)
@@ -595,6 +939,10 @@ def drive_rp_logout(
             )
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             logger.warning("RP logout HTTP error (may be expected): %s", exc)
+            if isinstance(exc, httpx.HTTPError):
+                crashes += _rp_transport_crash(exc, rp_base_url)
+            return crashes
+    return crashes + _rp_crashes([*response.history, response], rp_base_url)
 
 
 # ---------------------------------------------------------------------------
@@ -626,7 +974,7 @@ def _fetch_rp_jwks(rp_base_url: str, path: str = "/fapi2-jwks") -> dict:
     ``/fapi2-mtls-jwks`` (the mTLS client certificate, with x5c). Registering the
     right one with the suite lets the OP verify the RP's ``private_key_jwt``
     assertions or match its TLS-presented certificate. Raises if unreachable —
-    a FAPI2 plan without a registered client key cannot pass.
+    a plan without its registered client key cannot pass.
     """
     with httpx.Client(verify=False, timeout=10.0) as client:
         response = client.get(f"{rp_base_url}{path}")
@@ -636,9 +984,70 @@ def _fetch_rp_jwks(rp_base_url: str, path: str = "/fapi2-jwks") -> dict:
     return jwks
 
 
-def _b64u_uint(value: int) -> str:
-    """base64url-encode an unsigned integer as a JWK field (RFC 7518 §6)."""
-    raw = value.to_bytes((value.bit_length() + 7) // 8 or 1, "big")
+def _fapi_client_registration(client: FapiClient, rp_base_url: str) -> dict:
+    """The client a FAPI 2.0 plan registers with the suite.
+
+    The authentication method decides the ``jwks``: the assertion key (RFC 7523
+    §3), or the certificate as ``x5c`` (RFC 8705 §2.2). The suite compares the
+    certificate it receives over TLS with the registered PEM ``certificate``
+    (EnsureClientCertificateMatches), so a client that presents one for either
+    purpose registers it. Only an mTLS sender constraint asks for
+    certificate-bound tokens (RFC 8705 §3.4). An mTLS client that signs its
+    request adds the signing key to its ``jwks``: the suite verifies the request
+    object with a registered key (ValidateRequestObjectSignature).
+    """
+    method = {
+        FapiClientAuth.PRIVATE_KEY_JWT: "private_key_jwt",
+        FapiClientAuth.MTLS: "self_signed_tls_client_auth",
+    }[client.client_auth]
+    jwks = _fetch_rp_jwks(rp_base_url, _REGISTERED_JWKS_PATHS[method])
+    if client.signed_request and client.client_auth is FapiClientAuth.MTLS:
+        signing_jwks = _fetch_rp_jwks(
+            rp_base_url, _REGISTERED_JWKS_PATHS["private_key_jwt"]
+        )
+        jwks = {"keys": [*jwks["keys"], *signing_jwks["keys"]]}
+    registration: dict = {
+        "jwks": jwks,
+        "token_endpoint_auth_method": method,
+        # The RP requests the minimal ``openid`` scope; the suite requires
+        # the registered client scope to match it exactly
+        # (EnsureRequestedScopeIsEqualToConfiguredScope).
+        "scope": "openid",
+    }
+    if client.presents_certificate:
+        certificate_jwks = _fetch_rp_jwks(
+            rp_base_url, _REGISTERED_JWKS_PATHS["self_signed_tls_client_auth"]
+        )
+        [certificate_jwk] = certificate_jwks["keys"]
+        # RFC 7517 §4.7: the first x5c value is the key's own certificate.
+        x5c = certificate_jwk["x5c"][0]
+        registration["certificate"] = (
+            "-----BEGIN CERTIFICATE-----\n"
+            + "\n".join(textwrap.wrap(x5c, 64))
+            + "\n-----END CERTIFICATE-----\n"
+        )
+    if client.sender_constraint is FapiSenderConstraint.MTLS:
+        registration["tls_client_certificate_bound_access_tokens"] = True
+    if client.jarm:
+        # The alg the OP must sign the authorization response with: the one of
+        # its supplied signing key (_generate_server_signing_jwks), so the RP can
+        # verify the response.
+        registration["authorization_signed_response_alg"] = "ES256"
+    return registration
+
+
+# Octets in a P-256 coordinate or private value (RFC 7518 §6.2.1.2, §6.2.2.1).
+P256_OCTETS = 32
+
+
+def _b64u_p256(value: int) -> str:
+    """base64url-encode a P-256 coordinate or private value at full width.
+
+    RFC 7518 §6.2.1.2: the octet string MUST be the full size of a coordinate
+    for the curve. A value with a leading zero byte encoded shorter is refused
+    by the RP ("Coords should be 32 bytes"), which failed a whole plan.
+    """
+    raw = value.to_bytes(P256_OCTETS, "big")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
@@ -663,11 +1072,200 @@ def _generate_server_signing_jwks() -> dict:
         "use": "sig",
         "alg": "ES256",
         "kid": "py-idm-conformance-server-es256",
-        "x": _b64u_uint(public.x),
-        "y": _b64u_uint(public.y),
-        "d": _b64u_uint(numbers.private_value),
+        "x": _b64u_p256(public.x),
+        "y": _b64u_p256(public.y),
+        "d": _b64u_p256(numbers.private_value),
     }
     return {"keys": [private_jwk]}
+
+
+# ---------------------------------------------------------------------------
+# Expected-module manifest and per-module verdict
+# ---------------------------------------------------------------------------
+
+MANIFEST_PATH = Path(__file__).parent / "expected_modules.json"
+
+# Suite statuses a module may end in only when its manifest entry allows them.
+ALLOWLISTABLE_STATUSES = frozenset({"SKIPPED", "WARNING"})
+
+HARNESS_SUCCESS = "success"
+HARNESS_ERROR = "error"
+# The harness saw a rejection it could not tie to a flow after the module's
+# flow had succeeded; the module's outcome is unknown, so it fails.
+HARNESS_CONFLICT = "conflict"
+
+
+class ManifestError(Exception):
+    """The expected-module manifest is malformed or has no entry for a plan."""
+
+
+def _parse_module_expectation(plan: str, name: str, raw: dict) -> ModuleExpectation:
+    where = f"{plan}/{name}"
+    if not isinstance(raw, dict):
+        raise ManifestError(f"{where}: entry must be an object")
+    unknown = set(raw) - {"expect", "reasons", "allow"}
+    if unknown:
+        raise ManifestError(f"{where}: unknown keys {sorted(unknown)}")
+    try:
+        expect = Expectation(raw.get("expect"))
+    except ValueError as exc:
+        raise ManifestError(f"{where}: invalid expect {raw.get('expect')!r}") from exc
+    raw_reasons = raw.get("reasons", [])
+    if not isinstance(raw_reasons, list) or not all(
+        isinstance(reason, str) for reason in raw_reasons
+    ):
+        raise ManifestError(f"{where}: reasons must be a list of strings")
+    reasons = frozenset(raw_reasons)
+    if expect is Expectation.REJECT and not reasons:
+        raise ManifestError(f"{where}: a reject module must list its reasons")
+    if expect is not Expectation.REJECT and reasons:
+        raise ManifestError(f"{where}: only reject modules take reasons")
+    allow = raw.get("allow", {})
+    if not isinstance(allow, dict):
+        raise ManifestError(f"{where}: allow must be an object")
+    for status, why in allow.items():
+        if status not in ALLOWLISTABLE_STATUSES:
+            raise ManifestError(f"{where}: {status!r} cannot be allowlisted")
+        if not isinstance(why, str) or not why.strip():
+            raise ManifestError(f"{where}: allowlisted {status} needs a reason")
+    return ModuleExpectation(
+        expect=expect,
+        reasons=reasons,
+        allowed_statuses=tuple(sorted(allow.items())),
+    )
+
+
+def load_manifest(
+    plan: str, path: Path = MANIFEST_PATH
+) -> dict[str, ModuleExpectation]:
+    """Load the expected modules for ``plan`` from the manifest file.
+
+    ``plan`` is the entry's key, which plans with the same modules share
+    (``expects`` in ``plans.toml``).
+    """
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise ManifestError(f"cannot read manifest {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ManifestError(f"manifest {path} must be an object")
+    if plan not in data:
+        raise ManifestError(f"no expected-module manifest for plan {plan!r}")
+    modules = data[plan]
+    if not isinstance(modules, dict):
+        raise ManifestError(f"manifest for plan {plan!r} must be an object")
+    return {
+        name: _parse_module_expectation(plan, name, raw)
+        for name, raw in modules.items()
+    }
+
+
+def check_plan_modules(
+    test_names: list[str], manifest: dict[str, ModuleExpectation]
+) -> list[str]:
+    """Compare the plan's modules with the manifest; return every mismatch."""
+    problems = []
+    duplicates = sorted({n for n in test_names if test_names.count(n) > 1})
+    if duplicates:
+        problems.append(f"modules listed more than once: {', '.join(duplicates)}")
+    missing = sorted(set(manifest) - set(test_names))
+    if missing:
+        problems.append(f"expected modules missing from plan: {', '.join(missing)}")
+    unexpected = sorted(set(test_names) - set(manifest))
+    if unexpected:
+        problems.append(f"unexpected modules in plan: {', '.join(unexpected)}")
+    return problems
+
+
+def _suite_status(info: dict) -> str:
+    """Map the suite's ``/api/info`` body to a module status.
+
+    A FINISHED module with no ``result`` has no verdict, so it is FAILED.
+    """
+    status = info.get("status") or "UNKNOWN"
+    if status != "FINISHED":
+        return status
+    return info.get("result") or "FAILED"
+
+
+def _reason_class(error: object) -> str:
+    """The reason class of a harness error: the text before the first colon."""
+    return str(error or "").split(":", 1)[0].strip()
+
+
+def assess_module(
+    suite_status: str,
+    expectation: ModuleExpectation,
+    evidence: RPEvidence,
+) -> tuple[str, str]:
+    """Combine the suite's verdict with the RP harness evidence.
+
+    Returns ``(status, detail)``. A passing suite status is downgraded to FAILED
+    when the status is SKIPPED/WARNING but not allowlisted for the module, the
+    harness crashed, or the harness did not record the outcome the manifest
+    expects (a completed flow, or a rejection for one of the listed reasons).
+    """
+    if suite_status not in PASSING_STATUSES:
+        return suite_status, ""
+    if suite_status != "PASSED" and not expectation.allows(suite_status):
+        return (
+            "FAILED",
+            f"suite status {suite_status} is not allowlisted for this module",
+        )
+    if evidence.crashes:
+        return "FAILED", "harness crashed: " + "; ".join(evidence.crashes)
+    recorded = evidence.recorded
+    if recorded is not None and recorded.get("status") == HARNESS_CONFLICT:
+        return (
+            "FAILED",
+            f"harness recorded conflicting outcomes: {recorded.get('error')!r}",
+        )
+    if expectation.expect is Expectation.NONE:
+        return suite_status, ""
+    if recorded is None:
+        return "FAILED", "harness recorded no result for this module"
+    outcome = recorded.get("status")
+    if expectation.expect is Expectation.ACCEPT:
+        for previous in evidence.earlier:
+            if (previous or {}).get("status") != HARNESS_SUCCESS:
+                return (
+                    "FAILED",
+                    "expected the RP to accept every flow; an earlier flow recorded "
+                    f"{(previous or {}).get('error')!r}",
+                )
+        if outcome != HARNESS_SUCCESS:
+            return (
+                "FAILED",
+                f"expected the RP to accept; harness recorded {recorded.get('error')!r}",
+            )
+        return suite_status, ""
+    if outcome != HARNESS_ERROR:
+        return "FAILED", "expected the RP to reject; harness recorded no rejection"
+    reason = _reason_class(recorded.get("error"))
+    if reason not in expectation.reasons:
+        return (
+            "FAILED",
+            f"RP rejected for {reason!r}, expected one of {sorted(expectation.reasons)}",
+        )
+    return suite_status, ""
+
+
+def _fetch_rp_result(rp_base_url: str, module_id: str) -> dict | None:
+    """The harness's recorded result for ``module_id`` (None if none)."""
+    try:
+        with httpx.Client(verify=False, timeout=10.0) as client:
+            response = client.get(f"{rp_base_url}/results/{module_id}")
+    except httpx.HTTPError as exc:
+        logger.warning("Could not fetch RP result for %s: %s", module_id, exc)
+        return None
+    if response.status_code != httpx.codes.OK:
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        logger.warning("RP result for %s is not JSON", module_id)
+        return None
+    return body if isinstance(body, dict) else None
 
 
 def run_test_module(
@@ -677,30 +1275,37 @@ def run_test_module(
     rp_base_url: str,
     client_id: str,
     client_secret: str,
+    expectation: ModuleExpectation,
     profile: str = "",
     dynamic: bool = False,
-    fapi2: bool = False,
-    jarm: bool = False,
-    mtls: bool = False,
+    fapi_client: FapiClient | None = None,
+    refresh: bool = False,
+    prompt: str | None = None,
+    max_age: int | None = None,
+    id_token_signed_response_alg: str | None = None,
+    userinfo_token_placement: str | None = None,
+    client_auth_method: str | None = None,
 ) -> TestResult:
-    """Execute a single conformance test module."""
+    """Execute a single conformance test module.
+
+    With ``refresh`` the RP refreshes its tokens after the code exchange and
+    validates the refreshed ID Token against the original (OIDC Core §12.2)
+    before it calls UserInfo with the refreshed access token.
+    """
     logger.info("=" * 60)
     logger.info("Running test: %s", test_name)
     logger.info("=" * 60)
 
     # Declared non-support: record SKIPPED without touching the suite.
     if test_name in DECLARED_UNSUPPORTED_TESTS:
-        reason = (
-            "declared unsupported: py-identity-model does not create unsigned "
-            "(alg=none) request objects (SUPPORTED_SIGNING_ALGORITHMS excludes "
-            "'none' by design)"
-        )
+        reason = f"declared unsupported: {DECLARED_UNSUPPORTED_TESTS[test_name]}"
         logger.info("[SKIP] %s — %s", test_name, reason)
+        status, problem = assess_module("SKIPPED", expectation, RPEvidence(None))
         return TestResult(
             test_name=test_name,
             test_id="",
-            status="SKIPPED",
-            detail=reason,
+            status=status,
+            detail=problem or reason,
         )
 
     # Clear RP caches before each test to avoid stale JWKS/discovery
@@ -748,19 +1353,19 @@ def run_test_module(
 
     # Drive the RP based on the test type
     test_type = _get_test_type(test_name)
+    earlier: list[dict | None] = []
     logger.info("Test type: %s", test_type)
 
     if profile in LOGOUT_PROFILES:
         # Logout profiles: log in, then drive an RP-Initiated Logout. For the
         # Back-Channel profile the OP posts a Logout Token to the RP's
         # /backchannel-logout on its own while processing the end-session.
-        drive_rp_logout(
+        crashes = drive_rp_logout(
             rp_base_url=rp_base_url,
             issuer=issuer,
             client_id=client_id,
             client_secret=client_secret,
             test_id=module_id,
-            send_state=test_name not in NO_STATE_LOGOUT_TESTS,
             test_name=test_name,
             profile=profile,
         )
@@ -772,8 +1377,9 @@ def run_test_module(
         # from its registration). Discovery/webfinger modules need neither and
         # keep their normal flow.
         register_only = dynamic and test_name in DYNAMIC_REGISTER_ONLY_TESTS
+        crashes: list[str] = []
         if dynamic and (register_only or test_name in DYNAMIC_AUTH_TESTS):
-            registered_id = drive_rp_register(
+            registered_id, crashes = drive_rp_register(
                 rp_base_url=rp_base_url,
                 issuer=issuer,
                 test_name=test_name,
@@ -792,19 +1398,20 @@ def run_test_module(
             pass
         elif test_type == "discovery_only":
             # Discovery-only tests: just fetch discovery, no auth flow
-            drive_rp_discover(
+            crashes += drive_rp_discover(
                 rp_base_url=rp_base_url,
                 issuer=issuer,
                 test_id=module_id,
                 test_name=test_name,
                 profile=profile,
+                client_auth_method=client_auth_method,
             )
         elif test_type == "auth_double":
             # Double-flow tests (key rotation): drive two sequential auth flows.
             # The client is registered once (above) and reused across both flows;
             # the OP rotates its signing keys between them.
             logger.info("Driving first auth flow...")
-            drive_rp_authorize(
+            crashes += drive_rp_authorize(
                 rp_base_url=rp_base_url,
                 issuer=issuer,
                 client_id=client_id,
@@ -813,14 +1420,18 @@ def run_test_module(
                 use_request_uri=use_request_uri,
                 test_name=test_name,
                 profile=profile,
-                fapi2=fapi2,
-                jarm=jarm,
-                mtls=mtls,
+                fapi_client=fapi_client,
+                prompt=prompt,
+                max_age=max_age,
+                id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
+            earlier.append(_fetch_rp_result(rp_base_url, module_id))
             # Wait briefly for the suite to rotate keys
             time.sleep(1)
             logger.info("Driving second auth flow...")
-            drive_rp_authorize(
+            crashes += drive_rp_authorize(
                 rp_base_url=rp_base_url,
                 issuer=issuer,
                 client_id=client_id,
@@ -829,13 +1440,16 @@ def run_test_module(
                 use_request_uri=use_request_uri,
                 test_name=test_name,
                 profile=profile,
-                fapi2=fapi2,
-                jarm=jarm,
-                mtls=mtls,
+                fapi_client=fapi_client,
+                prompt=prompt,
+                max_age=max_age,
+                id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
         else:
             # Standard auth flow (with optional userinfo skip)
-            drive_rp_authorize(
+            crashes += drive_rp_authorize(
                 rp_base_url=rp_base_url,
                 issuer=issuer,
                 client_id=client_id,
@@ -845,25 +1459,36 @@ def run_test_module(
                 use_request_uri=use_request_uri,
                 test_name=test_name,
                 profile=profile,
-                fapi2=fapi2,
-                jarm=jarm,
-                mtls=mtls,
+                fapi_client=fapi_client,
+                refresh=refresh,
+                prompt=prompt,
+                max_age=max_age,
+                id_token_signed_response_alg=id_token_signed_response_alg,
+                userinfo_token_placement=userinfo_token_placement,
+                client_auth_method=client_auth_method,
             )
 
     # Poll until the test finishes
     logger.info("Polling test status...")
     result_info = suite.poll_until_done(module_id)
-    status = result_info.get("status", "UNKNOWN")
-    result = result_info.get("result", status)
-
-    # Map status to final result
-    final_status = (result if result else "PASSED") if status == "FINISHED" else status
+    suite_status = _suite_status(result_info)
+    evidence = RPEvidence(
+        _fetch_rp_result(rp_base_url, module_id), tuple(crashes), tuple(earlier)
+    )
+    recorded = evidence.recorded or {}
+    logger.info(
+        "RP evidence: status=%s error=%s crashes=%s",
+        recorded.get("status"),
+        recorded.get("error"),
+        list(evidence.crashes),
+    )
+    final_status, problem = assess_module(suite_status, expectation, evidence)
 
     log_url = f"{suite.base_url}/log-detail.html?log={module_id}"
-    detail = ""
+    detail = problem
 
     # Fetch logs for failed tests
-    if final_status in ("FAILED", "WARNING", "REVIEW"):
+    if not problem and final_status in ("FAILED", "WARNING", "REVIEW"):
         try:
             logs = suite.get_test_log(module_id)
             # Extract failure messages
@@ -900,25 +1525,33 @@ def run_test_module(
 
 
 def run_plan(
-    config_path: str,
+    config: dict,
     suite_base_url: str = SUITE_BASE_URL,
     rp_base_url: str = RP_BASE_URL,
     token: str | None = None,
     publish: str = "",
     profile: str = "",
+    only_module: str | None = None,
+    rp_public_url: str | None = None,
 ) -> tuple[str, list[TestResult]]:
-    """Run all tests in a conformance test plan.
+    """Run the tests in a conformance test plan.
+
+    ``config`` is the plan's ``plans.toml`` entry. With ``only_module`` set, only
+    modules whose name contains it run.
 
     Returns a tuple of (plan_id, results).
     """
-    # Load plan config
-    config = json.loads(Path(config_path).read_text())
     plan_name = config["plan_name"]
     variant = config["variant"]
     alias = config["alias"]
-    fapi2 = bool(config.get("fapi2", False))
-    jarm = bool(config.get("jarm", False))
-    mtls = bool(config.get("mtls", False))
+    refresh = bool(config.get("refresh", False))
+    try:
+        fapi_client = config_fapi_client(config)
+        prompt, max_age = config_authorize_params(config, profile=profile)
+        client_auth_method = config_client_auth_method(config, profile=profile)
+    except ValueError as exc:
+        logger.error("%s: %s", alias, exc)
+        sys.exit(1)
 
     logger.info("Plan: %s (%s)", plan_name, alias)
     logger.info("Variant: %s", variant)
@@ -933,46 +1566,24 @@ def run_plan(
     # instead registers the RP's public JWKS (served at /fapi2-jwks) so the suite
     # can verify its private_key_jwt assertions, and supplies the OP's own signing
     # keys (LoadServerJWKs). The private half never leaves the RP.
-    client_overrides: dict | None = config.get("client")
+    client_overrides: dict | None = apply_rp_public_url(
+        rebase_rp_urls(config.get("client"), rp_base_url), rp_public_url
+    )
     server_jwks: dict | None = None
-    if fapi2:
-        if mtls:
-            # mTLS: register the RP's client certificate for
-            # self_signed_tls_client_auth and request cert-bound access tokens.
-            # The suite's EnsureClientCertificateMatches compares the presented
-            # TLS cert against a registered PEM ``certificate``, so supply that
-            # (reconstructed from the jwks x5c) alongside the jwks.
-            mtls_jwks = _fetch_rp_jwks(rp_base_url, "/fapi2-mtls-jwks")
-            x5c = mtls_jwks["keys"][0]["x5c"][0]
-            cert_pem = (
-                "-----BEGIN CERTIFICATE-----\n"
-                + "\n".join(textwrap.wrap(x5c, 64))
-                + "\n-----END CERTIFICATE-----\n"
-            )
-            client_overrides = {
-                "jwks": mtls_jwks,
-                "certificate": cert_pem,
-                "token_endpoint_auth_method": "self_signed_tls_client_auth",
-                "tls_client_certificate_bound_access_tokens": True,
-                "scope": "openid",
-            }
-        else:
-            client_overrides = {
-                "jwks": _fetch_rp_jwks(rp_base_url),
-                "token_endpoint_auth_method": "private_key_jwt",
-                # The RP requests the minimal ``openid`` scope; the suite requires
-                # the registered client scope to match it exactly
-                # (EnsureRequestedScopeIsEqualToConfiguredScope).
-                "scope": "openid",
-            }
-        if jarm:
-            # JARM: register the alg the OP must sign the authorization response
-            # with. It must match the OP's supplied signing key (ES256, see
-            # _generate_server_signing_jwks) so the RP can verify the response.
-            client_overrides["authorization_signed_response_alg"] = "ES256"
+    if fapi_client is not None:
+        client_overrides = _fapi_client_registration(fapi_client, rp_base_url)
         # The FAPI 2.0 client plan requires the OP's own signing key set
         # (LoadServerJWKs); mint an ephemeral one for this run.
         server_jwks = _generate_server_signing_jwks()
+    elif client_auth_method in _REGISTERED_JWKS_PATHS:
+        # The suite checks the client against its registered jwks. The RP makes
+        # the keys when it starts, so they cannot be in plans.toml.
+        client_overrides = {
+            **(client_overrides or {}),
+            "jwks": _fetch_rp_jwks(
+                rp_base_url, _REGISTERED_JWKS_PATHS[client_auth_method]
+            ),
+        }
 
     logger.info("Creating test plan...")
     plan_response = suite.create_plan(
@@ -1005,12 +1616,41 @@ def run_plan(
         logger.error("No test modules found in plan")
         sys.exit(1)
 
+    try:
+        test_names = select_config_modules(test_names, config.get("modules"))
+        mac_algorithms = config_mac_algorithms(config, test_names, profile=profile)
+        token_placements = config_userinfo_token_placements(
+            config, test_names, profile=profile
+        )
+    except ValueError as exc:
+        logger.error("%s: %s", alias, exc)
+        sys.exit(1)
+
+    try:
+        manifest = load_manifest(config.get("expects", profile))
+    except ManifestError as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
+    problems = check_plan_modules(test_names, manifest)
+    if problems:
+        for problem in problems:
+            logger.error("Module manifest mismatch: %s", problem)
+        sys.exit(1)
+
+    try:
+        test_names = _select_modules(test_names, only_module)
+    except ValueError as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
+
     logger.info("Tests to run: %s", ", ".join(test_names))
 
     # Client credentials from plan config
     client_config = config.get("client", {})
     client_id = client_config.get("client_id", "conformance-rp")
     client_secret = client_config.get("client_secret", "conformance-rp-secret")
+    if client_auth_method in SECRETLESS_CLIENT_AUTH_METHODS:
+        client_secret = ""
 
     # Dynamic RP plans register a client per test module (no pre-configured
     # client_id); flag it so run_test_module drives /register first.
@@ -1026,21 +1666,282 @@ def run_plan(
             rp_base_url=rp_base_url,
             client_id=client_id,
             client_secret=client_secret,
+            expectation=manifest[test_name],
             profile=profile,
             dynamic=is_dynamic,
-            fapi2=fapi2,
-            jarm=jarm,
-            mtls=mtls,
+            fapi_client=fapi_client,
+            refresh=refresh,
+            prompt=prompt,
+            max_age=max_age,
+            id_token_signed_response_alg=mac_algorithms.get(test_name),
+            userinfo_token_placement=token_placements.get(test_name),
+            client_auth_method=client_auth_method,
         )
         results.append(result)
 
     return plan_id, results
 
 
+def config_authorize_params(
+    config: dict, *, profile: str
+) -> tuple[str | None, int | None]:
+    """The config's ``prompt`` and ``max_age`` for the authorization request.
+
+    Both are optional (OIDC Core §3.1.2.1): ``prompt`` a string the RP checks
+    against the spec values, ``max_age`` a non-negative integer of seconds. A
+    value of the wrong type, or either one on a logout profile (whose flow
+    builds its own authorization request and would drop them), raises
+    ``ValueError`` so the plan fails instead of running without them.
+    """
+    prompt = config.get("prompt")
+    max_age = config.get("max_age")
+    if prompt is not None and not isinstance(prompt, str):
+        raise ValueError("config 'prompt' must be a string")
+    if max_age is not None and (
+        isinstance(max_age, bool) or not isinstance(max_age, int) or max_age < 0
+    ):
+        raise ValueError("config 'max_age' must be a non-negative integer")
+    if (prompt is not None or max_age is not None) and profile in LOGOUT_PROFILES:
+        raise ValueError(
+            f"config 'prompt' / 'max_age' are not sent by the logout flow ({profile})"
+        )
+    return prompt, max_age
+
+
+def _variant_choice[Choice: StrEnum](
+    variant: dict, key: str, choices: type[Choice]
+) -> Choice:
+    """The variant's ``key`` as a member of ``choices``, or ``ValueError``."""
+    value = variant.get(key)
+    try:
+        return choices(value)
+    except ValueError:
+        raise ValueError(
+            f"config variant {key} must be one of {', '.join(choices)}, got {value!r}"
+        ) from None
+
+
+def config_fapi_client(config: dict) -> FapiClient | None:
+    """The client a FAPI 2.0 plan drives, or ``None`` for any other plan.
+
+    ``plan_name`` alone makes it a FAPI 2.0 plan, and every choice is the plan
+    variant's own, so the RP and the suite can never be set to different ones. A
+    variant that lacks a supported value raises ``ValueError``: there is no
+    default. So does a setting that would have no effect: a Message Signing
+    choice on another plan, a request type on a plan that is not FAPI 2.0, or a
+    key for something the variant decides.
+    """
+    for key in ("fapi2", "jarm", "signed_request", "resource"):
+        if key in config:
+            raise ValueError(
+                f"config '{key}' is not a setting: plan_name and variant decide "
+                "the FAPI flow"
+            )
+    variant = config["variant"]
+    plan_name = config["plan_name"]
+    if plan_name != FAPI_MESSAGE_SIGNING_PLAN:
+        unused = [
+            key
+            for key in ("fapi_request_method", "fapi_response_mode")
+            if key in variant
+        ]
+        if unused:
+            raise ValueError(
+                f"config variant {', '.join(unused)}: only "
+                f"{FAPI_MESSAGE_SIGNING_PLAN} takes these"
+            )
+    if plan_name not in FAPI_PLANS:
+        if "authorization_request_type" in variant:
+            raise ValueError(
+                "config variant authorization_request_type: only FAPI 2.0 plans "
+                "take this"
+            )
+        return None
+    client = FapiClient(
+        _variant_choice(variant, "client_auth_type", FapiClientAuth),
+        _variant_choice(variant, "sender_constrain", FapiSenderConstraint),
+        rar=_variant_choice(variant, "authorization_request_type", FapiRequestType)
+        is FapiRequestType.RAR,
+    )
+    if plan_name == FAPI_SECURITY_PROFILE_PLAN:
+        return client
+    request_method = _variant_choice(variant, "fapi_request_method", FapiRequestMethod)
+    response_mode = _variant_choice(variant, "fapi_response_mode", FapiResponseMode)
+    return replace(
+        client,
+        signed_request=request_method is FapiRequestMethod.SIGNED_NON_REPUDIATION,
+        jarm=response_mode is FapiResponseMode.JARM,
+    )
+
+
+def config_client_auth_method(config: dict, *, profile: str) -> str | None:
+    """The client authentication method the RP uses in a plain code flow.
+
+    It is the plan variant's ``client_auth_type``, so the RP and the suite can
+    never be set to different methods; the RP refuses one it does not implement.
+    ``None`` when the variant names none, on a logout plan (its flow sends no
+    method), and on a FAPI 2.0 plan (:func:`config_fapi_client`). The logout and
+    dynamic flows authenticate with ``client_secret_basic`` only, so another
+    method there raises ``ValueError``.
+    """
+    if config["plan_name"] in FAPI_PLANS:
+        return None
+    method = config["variant"].get("client_auth_type")
+    logout = profile in LOGOUT_PROFILES
+    if (logout or "dynamic" in config["plan_name"]) and method not in (
+        None,
+        CLIENT_SECRET_BASIC,
+    ):
+        raise ValueError(
+            f"config variant client_auth_type '{method}' is not supported by the "
+            f"logout and dynamic registration flows ({profile})"
+        )
+    return None if logout else method
+
+
+def _config_module_map(
+    config: dict,
+    key: str,
+    *,
+    values: str,
+    test_names: list[str],
+    profile: str,
+    unused_by: frozenset[str],
+    unused_reason: str,
+) -> dict[str, str]:
+    """A config setting that applies to single modules: module name to value.
+
+    ``values`` names the values in the error text. A malformed map, a module the
+    plan does not run, or a flow that would drop the value (a logout profile, or
+    a module in ``unused_by``, which ``unused_reason``) raises ``ValueError``, so
+    a setting is never silently unused.
+    """
+    mapping = config.get(key)
+    if mapping is None:
+        return {}
+    if not isinstance(mapping, dict) or not all(
+        isinstance(value, str) for value in mapping.values()
+    ):
+        raise ValueError(f"config '{key}' must map module names to {values}")
+    if profile in LOGOUT_PROFILES:
+        raise ValueError(f"config '{key}' is not used by the logout flow ({profile})")
+    absent = sorted(set(mapping) - set(test_names))
+    if absent:
+        raise ValueError(
+            f"config '{key}' names modules this plan does not run: " + ", ".join(absent)
+        )
+    unused = sorted(set(mapping) & unused_by)
+    if unused:
+        raise ValueError(
+            f"config '{key}' names modules that {unused_reason}: " + ", ".join(unused)
+        )
+    return mapping
+
+
+def config_mac_algorithms(
+    config: dict, test_names: list[str], *, profile: str
+) -> dict[str, str]:
+    """The MAC ``id_token_signed_response_alg`` each module registers, if any.
+
+    The suite registers the client with its own algorithm per module, whatever
+    the plan config says: ``oidcc-client-test-invalid-sig-hs256`` uses HS256 and
+    signs the ID Token with the client secret, while the other modules of the
+    same plan use the OP's published keys. The config's
+    ``module_id_token_signed_response_alg`` therefore maps a module name to the
+    algorithm. The RP checks the algorithm and the secret's length. An entry the
+    run would not use raises ``ValueError`` (:func:`_config_module_map`).
+    """
+    return _config_module_map(
+        config,
+        "module_id_token_signed_response_alg",
+        values="algorithms",
+        test_names=test_names,
+        profile=profile,
+        unused_by=DISCOVERY_ONLY_TESTS | DYNAMIC_REGISTER_ONLY_TESTS,
+        unused_reason="send no authorization request",
+    )
+
+
+def config_userinfo_token_placements(
+    config: dict, test_names: list[str], *, profile: str
+) -> dict[str, str]:
+    """Where each module's UserInfo request carries the access token, if set.
+
+    ``oidcc-client-test-userinfo-bearer-body`` requires the form body (RFC 6750
+    §2.2) and ``oidcc-client-test-userinfo-bearer-header`` the header, in the
+    same plan, so ``module_userinfo_token_placement`` maps a module name to the
+    placement. The RP checks the value. An entry the run would not use raises
+    ``ValueError`` (:func:`_config_module_map`).
+    """
+    return _config_module_map(
+        config,
+        "module_userinfo_token_placement",
+        values="token placements",
+        test_names=test_names,
+        profile=profile,
+        unused_by=DISCOVERY_ONLY_TESTS
+        | DYNAMIC_REGISTER_ONLY_TESTS
+        | AUTH_NO_USERINFO_TESTS,
+        unused_reason="send no UserInfo request",
+    )
+
+
+def select_config_modules(test_names: list[str], modules: object) -> list[str]:
+    """Keep the plan modules a config lists under ``modules``, in plan order.
+
+    ``None`` (no ``modules`` key) keeps every module. A config that lists
+    modules runs exactly those: a listed module the plan does not offer for the
+    config's variant, an empty or malformed list, or a duplicate raises
+    ``ValueError``, so a subset can never shrink silently.
+    """
+    if modules is None:
+        return test_names
+    if not isinstance(modules, list) or not all(
+        isinstance(name, str) for name in modules
+    ):
+        raise ValueError("config 'modules' must be a list of module names")
+    if not modules:
+        raise ValueError("config 'modules' must list at least one module")
+    duplicates = sorted({name for name in modules if modules.count(name) > 1})
+    if duplicates:
+        raise ValueError(
+            "config 'modules' has modules listed more than once: "
+            + ", ".join(duplicates)
+        )
+    absent = sorted(set(modules) - set(test_names))
+    if absent:
+        raise ValueError(
+            "config 'modules' lists modules the plan does not offer for this "
+            "variant: " + ", ".join(absent)
+        )
+    wanted = set(modules)
+    return [name for name in test_names if name in wanted]
+
+
+def _select_modules(test_names: list[str], only_module: str | None) -> list[str]:
+    """Keep the plan's modules whose name contains ``only_module``.
+
+    ``None`` keeps every module. A filter that is empty or matches nothing
+    raises ``ValueError`` so a typo cannot pass as an empty, green run.
+    """
+    if only_module is None:
+        return test_names
+    if not only_module:
+        raise ValueError("--only-module must not be empty")
+    selected = [name for name in test_names if only_module in name]
+    if not selected:
+        raise ValueError(
+            f"--only-module {only_module!r} matches no module in the plan: "
+            + ", ".join(test_names)
+        )
+    return selected
+
+
 # Statuses that count as a clean, submission-worthy outcome. Everything else —
 # FAILED/INTERRUPTED/TIMEOUT, REVIEW (needs a human), and any unknown status —
-# must keep an export from being treated as passing evidence. SKIPPED is fine
-# (e.g. the expected idtoken-sig-none skip); WARNING is an accepted pass.
+# must keep an export from being treated as passing evidence. SKIPPED and
+# WARNING pass only for modules whose manifest entry allowlists them
+# (assess_module downgrades the rest to FAILED).
 PASSING_STATUSES = frozenset({"PASSED", "WARNING", "SKIPPED"})
 
 
@@ -1159,6 +2060,250 @@ def _zip_directory(src_dir: Path, output: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Harness selection (Python, Go or Rust RP harness)
+# ---------------------------------------------------------------------------
+
+RESULTS_DIR = Path(__file__).parent / "results"
+
+
+class Harness(StrEnum):
+    """Which RP harness the runner drives."""
+
+    PY = "py"
+    GO = "go"
+    RUST = "rust"
+
+
+# Plans the rp-fastapi package regression runs (against :8889); no other
+# harness runs them.
+FASTAPI_PLAN_PREFIX = "fastapi-"
+# ``--resolve-plans`` default for the Python harness. ``make conformance-test``
+# does not call ``--resolve-plans``: it hardcodes these plans for py on the
+# local suite, and only basic-rp, config-rp and form-post-basic-rp when HOSTED
+# is set (the other plans are local-suite only).
+DEFAULT_PY_PLANS = (
+    "basic-rp",
+    "config-rp",
+    "form-post-basic-rp",
+    "refresh-token-rp",
+    "comprehensive-rp",
+    "comprehensive-form-post-rp",
+    "comprehensive-mtls-rp",
+    "config-client-secret-post-rp",
+    "config-private-key-jwt-rp",
+    "config-tls-client-auth-rp",
+    "config-self-signed-tls-client-auth-rp",
+)
+
+
+# Every plan, by name: what each one runs. plans.toml describes the keys.
+PLANS: dict[str, dict] = tomllib.loads(
+    (Path(__file__).parent / "plans.toml").read_text(encoding="utf-8")
+)
+
+
+class HarnessError(Exception):
+    """A harness/plan pair has no usable entry in ``plans.toml``."""
+
+
+@dataclass(frozen=True)
+class HarnessRun:
+    """Where one plan run against one harness reads and writes."""
+
+    config: dict
+    # Sent to the harness, so its per-test logs land under <RP_LOG_DIR>/<profile>/.
+    profile: str
+    rp_base_url: str
+    # Directory under the RP-log base that --rp-logs-zip resets and zips.
+    rp_log_subdir: Path
+    # --output when none is given (None: no results file).
+    default_output: Path | None
+
+
+def _config_rp_url(config: dict, name: str) -> str | None:
+    rp_url = config.get("rp_url")
+    if rp_url is None:
+        return None
+    error = HarnessError(f"[{name}]: rp_url must be an http(s) URL, got {rp_url!r}")
+    if not isinstance(rp_url, str):
+        raise error
+    try:
+        parsed = urlparse(rp_url)
+        valid = parsed.scheme in ("http", "https") and bool(parsed.hostname)
+    except ValueError as exc:
+        raise error from exc
+    if not valid:
+        raise error
+    return rp_url.rstrip("/")
+
+
+def harness_plans(plans: dict[str, dict] = PLANS) -> tuple[str, ...]:
+    """Plans any harness may run, in file order.
+
+    Every plan except the ``fastapi-*`` package regression plans. A Go or Rust
+    harness runs a plan with the plan's own expected verdicts: one set for every
+    language.
+    """
+    other = (FASTAPI_PLAN_PREFIX, f"{Harness.GO}-", f"{Harness.RUST}-")
+    return tuple(name for name in plans if not name.startswith(other))
+
+
+def discover_harness_plans(
+    harness: Harness, *, plans: dict[str, dict] = PLANS
+) -> list[str]:
+    """Plans with a ``<harness>-<plan>`` entry, in file order.
+
+    A ``<harness>-*`` entry naming no runnable plan is an error, so a misspelt
+    one fails loudly instead of silently never running.
+    """
+    allowed = harness_plans(plans)
+    prefix = f"{harness}-"
+    found = {name.removeprefix(prefix) for name in plans if name.startswith(prefix)}
+    unknown = sorted(found - set(allowed))
+    if unknown:
+        names = ", ".join(f"{prefix}{p}" for p in unknown)
+        raise HarnessError(
+            f"plans.toml: {names} names no plan the {harness} harness can run "
+            f"({', '.join(allowed)})"
+        )
+    return [p for p in allowed if p in found]
+
+
+def parse_plan_list(spec: str) -> list[str]:
+    """Split a space- and/or comma-separated plan list, dropping repeats."""
+    plans = [p for p in re.split(r"[\s,]+", spec) if p]
+    return list(dict.fromkeys(plans))
+
+
+def resolve_plans(
+    harness: Harness,
+    spec: str,
+    *,
+    suite_url: str = SUITE_BASE_URL,
+    rp_public_url: str | None = None,
+    configs: dict[str, dict] = PLANS,
+) -> list[str]:
+    """Resolve and pre-check the plans one ``make conformance-test`` run drives.
+
+    An empty ``spec`` means the default: :data:`DEFAULT_PY_PLANS` for the
+    Python harness, every plan with a ``<harness>-<plan>`` entry for Go and
+    Rust. Every plan must resolve (:func:`resolve_harness_run`) and, on a
+    hosted suite, an OP-callback plan needs a public RP URL; all of it is
+    checked before the first plan runs. A discovered (not named) OP-callback
+    plan is skipped with a warning instead when no public RP URL is given.
+    """
+    plans = parse_plan_list(spec)
+    discovered = False
+    if not plans:
+        if harness is Harness.PY:
+            plans = list(DEFAULT_PY_PLANS)
+        else:
+            plans = discover_harness_plans(harness, plans=configs)
+            if not plans:
+                raise HarnessError(f"plans.toml has no {harness}-<plan> entry")
+            discovered = True
+    if harness is Harness.PY:
+        known = harness_plans(configs)
+        unknown = [p for p in plans if p not in known]
+        if unknown:
+            raise HarnessError(
+                f"unknown plan(s) {', '.join(unknown)}; the py harness runs "
+                f"{', '.join(known)} (fastapi-* plans: make conformance-test-fastapi)"
+            )
+    public_url = effective_rp_public_url(suite_url, rp_public_url)
+    hosted = not _is_local_suite(suite_url)
+    if discovered and hosted and not public_url:
+        skipped = [p for p in plans if p in OP_CALLBACK_PROFILES]
+        if skipped:
+            logger.warning(
+                "skipping %s: the hosted OP calls back to the RP in these plans "
+                "and no --rp-public-url was given",
+                ", ".join(skipped),
+            )
+            plans = [p for p in plans if p not in OP_CALLBACK_PROFILES]
+            if not plans:
+                raise HarnessError(
+                    f"every {harness} plan needs --rp-public-url on a hosted suite"
+                )
+    for plan in plans:
+        resolve_harness_run(
+            harness,
+            plan,
+            hosted=hosted,
+            plans=configs,
+        )
+        problem = rp_public_url_problem(plan, suite_url, public_url)
+        if problem:
+            raise HarnessError(problem)
+    return plans
+
+
+def resolve_rp_urls(
+    harness: Harness,
+    plans: list[str],
+    *,
+    hosted: bool = False,
+    configs: dict[str, dict] = PLANS,
+) -> list[str]:
+    """Distinct RP base URLs the given plans point at, in plan order."""
+    urls = (
+        resolve_harness_run(
+            harness,
+            plan,
+            hosted=hosted,
+            plans=configs,
+        ).rp_base_url
+        for plan in plans
+    )
+    return list(dict.fromkeys(urls))
+
+
+def resolve_harness_run(
+    harness: Harness,
+    plan: str,
+    rp_url: str | None = None,
+    *,
+    hosted: bool = False,
+    plans: dict[str, dict] = PLANS,
+    results_dir: Path = RESULTS_DIR,
+) -> HarnessRun:
+    """Resolve the plan's entry, RP URL and output paths for a run.
+
+    The Go and Rust harnesses use the ``<harness>-<plan>`` entry, which must
+    carry the harness's ``rp_url``, for any plan in :func:`harness_plans`.
+    ``rp_url`` (the ``--rp-url`` flag) overrides the entry's.
+    """
+    if harness is Harness.PY:
+        name = plan
+        rp_log_subdir = Path(plan)
+        default_output = None
+    else:
+        allowed = harness_plans(plans)
+        if plan not in allowed:
+            raise HarnessError(
+                f"the {harness} harness runs only {', '.join(allowed)}, not {plan!r}"
+            )
+        name = f"{harness}-{plan}"
+        rp_log_subdir = Path(harness, plan)
+        default_output = (
+            results_dir / ("hosted" if hosted else "") / f"{name}-latest.json"
+        )
+    if name not in plans:
+        raise HarnessError(f"plans.toml has no {name} entry")
+    config = plans[name]
+    config_url = _config_rp_url(config, name)
+    if harness is not Harness.PY and config_url is None:
+        raise HarnessError(f"[{name}]: a {harness} harness entry needs rp_url")
+    return HarnessRun(
+        config=config,
+        profile=plan,
+        rp_base_url=rp_url or config_url or RP_BASE_URL,
+        rp_log_subdir=rp_log_subdir,
+        default_output=default_output,
+    )
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -1173,33 +2318,32 @@ def main() -> None:
     )
     parser.add_argument(
         "--plan",
-        required=True,
         choices=[
-            "basic-rp",
-            "config-rp",
-            "form-post-basic-rp",
-            # New RP certification profiles being driven to green locally before
-            # a hosted run (Dynamic #216, RP-Initiated Logout #214,
-            # Back-Channel Logout #442). See conformance/README.md.
-            "dynamic-rp",
-            "rpinitiated-logout-rp",
-            "backchannel-logout-rp",
-            # FAPI 2.0 Security Profile RP plan (PAR + PKCE S256 +
-            # private_key_jwt + DPoP-bound tokens + RFC 9207 iss)
-            "fapi2-rp",
-            # FAPI 2.0 Message Signing RP plan (adds JARM signed authorization
-            # responses on top of the security profile)
-            "fapi2-message-signing-rp",
-            # FAPI 2.0 Security Profile RP, mTLS variant (client_auth_type=mtls +
-            # sender_constrain=mtls: cert-bound tokens over RFC 8705 mutual TLS)
-            "fapi2-mtls-rp",
-            # fastapi-identity-model package regression plans (same suite
-            # plans, driven against the rp-fastapi harness on :8889)
-            "fastapi-basic-rp",
-            "fastapi-config-rp",
-            "fastapi-form-post-basic-rp",
+            *harness_plans(),
+            *(name for name in PLANS if name.startswith(FASTAPI_PLAN_PREFIX)),
         ],
-        help="Test plan to run",
+        help="Test plan to run (required unless --resolve-plans)",
+    )
+    parser.add_argument(
+        "--resolve-plans",
+        metavar="PLANS",
+        default=None,
+        help=(
+            "Print the plans one `make conformance-test` run drives for "
+            "--harness, space-separated, and exit: PLANS is a space- or "
+            "comma-separated list, empty for the default (py: "
+            f"{' '.join(DEFAULT_PY_PLANS)}; go/rust: every plan with a "
+            "<harness>-<plan> entry in plans.toml). Fails if a plan has no usable "
+            "entry, or needs --rp-public-url on a hosted --suite-url."
+        ),
+    )
+    parser.add_argument(
+        "--print-rp-urls",
+        action="store_true",
+        help=(
+            "With --resolve-plans: print the distinct RP base URLs of the "
+            "resolved plans instead of the plans."
+        ),
     )
     parser.add_argument(
         "--suite-url",
@@ -1207,9 +2351,34 @@ def main() -> None:
         help=f"Conformance suite base URL (env: CONFORMANCE_SERVER, default: {SUITE_BASE_URL})",
     )
     parser.add_argument(
+        "--harness",
+        type=Harness,
+        choices=list(Harness),
+        default=Harness.PY,
+        help=(
+            "RP harness to drive (default: py). go/rust read "
+            "the <harness>-<plan> entry in plans.toml and run any plan but fastapi-*."
+        ),
+    )
+    parser.add_argument(
         "--rp-url",
-        default=RP_BASE_URL,
-        help=f"RP harness base URL (default: {RP_BASE_URL})",
+        default=None,
+        help=(
+            "RP harness base URL (default: the plan config's rp_url, else "
+            f"{RP_BASE_URL})"
+        ),
+    )
+    parser.add_argument(
+        "--rp-public-url",
+        default=os.environ.get("CONFORMANCE_RP_PUBLIC_URL", "").strip() or None,
+        help=(
+            "Publicly reachable base URL of the RP harness (any --harness), "
+            "for plans whose OP calls the RP server-to-server (dynamic-rp "
+            "request_uri, the logout plans' back-channel logout). Required for "
+            "those plans on a hosted suite; the harness must report it as its "
+            "/health op_facing_base_url (the Python harness: run it with "
+            "RP_INTERNAL_BASE_URL set to it) (env: CONFORMANCE_RP_PUBLIC_URL)."
+        ),
     )
     parser.add_argument(
         "--output",
@@ -1258,6 +2427,15 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--only-module",
+        default=None,
+        help=(
+            "Run only the plan's test modules whose name contains this substring "
+            "(e.g. invalid-alternate-alg). Not allowed with --export-zip or "
+            "--rp-logs-zip: a partial plan is not certification evidence."
+        ),
+    )
+    parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
@@ -1267,6 +2445,28 @@ def main() -> None:
 
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
+
+    if args.resolve_plans is not None:
+        try:
+            plans = resolve_plans(
+                args.harness,
+                args.resolve_plans,
+                suite_url=args.suite_url,
+                rp_public_url=args.rp_public_url,
+            )
+            if args.print_rp_urls:
+                plans = resolve_rp_urls(
+                    args.harness,
+                    plans,
+                    hosted=not _is_local_suite(args.suite_url),
+                )
+        except HarnessError as exc:
+            logger.error("%s", exc)
+            sys.exit(1)
+        print(" ".join(plans))
+        sys.exit(0)
+    if args.plan is None:
+        parser.error("--plan is required")
 
     # Token guard: require CONFORMANCE_TOKEN for non-local suites
     if not _is_local_suite(args.suite_url) and not env_token:
@@ -1281,20 +2481,45 @@ def main() -> None:
         )
         sys.exit(1)
 
-    config_path = Path(__file__).parent / "configs" / f"{args.plan}.json"
-    if not config_path.exists():
-        logger.error("Config not found: %s", config_path)
+    if args.only_module is not None and (args.export_zip or args.rp_logs_zip):
+        logger.error(
+            "--only-module cannot be combined with --export-zip or --rp-logs-zip"
+        )
         sys.exit(1)
+
+    try:
+        run = resolve_harness_run(
+            args.harness,
+            args.plan,
+            args.rp_url,
+            hosted=not _is_local_suite(args.suite_url),
+        )
+    except HarnessError as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
+
+    # Every harness runs the OP-callback plans; on a hosted suite each needs the
+    # harness's public URL, and the harness must hand the OP that same base.
+    rp_public_url = effective_rp_public_url(args.suite_url, args.rp_public_url)
+    if args.rp_public_url and rp_public_url is None:
+        logger.warning("Ignoring --rp-public-url for a local suite")
+    problem = rp_public_url_problem(args.plan, args.suite_url, rp_public_url)
+    if problem is None and rp_public_url and args.plan in OP_CALLBACK_PROFILES:
+        problem = rp_public_url_unreachable(rp_public_url)
+    if problem:
+        logger.error("%s", problem)
+        sys.exit(1)
+    output = args.output or run.default_output
 
     publish_value = "" if args.publish == "none" else args.publish
 
     # Reset this profile's RP-log directory so the zip only contains this run's
     # per-test logs (the harness appends, so stale files would otherwise leak in).
-    # Confine the rmtree target to the log base before deleting — args.plan is
-    # already constrained by argparse choices, but _reset_dir removes a tree, so
-    # a mistuned RP_LOG_DIR must never let it escape the intended directory.
+    # Confine the rmtree target to the log base before deleting — the subdir is
+    # built from argparse choices, but _reset_dir removes a tree, so a mistuned
+    # RP_LOG_DIR must never let it escape the intended directory.
     rp_log_base = _rp_log_dir().resolve()
-    rp_log_profile_dir = (rp_log_base / args.plan).resolve()
+    rp_log_profile_dir = (rp_log_base / run.rp_log_subdir).resolve()
     if not rp_log_profile_dir.is_relative_to(rp_log_base):
         logger.error(
             "Refusing to use RP log dir outside base: %s not under %s",
@@ -1306,21 +2531,24 @@ def main() -> None:
         _reset_dir(rp_log_profile_dir)
 
     plan_id, results = run_plan(
-        config_path=str(config_path),
+        config=run.config,
         suite_base_url=args.suite_url,
-        rp_base_url=args.rp_url,
+        rp_base_url=run.rp_base_url,
         token=env_token or None,
         publish=publish_value,
-        profile=args.plan,
+        profile=run.profile,
+        only_module=args.only_module,
+        rp_public_url=rp_public_url,
     )
 
     all_ok = print_summary(results)
 
-    if args.output:
-        output_path = Path(args.output)
+    if output:
+        output_path = Path(output)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         results_json = {
             "plan": args.plan,
+            "harness": str(args.harness),
             "plan_id": plan_id,
             "suite_url": args.suite_url,
             "results": [

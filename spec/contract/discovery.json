@@ -1,0 +1,233 @@
+{
+  "$schema": "./contract.schema.json",
+  "capability": "discovery",
+  "title": "OIDC Discovery",
+  "spec": [
+    {
+      "ref": "OIDC Discovery 1.0 §4.1",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationRequest"
+    },
+    {
+      "ref": "OIDC Discovery 1.0 §4.3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation"
+    },
+    {
+      "ref": "OIDC Discovery 1.0 §3",
+      "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata"
+    }
+  ],
+  "vectors": [
+    "spec/vectors/discovery.json"
+  ],
+  "python": {
+    "entry_points": [
+      {
+        "sync": "py_identity_model.get_discovery_document",
+        "aio": "py_identity_model.aio.get_discovery_document",
+        "signature": "get_discovery_document(disco_doc_req: DiscoveryDocumentRequest, http_client: HTTPClient | None = None) -> DiscoveryDocumentResponse",
+        "returns": "DiscoveryDocumentResponse",
+        "failure": "response"
+      }
+    ]
+  },
+  "go": {
+    "package": "go/pkg/discovery",
+    "entry_points": [
+      {
+        "name": "discovery.FetchConfiguration(ctx, issuerURL, ...Option)",
+        "status": "matches"
+      }
+    ]
+  },
+  "rust": {
+    "package": "rust/src/discovery",
+    "entry_points": [
+      {
+        "name": "DiscoveryClient::discover(issuer_url)",
+        "status": "matches"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "name": "issuer",
+      "python": "DiscoveryDocumentRequest.issuer",
+      "required": "always",
+      "missing": "TypeError: the request cannot be built.",
+      "empty": "DiscoveryErrorKind.INVALID_CONFIGURATION, before any request. So is a value that is not an http(s) URL with a host, has a query or fragment, or ends in a well-known path.",
+      "must": true,
+      "spec": [
+        {
+          "ref": "OIDC Discovery 1.0 §4.1",
+          "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationRequest"
+        },
+        {
+          "ref": "OIDC Discovery 1.0 §4.3",
+          "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation"
+        }
+      ],
+      "go": {
+        "name": "issuerURL",
+        "status": "diverges",
+        "note": "Empty or whitespace is refused before any request, but with *ParseError, the type also used for a non-JSON or oversized response; no typed configuration error.",
+        "issues": [1233]
+      },
+      "rust": {
+        "name": "issuer_url",
+        "status": "diverges",
+        "note": "Empty returns DiscoveryError::Other(IdentityError::Validation) before any request: a message-only error, not a typed configuration error.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "name": "policy.location",
+      "python": "DiscoveryDocumentRequest.policy.location",
+      "required": "optional",
+      "default": "DiscoveryLocation.OPENID_CONFIGURATION",
+      "missing": "The OIDC Discovery 1.0 §4.1 location: the issuer with any trailing '/' removed, then /.well-known/openid-configuration.",
+      "spec": [
+        {
+          "ref": "OIDC Discovery 1.0 §4.1",
+          "url": "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationRequest"
+        },
+        {
+          "ref": "RFC 8414 §3.1",
+          "url": "https://www.rfc-editor.org/rfc/rfc8414#section-3.1"
+        }
+      ],
+      "go": {
+        "status": "missing",
+        "note": "Only the §4.1 location; no RFC 8414 §3.1 option.",
+        "issues": [
+          1155
+        ]
+      },
+      "rust": {
+        "status": "missing",
+        "note": "Only the §4.1 location; no RFC 8414 §3.1 option.",
+        "issues": [
+          1155
+        ]
+      }
+    },
+    {
+      "name": "policy.require_https",
+      "python": "DiscoveryDocumentRequest.policy.require_https",
+      "required": "optional",
+      "default": true,
+      "missing": "HTTPS is required for every URL outside loopback.",
+      "spec": [],
+      "go": {
+        "name": "WithInsecureAllowHTTP (opt-out)",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DiscoveryClientBuilder::allow_http (opt-out)",
+        "status": "matches"
+      }
+    },
+    {
+      "name": "http_client",
+      "python": "http_client",
+      "required": "optional",
+      "default": null,
+      "missing": "The library default client.",
+      "spec": [],
+      "go": {
+        "name": "WithHTTPClient",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DiscoveryClientBuilder::http_client",
+        "status": "matches"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "kind": "invalid_configuration",
+      "python": "DiscoveryErrorKind.INVALID_CONFIGURATION",
+      "when": "The issuer is empty or not a valid issuer URL; no request is sent.",
+      "go": {
+        "name": "*ParseError",
+        "status": "diverges",
+        "note": "Reported as a parse error, the same type as a non-JSON body."
+      },
+      "rust": {
+        "name": "DiscoveryError::Other(IdentityError::Validation)",
+        "status": "diverges",
+        "note": "IdentityError string variant; the kind is only in the message.",
+        "issues": [
+          993
+        ]
+      }
+    },
+    {
+      "kind": "https_required",
+      "python": "DiscoveryErrorKind.HTTPS_REQUIRED",
+      "when": "A URL is not HTTPS and the policy requires it.",
+      "go": {
+        "name": "*HTTPSRequiredError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DiscoveryError::HttpsRequired",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "unexpected_status",
+      "python": "DiscoveryErrorKind.UNEXPECTED_STATUS",
+      "when": "The endpoint returned a non-success status.",
+      "go": {
+        "name": "ErrHTTPStatus",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DiscoveryError::UnexpectedStatus",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "invalid_json",
+      "python": "DiscoveryErrorKind.INVALID_JSON",
+      "when": "The body is not a JSON object.",
+      "go": {
+        "name": "*ParseError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DiscoveryError::InvalidJson",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "missing_fields",
+      "python": "DiscoveryErrorKind.MISSING_FIELDS (missing_fields lists every field, in §3 order)",
+      "when": "A required metadata field is missing, null or empty.",
+      "go": {
+        "name": "*MissingFieldsError{Fields}",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DiscoveryError::MissingFields{fields}",
+        "status": "matches"
+      }
+    },
+    {
+      "kind": "issuer_mismatch",
+      "python": "DiscoveryErrorKind.ISSUER_MISMATCH",
+      "when": "The document's issuer is not exactly the requested issuer (code-point comparison).",
+      "go": {
+        "name": "*IssuerMismatchError",
+        "status": "matches"
+      },
+      "rust": {
+        "name": "DiscoveryError::IssuerMismatch",
+        "status": "matches"
+      }
+    }
+  ]
+}

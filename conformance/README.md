@@ -7,7 +7,9 @@ Test infrastructure for running the [OpenID Foundation conformance suite](https:
 
 ## Architecture
 
-- **Conformance suite** — OIDF Java server + MongoDB + nginx (TLS termination)
+- **Conformance suite** — OIDF Java server + MongoDB + nginx (TLS termination),
+  pinned in `docker-compose.yml` to the release
+  `registry.gitlab.com/openid/conformance-suite:release-v5.3.6`
 - **RP harness** — Thin FastAPI app using py-identity-model's sync API
 - **Package RP harness** (`app_fastapi.py`, port 8889) — drives the real
   `fastapi_identity_model.build_oidc_router` through the same plans, one
@@ -30,6 +32,27 @@ uv run --frozen --project conformance python conformance/run_tests.py --plan bas
 # The harness's own unit tests (conformance/tests):
 make conformance-test-harness
 ```
+
+### Several worktrees at once
+
+The `make` targets run the suite as a compose project named after the checkout
+(`im-<path hash>-conformance`) and pass the runner the suite and RP URLs for
+this checkout's ports. To run a second worktree beside the first, offset its
+host ports:
+
+```bash
+make conformance-test IM_PORT_OFFSET=100   # suite on :8543 (mTLS :8544), RP :8988, fastapi RP :8989
+make stack-info IM_PORT_OFFSET=100         # print the project names and ports
+make conformance-down IM_PORT_OFFSET=100
+```
+
+`IM_PORT_OFFSET` defaults to 0 (8443/8444/8888/8889). nginx listens on the same
+port inside the compose network, so the suite's `BASE_URL` resolves from both
+the host and the RP container. The ports can also be set one by one
+(`IM_CONF_SUITE_PORT`, `IM_CONF_MTLS_PORT`, `IM_CONF_RP_PORT`,
+`IM_CONF_RP_FASTAPI_PORT`). `conformance-up` exits with an error naming the
+owning compose project when one of these ports is published by another
+project's container.
 
 ## Dependencies
 
@@ -66,12 +89,12 @@ To change a dependency, edit `conformance/pyproject.toml` and run
 
 ## SSL Certificate Sharing
 
-The local conformance suite uses a self-signed TLS certificate for `localhost.emobix.co.uk:8443`.
+The local conformance suite uses a self-signed TLS certificate for `localhost.emobix.co.uk` (port 8443 by default).
 A `cert-init` Docker service generates this certificate at compose-up time and shares it with
 both the nginx proxy and the RP harness via a named volume.
 
-The RP container sets `SSL_CERT_FILE=/certs/nginx-selfsigned.crt` so that py-identity-model's
-HTTP client trusts the self-signed cert when making discovery and JWKS fetches to the
+The RP container sets `SSL_CERT_FILE=/certs/nginx-selfsigned.crt`; httpx (with its default
+`trust_env=True`) reads it when the library builds its default client, so that client trusts the self-signed cert when making discovery and JWKS fetches to the
 conformance suite.
 
 No certificate files are committed to the repository — they are generated dynamically on each run.
@@ -82,15 +105,289 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 
 ## Test Plans
 
-| Plan | Config | Description |
-|------|--------|-------------|
-| `basic-rp` | `configs/basic-rp.json` | Basic RP certification (code flow, client_secret_basic) |
-| `config-rp` | `configs/config-rp.json` | Config RP certification (discovery-based config) |
-| `form-post-basic-rp` | `configs/form-post-basic-rp.json` | Basic RP with `form_post` response mode |
-| `fapi2-rp` | `configs/fapi2-rp.json` | FAPI 2.0 Security Profile RP (PAR + PKCE S256 + private_key_jwt + DPoP + RFC 9207 `iss`) |
-| `fastapi-basic-rp` | `configs/fastapi-basic-rp.json` | Basic RP regression for the fastapi-identity-model router (`--rp-url http://localhost:8889`) |
-| `fastapi-config-rp` | `configs/fastapi-config-rp.json` | Config RP regression for the fastapi-identity-model router |
-| `fastapi-form-post-basic-rp` | `configs/fastapi-form-post-basic-rp.json` | Form Post Basic RP regression for the fastapi-identity-model router |
+[`plans.toml`](plans.toml) defines every plan: the suite plan, its variant and the client
+values that differ from the defaults.
+
+| Plan | Description |
+|------|-------------|
+| `basic-rp` | Basic RP certification (code flow, client_secret_basic) |
+| `config-rp` | Config RP certification (discovery-based config) |
+| `config-client-secret-post-rp` | Config RP, `client_secret_post` |
+| `config-private-key-jwt-rp` | Config RP, `private_key_jwt` (RFC 7523) |
+| `config-tls-client-auth-rp` | Config RP, `tls_client_auth` (RFC 8705 §2.1) |
+| `config-self-signed-tls-client-auth-rp` | Config RP, `self_signed_tls_client_auth` (RFC 8705 §2.2) |
+| `form-post-basic-rp` | Basic RP with `form_post` response mode |
+| `refresh-token-rp` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
+| `comprehensive-rp` | Comprehensive RP (`oidcc-client-test-plan`, not certifiable), code flow + `client_secret_basic`: 26 of the 29 modules that apply (see below) |
+| `comprehensive-form-post-rp` | Comprehensive RP, `form_post` response mode: the `login_required` error response |
+| `comprehensive-mtls-rp` | Comprehensive RP, `self_signed_tls_client_auth`: the token endpoint in `mtls_endpoint_aliases` |
+| `fapi2-*rp` (4 plans) | FAPI 2.0 Security Profile RP, one plan per client authentication and sender constraint (see [below](#fapi-20-security-profile-rp)) |
+| `fapi2-message-signing-*rp` (28 plans) | FAPI 2.0 Message Signing RP: the same four clients, with signed requests, JARM responses and `authorization_details` in each combination |
+| `fastapi-basic-rp` | Basic RP regression for the fastapi-identity-model router (`--rp-url http://localhost:8889`) |
+| `fastapi-config-rp` | Config RP regression for the fastapi-identity-model router |
+| `fastapi-form-post-basic-rp` | Form Post Basic RP regression for the fastapi-identity-model router |
+| `dynamic-rp` | Dynamic RP (RFC 7591 registration, `request_uri` request objects). The two WebFinger modules are declared unsupported |
+| `rpinitiated-logout-rp` | RP-Initiated Logout RP |
+| `backchannel-logout-rp` | Back-Channel Logout RP |
+
+CI runs every plan on each pull request and on each push to `release/v5`: the
+basic, five config, form-post, refresh-token and three comprehensive plans (`conformance` job), the four FAPI 2.0
+Security Profile plans (`conformance-fapi2` job), the 28 FAPI 2.0 Message Signing plans
+(`conformance-fapi2-message-signing` job, two legs per client: without and with
+`authorization_details`), the dynamic and two logout plans
+(`conformance-dynamic-logout` job, locally `make
+conformance-test-dynamic-logout`) and the three `fastapi-*` plans
+(`conformance-fastapi` job).
+
+### Results
+
+A run writes `conformance/results/<plan>-latest.json`: each module's status and
+detail. Git ignores these files. CI uploads each job's as an artifact, kept for
+30 days, with the server and RP logs under `logs/` and, for the basic job, the
+suite's HTML report zip. A result's `log_url`s and `suite_url` point at the
+local suite that produced it, which is torn down after the run, so they cannot
+be opened.
+
+Every file has one owner: the job that writes it is the only job that uploads
+it, and each upload step names its files.
+
+| Job (`conformance.yml`) | Artifact | Files |
+|---|---|---|
+| `conformance` | `conformance-results` | `basic-rp`, `config-rp`, `form-post-basic-rp`, `refresh-token-rp`, `comprehensive-rp`, `comprehensive-form-post-rp`, `comprehensive-mtls-rp`, `config-client-secret-post-rp`, `config-private-key-jwt-rp`, `config-tls-client-auth-rp`, `config-self-signed-tls-client-auth-rp` (`-latest.json` and `-report.zip`) |
+| `conformance-fapi2` | `conformance-fapi2-results` | `fapi2-rp`, `fapi2-mtls-rp`, `fapi2-private-key-jwt-mtls-rp`, `fapi2-mtls-dpop-rp` |
+| `conformance-fapi2-message-signing (<client>)`, 8 legs | `conformance-<prefix>-results` | `<prefix>-rp`, `<prefix>-plain-response-rp`, `<prefix>-unsigned-rp` and, for the `rar` legs, `<prefix>-unsigned-plain-response-rp`. The job's matrix gives each leg's `<prefix>`, such as `fapi2-message-signing-mtls` |
+| `conformance-dynamic-logout` | `conformance-dynamic-logout-results` | `dynamic-rp`, `rpinitiated-logout-rp`, `backchannel-logout-rp` |
+| `conformance-fastapi` | `conformance-fastapi-results` | `fastapi-basic-rp`, `fastapi-config-rp`, `fastapi-form-post-basic-rp` |
+| `conformance-harness (go\|rust)` | `conformance-<harness>-results` | `<harness>-<plan>-latest.json` |
+
+`conformance/results/hosted/` holds the hosted suite's results, which are
+committed. It belongs to `conformance-hosted.yml`; no job of
+the local workflow uploads it.
+
+### Refresh token coverage
+
+`refresh-token-rp` runs `oidcc-client-refreshtoken-test-plan` (code flow,
+static client, `client_secret_basic`). The harness exchanges the code,
+validates the ID Token, refreshes (RFC 6749 §6), and validates the refreshed
+ID Token with `validate_id_token(..., nonce=RefreshNonce(original),
+original_claims=<original claims>)` before it calls UserInfo with the
+refreshed access token. A rejected refresh means no UserInfo call, which is
+what the two negative modules wait for.
+
+| Module | Expect | Reason | Why |
+|---|---|---|---|
+| `oidcc-client-test-refresh-token` | accept | — | §12.2 continuity holds; UserInfo runs with the refreshed token |
+| `oidcc-client-test-refresh-token-invalid-issuer` | reject | `invalid_issuer` | The suite appends `1` to `iss`. The §3.1.3.7 step 2 issuer check rejects it before the §12.2 continuity check runs |
+| `oidcc-client-test-refresh-token-invalid-sub` | reject | `invalid_subject` | The suite appends `1` to `sub`; `IdTokenRefreshContinuityError` (`RefreshContinuityClaim.SUB`, §12.2) |
+
+### Comprehensive plan coverage
+
+`oidcc-client-test-plan` holds 39 modules, most of them also in the Basic,
+Config and Dynamic plans. 29 apply to `comprehensive-rp`'s variant (static
+client, `client_secret_basic`, `response_type=code`, default response mode,
+plain request), and it runs 26 of them. The other three need a feature the
+library does not have:
+
+- `oidcc-client-test-distributed-claims`: the RP must call the endpoint in
+  `_claim_sources` (OIDC Core §5.6.2, OPTIONAL). Tracked in
+  [#1401](https://github.com/jamescrowley321/identity-model/issues/1401).
+- `oidcc-client-test-discovery-webfinger-acct` and `-url`: WebFinger issuer
+  discovery (OIDC Discovery §2, OPTIONAL). Tracked in
+  [#1330](https://github.com/jamescrowley321/identity-model/issues/1330).
+
+The ten that do not apply need another response type, response mode, client
+registration, request type or client authentication method. The `form_post` and
+mTLS ones run in the two plans below.
+
+A plan config may name the modules it runs in a
+`modules` list: the runner keeps exactly those, and fails the run when a
+listed module is not in the plan for the config's variant. The manifest lists
+the same modules.
+
+A config may also set `prompt` (a string: space-delimited OIDC Core §3.1.2.1
+values, `none` alone) and `max_age` (a non-negative integer). The RP sends them
+on the plain code-flow authorization request and validates the ID Token with
+that `max_age`, so the library requires a recent enough `auth_time`
+(§3.1.3.7 step 12). A refreshed ID Token is not held to `max_age`: it bounds the
+original authentication, and §12.2 lets a refreshed token omit `auth_time`. A
+value of the wrong type, either key on a logout plan, or either key on a flow
+that cannot carry it (request object, FAPI 2.0) fails the run.
+
+The suite registers the client with one `id_token_signed_response_alg` per
+module. For a module that uses HS256, HS384 or HS512, map its name to the
+algorithm in `module_id_token_signed_response_alg`. The RP then verifies that
+module's ID Token with `client_secret` (`ClientSecretKey`, OIDC Core §3.1.3.7
+step 8); every other module keeps the OP's published keys. The secret must be at
+least as long as the hash output (256 bits for HS256, RFC 7518 §3.2), so
+`comprehensive-rp` sets a longer one than the other plans. A module the plan does
+not run, a logout or FAPI 2.0 plan, another algorithm or a shorter secret fails
+the run.
+
+The access token goes in the `Authorization` header of the UserInfo request. For
+a module that requires it as a form-encoded body parameter, map its name to
+`form_body` in `module_userinfo_token_placement`. The RP then sends that module's
+UserInfo request with `UserInfoTokenPlacement.FORM_BODY` (RFC 6750 §2.2). A
+module the plan does not run or that sends no UserInfo request, a logout or FAPI
+2.0 plan, or another value fails the run.
+
+The RP authenticates with the method in the variant's `client_auth_type`; see
+[Client authentication coverage](#client-authentication-coverage).
+
+The table lists the modules no certification plan runs, and `userinfo-signed`,
+which `dynamic-rp` runs with a registered client. The rest have the same
+expectation as in `basic-rp` and `config-rp`.
+
+| Plan | Module | Expect | Reason | Why |
+|---|---|---|---|---|
+| `comprehensive-rp` | `oidcc-client-test-missing-aud` | reject | `invalid_audience` | The ID Token has no `aud`; OIDC Core §3.1.3.7 step 3 |
+| `comprehensive-rp` | `oidcc-client-test-invalid-sig-es256` | reject | `invalid_signature` | ES256 ID Token with a broken signature; §3.1.3.7 step 6 |
+| `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-header` | accept | — | UserInfo access token sent as `Authorization: Bearer` (RFC 6750 §2.1), not as a parameter |
+| `comprehensive-rp` | `oidcc-client-test-userinfo-bearer-body` | accept | — | UserInfo access token sent as the form-encoded `access_token` of a `POST` (RFC 6750 §2.2), without an `Authorization` header |
+| `comprehensive-rp` | `oidcc-client-test-invalid-sig-hs256` | reject | `invalid_signature` | HS256 ID Token with a broken MAC, verified with the client secret; §3.1.3.7 step 8 |
+| `comprehensive-rp` | `oidcc-client-test-aggregated-claims` | accept | — | UserInfo carries `_claim_names` and `_claim_sources`, and the RP still accepts its `sub` and other claims. The aggregated JWT is signed with `alg: none`; the RP neither decodes nor accepts it, so this is not evidence of aggregated claims support (§5.6.2) |
+| `comprehensive-rp` | `oidcc-client-test-userinfo-signed` | accept | — | RS256-signed UserInfo response, verified with the OP's keys (§5.3.2) |
+| `comprehensive-form-post-rp` | `oidcc-client-test-form-post-error` | reject | `login_required` | The RP sends `prompt=none` and `max_age=0` (§3.1.2.1); the OP posts back a `login_required` error (§3.1.2.6) |
+| `comprehensive-mtls-rp` | `oidcc-client-test-mtls-endpoint-aliases` | accept | — | Token request sent with the client certificate to `mtls_endpoint_aliases.token_endpoint` (RFC 8705 §5); the plain `token_endpoint` receives no certificate, so the suite refuses a request there |
+
+### Client authentication coverage
+
+The Config plan runs once for each client authentication method the library
+implements (`ClientAuthMethod`), with the same six modules and expectations. The
+suite checks the client on each token request:
+
+| Plan | Method | The suite checks | Registered client |
+|---|---|---|---|
+| `config-rp` | `client_secret_basic` | client ID and secret in the `Authorization` header | `client_secret` in the config |
+| `config-client-secret-post-rp` | `client_secret_post` | client ID and secret in the form body | `client_secret` in the config |
+| `config-private-key-jwt-rp` | `private_key_jwt` | the assertion's signature, type, claims and `jti` reuse (RFC 7523 §3) | `jwks`, which the runner reads from the RP's `/fapi2-jwks` |
+| `config-tls-client-auth-rp` | `tls_client_auth` | the certificate's subject DN (RFC 8705 §2.1) | `tls_client_auth_subject_dn` in the config |
+| `config-self-signed-tls-client-auth-rp` | `self_signed_tls_client_auth` | the certificate against `x5c` (RFC 8705 §2.2) | `jwks`, which the runner reads from the RP's `/fapi2-mtls-jwks` |
+
+- `client_secret_jwt` is not run: the library does not implement it. `none` is
+  not run: the suite checks nothing for it, so a pass would show nothing.
+- A client whose method uses no secret is registered without one, and the RP is
+  given none.
+- Both mTLS plans use the RP's one self-signed certificate. For
+  `tls_client_auth` the suite compares only the subject and checks no
+  certificate chain, so the plan does not show PKI validation, which is the OP's
+  part.
+- The RP presents the certificate (`MtlsClientAuth`) on the token request only,
+  at the endpoint `resolve_mtls_endpoint` returns. The access token is not
+  certificate-bound, so UserInfo is called without the certificate.
+- In the Config plan the suite puts the plain `token_endpoint` on its mTLS
+  origin and advertises no `mtls_endpoint_aliases`. The library refuses an
+  endpoint outside the issuer's origin by default, so for the two mTLS methods
+  the RP allows that one origin
+  (`DiscoveryPolicy.additional_endpoint_base_addresses`). Every other method
+  keeps the default.
+
+### Logout coverage
+
+The suite's logout plans live under `openid/client/logout/plan/`. Two of them
+cover what the library implements, and both block CI. `release.yml`'s `release`
+job needs this workflow, so they gate every release too:
+
+| Suite plan | Harness plan | Covers |
+|---|---|---|
+| `oidcc-client-rp-initiated-logout-rp-basic` | `rpinitiated-logout-rp` | `build_end_session_url` and `validate_post_logout_state` (RP-Initiated Logout 1.0 §2, §3): a missing or altered `state` is refused |
+| `oidcc-client-back-channel-logout-rp-basic` | `backchannel-logout-rp` | `validate_logout_token` (Back-Channel Logout 1.0 §2.6): an unsigned or wrongly signed token, a wrong `iss`, `aud` or `events`, and a `nonce` are refused |
+
+The other logout plans are not run:
+
+- **Front-Channel Logout and Session Management** (every response type
+  variant), and the non-certifiable `oidcc-client-logout-test-plan`
+  ("Comprehensive"), which bundles their modules. The library has no
+  front-channel logout receiver or session management (`check_session_iframe`)
+  support; it only names their metadata fields.
+- **The Hybrid and Implicit variants** of the RP-initiated and back-channel
+  plans. The harness registers `response_types: ["code"]` only.
+- **fastapi-identity-model**. The router's `POST /logout` clears the local
+  session and never calls the provider's `end_session_endpoint`, and the
+  router has no back-channel receiver, so there is no `fastapi-*` logout plan.
+
+### Dynamic and logout plans on the hosted suite
+
+In these three plans the OP calls the RP **server-to-server**, which the hosted
+suite (`certification.openid.net`) cannot do at a runner's `localhost:8888`:
+
+| Plan | What the OP calls on the RP |
+| --- | --- |
+| `dynamic-rp` | `GET /request-object/{id}`: the plan forces `request_type=request_uri`, so the OP fetches every signed request object (6 modules) |
+| `rpinitiated-logout-rp` | `POST /backchannel-logout`: the suite stops the module unless the client registers a back- or front-channel logout URI, and the harness implements back-channel |
+| `backchannel-logout-rp` | `POST /backchannel-logout` with a Logout Token (all 8 modules) |
+
+The browser-facing URLs (`redirect_uri`, `post_logout_redirect_uri`) stay on
+`localhost:8888`, since `run_tests.py` itself plays the user agent. So a hosted
+run needs the harness reachable from the internet at some base URL, given as
+`--rp-public-url` (env `CONFORMANCE_RP_PUBLIC_URL`), with the harness started
+with `RP_INTERNAL_BASE_URL` set to that same URL. `run_tests.py` then registers
+`<url>/backchannel-logout` instead of the docker-network address in the config,
+and before it creates the plan checks that `<url>/health` answers and reports
+that base as its `op_facing_base_url`. Without a public URL it refuses these
+plans on a hosted suite rather than run them to a guaranteed failure.
+
+```bash
+RP_INTERNAL_BASE_URL=https://rp.example.org uvicorn app:app --port 8888  # in conformance/
+make conformance-test-dynamic-logout HOSTED=1 \
+  CONFORMANCE_SERVER=https://www.certification.openid.net/ \
+  RP_PUBLIC_URL=https://rp.example.org
+```
+
+In CI, `conformance-hosted.yml` runs them only on `workflow_dispatch` with
+`dynamic_logout: true` and `rp_public_url` set. A GitHub-hosted runner has no
+inbound address, so that URL has to be routed to the runner by something else
+(a tunnel started in the job, or a self-hosted runner with public ingress);
+the workflow does not set one up.
+
+Expose **only** `GET /health`, `GET /request-object/*` and
+`POST /backchannel-logout` through that ingress, and only for the run. The
+harness is unauthenticated: `/discover` and `/register` make the runner fetch
+any issuer they are given (SSRF), `/register` and `/clear-cache` change the
+harness's state, and `/logout` redirects with an `id_token_hint`. Anyone who
+could reach them could tamper with a run's results. The URL is also visible in
+the dispatch inputs and the run log.
+
+## How a module passes
+
+The suite judges the RP from the OP side: for a negative module it only sees
+that the RP stopped. A harness crash looks the same, so `run_tests.py` combines
+the suite's verdict with what the harness recorded for the module.
+
+`expected_modules.json` lists, for every plan, each module the plan must contain
+and what the RP has to do in it. The 32 FAPI 2.0 plans share four entries, since
+their modules depend only on the sender constraint and the response mode
+(`expects` in `plans.toml` names the entry). A module's entry has:
+
+- `"expect": "accept"` — the harness completed the flow (`/results/{test_id}`
+  reports `status: success`).
+- `"expect": "reject"` with `"reasons"` — the harness refused the flow
+  (`status: error`), and the reason class (the text before the first `:` of
+  `error`, such as `id_token_validation` or `state_validation`) is one of the
+  listed reasons.
+- `"expect": "none"` — the module records no harness verdict (the declared
+  unsupported `request-uri-signed-none`, or `dynamic-registration`, which is
+  satisfied by registration alone).
+- `"allow"` — the SKIPPED or WARNING statuses the module may end in, each with
+  the reason it is acceptable.
+
+A module is FAILED when:
+
+- the suite reports FAILED, REVIEW, INTERRUPTED or a timeout, or reports
+  FINISHED with no result;
+- the suite reports SKIPPED or WARNING and the module does not allowlist it;
+- the harness answered with an HTTP 5xx other than its deliberate 502, or could
+  not be reached;
+- the harness recorded nothing, or recorded an outcome other than the expected
+  one;
+- the harness recorded a `conflict`: a rejection it could not tie to a flow
+  (unknown callback state, failed JARM, unparseable callback) arrived after the
+  module's flow had succeeded. Such a rejection never replaces an earlier
+  rejection. A logout rejection is the exception: it follows the module's login
+  by design, so it does replace the login's success.
+
+The plan fails before running anything when its modules differ from the
+manifest (a module missing, unexpected or listed twice). After a suite upgrade,
+review the new module list and update the manifest deliberately.
 
 The `fastapi-*` plans run the identical suite plans against the package harness
 (`make conformance-test-fastapi`). They are a CI regression shield for the
@@ -134,6 +431,9 @@ building blocks previously only *produced* proofs):
 # Local suite (brings up the OP + RP harness):
 python run_tests.py --plan fapi2-rp
 
+# One module only (substring match on the module name):
+python run_tests.py --plan fapi2-rp --only-module invalid-alternate-alg
+
 # Hosted suite (evidence run — requires CONFORMANCE_TOKEN):
 python run_tests.py --plan fapi2-rp \
   --suite-url https://www.certification.openid.net \
@@ -141,13 +441,85 @@ python run_tests.py --plan fapi2-rp \
   --rp-logs-zip results/hosted/fapi2-rp-rp-logs.zip
 ```
 
-> **Variant confirmation:** `configs/fapi2-rp.json` pins the plan name and variant
-> (`client_auth_type=private_key_jwt`, `sender_constrain=dpop`,
-> `fapi_client_type=oidc`, `fapi_request_method=unsigned`,
-> `fapi_response_mode=plain_response`). The exact variant keys and plan name must
-> be reconciled against the live suite's plan metadata on the first evidence run —
-> the suite is the source of truth. mTLS (`sender_constrain=mtls`, #215) is a
-> separate future path; this profile certifies on DPoP.
+The conformance workflow runs every FAPI 2.0 plan in full on each pull request,
+in the `conformance-fapi2` and `conformance-fapi2-message-signing` jobs.
+
+Variants, as set in `plans.toml`:
+
+| Plan | Suite plan | Variant |
+|---|---|---|
+| `fapi2-rp` | `fapi2-security-profile-final-client-test-plan` | `client_auth_type=private_key_jwt`, `sender_constrain=dpop`, `authorization_request_type=simple`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi` |
+| `fapi2-mtls-rp` | `fapi2-security-profile-final-client-test-plan` | `client_auth_type=mtls`, `sender_constrain=mtls`, `authorization_request_type=simple`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi` |
+| `fapi2-private-key-jwt-mtls-rp` | `fapi2-security-profile-final-client-test-plan` | as `fapi2-mtls-rp`, with `client_auth_type=private_key_jwt` |
+| `fapi2-mtls-dpop-rp` | `fapi2-security-profile-final-client-test-plan` | as `fapi2-mtls-rp`, with `sender_constrain=dpop` |
+| `fapi2-message-signing-rp` | `fapi2-message-signing-final-client-test-plan` | `client_auth_type=private_key_jwt`, `sender_constrain=dpop`, `authorization_request_type=simple`, `fapi_request_method=signed_non_repudiation`, `fapi_client_type=oidc`, `fapi_profile=plain_fapi`, `fapi_response_mode=jarm` |
+| `fapi2-message-signing-private-key-jwt-mtls-rp` | `fapi2-message-signing-final-client-test-plan` | as `fapi2-message-signing-rp`, with `sender_constrain=mtls` |
+| `fapi2-message-signing-mtls-dpop-rp` | `fapi2-message-signing-final-client-test-plan` | as `fapi2-message-signing-rp`, with `client_auth_type=mtls` |
+| `fapi2-message-signing-mtls-rp` | `fapi2-message-signing-final-client-test-plan` | as `fapi2-message-signing-rp`, with `client_auth_type=mtls`, `sender_constrain=mtls` |
+
+Each of the four Message Signing plans has two more, for its two parts alone:
+
+| Plan name ends in | `fapi_request_method` | `fapi_response_mode` |
+|---|---|---|
+| `-rp` | `signed_non_repudiation` | `jarm` |
+| `-plain-response-rp` | `signed_non_repudiation` | `plain_response` |
+| `-unsigned-rp` | `unsigned` | `jarm` |
+
+Unsigned with plain responses is the Security Profile, which the first four
+plans run.
+
+Each of the four also runs with `authorization_request_type=rar`, where the
+request carries `authorization_details` (RFC 9396): put `-rar` before the ending,
+as in `fapi2-message-signing-mtls-rar-unsigned-rp`. No Security Profile plan uses
+`rar`, so these have a fourth ending, `-unsigned-plain-response-rp`. The runner
+names one type for both sides: it goes into the plan's
+`resource.authorization_details_types_supported` and to the RP, which sends one
+object of that type. The suite refuses a request without `authorization_details`
+or with another type. For `plain_fapi`, `rar` is not a separate certification
+profile.
+
+The runner takes the client authentication, the sender constraint, the request
+type, the request method and the response mode from the variant, so the RP and
+the suite cannot be set to different ones. It fails a plan whose variant lacks a
+supported value, and one that sets a choice the plan does not use. The first two
+decide where the RP presents its certificate:
+
+| Request | The certificate is presented when |
+|---|---|
+| PAR | `client_auth_type=mtls` |
+| Token | `client_auth_type=mtls` or `sender_constrain=mtls` |
+| UserInfo and the `accounts` resource | `sender_constrain=mtls` |
+
+A client registers the certificate or the `private_key_jwt` key as its `jwks`. An
+mTLS client that signs its requests registers both: the suite verifies the
+request object with a key from that set.
+
+The suite does not check which response mode the client asked for, so the RP
+does: a flow that asked for JARM refuses a response without the `response` JWT,
+and a flow that did not refuses one with it.
+
+| Plans | `sender_constrain=dpop` | `sender_constrain=mtls` |
+|---|---|---|
+| Plain responses (Security Profile, `-plain-response`) | 23 modules | 21 modules |
+| JARM responses | 29 modules | 27 modules |
+
+The DPoP nonce and `DPoP` scheme modules do not apply to certificate-bound
+tokens. JARM adds eight modules for the response JWT and drops the two for the
+RFC 9207 `iss` parameter.
+
+#### Not tested yet
+
+The suite also certifies these `plain_fapi` and client credentials variants. No
+plan here runs them:
+
+| Variant | Tracked in |
+|---|---|
+| `fapi_client_type=plain_oauth` | #1409 |
+| `fapi_profile=fapi_client_credentials_grant` | #1410 |
+| `grant_management=enabled` | not tracked: the library does not support Grant Management |
+
+The FAPI 2.0 plans are regression tests; the library holds no FAPI 2.0
+certification.
 
 ## Profile Test Counts
 
@@ -162,12 +534,12 @@ validation, key rotation, scope handling, and userinfo.
 
 The Config RP certification plan contains exactly **6 tests**. This is the complete profile
 for our variant configuration, as defined by the conformance suite source
-([`OIDCCClientConfigTestPlan.java`](https://gitlab.com/openid/conformance-suite/-/blob/master/src/main/java/net/openid/conformance/openid/client/OIDCCClientConfigTestPlan.java))
+([`OIDCCClientConfigTestPlan.java`](https://gitlab.com/openid/conformance-suite/-/blob/release-v5.3.6/src/main/java/net/openid/conformance/openid/client/OIDCCClientConfigTestPlan.java))
 and the [OpenID Connect Conformance Profiles v3.0](https://openid.net/wordpress-content/uploads/2018/06/OpenID-Connect-Conformance-Profiles.pdf).
 
 #### Variant configuration
 
-Our `config-rp.json` runs the plan with these variant parameters (see [`configs/config-rp.json`](configs/config-rp.json)):
+Our `config-rp` runs the plan with these variant parameters (`[config-rp]` in [`plans.toml`](plans.toml)):
 
 | Variant parameter | Our value | Effect on test selection |
 |---|---|---|

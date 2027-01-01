@@ -13,7 +13,9 @@ use rs_identity_model::{
     validate_token_with_jwks,
 };
 
-use crate::common::env::{env_nonempty, fail_live_prerequisite, issuer_from_env};
+use crate::common::env::{
+    access_token_audience, env_nonempty, fail_live_prerequisite, issuer_from_env,
+};
 use crate::common::live::{client_credentials_token, discover_or_fail};
 
 /// Discovers the live provider and acquires a real client-credentials token,
@@ -56,6 +58,7 @@ async fn injected_validator_through_live_pipeline() {
     // Passing: every provider-issued access token carries iss; require it.
     let accept = ValidationOptions::builder()
         .issuer(meta.issuer.as_str())
+        .audience(access_token_audience())
         .claims_validator(require_claims(["iss"]).expect("names supplied"))
         .build();
     let claims = validate_token_with_jwks(&token, &jwks, &meta.jwks_uri, &accept)
@@ -67,6 +70,7 @@ async fn injected_validator_through_live_pipeline() {
     // proving the hook ran after the live signature/issuer checks passed.
     let reject = ValidationOptions::builder()
         .issuer(meta.issuer.as_str())
+        .audience(access_token_audience())
         .claims_validator(require_claims(["definitely_absent_claim"]).expect("names supplied"))
         .build();
     let err = validate_token_with_jwks(&token, &jwks, &meta.jwks_uri, &reject)

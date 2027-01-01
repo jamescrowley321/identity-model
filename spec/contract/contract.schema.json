@@ -1,0 +1,452 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:identity-model:contract",
+  "description": "One capability of the identity-model public contract: the Python 5.0 interface, the spec citations behind each input, and the status of the Go and Rust entry points against it.",
+  "type": "object",
+  "required": [
+    "capability",
+    "title",
+    "spec",
+    "python",
+    "go",
+    "rust",
+    "inputs",
+    "errors"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "capability": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "spec": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/citation"
+      }
+    },
+    "vectors": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^spec/vectors/[a-z0-9-]+\\.json$"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "python": {
+      "type": "object",
+      "required": [
+        "entry_points"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entry_points": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/pythonEntryPoint"
+          }
+        }
+      }
+    },
+    "go": {
+      "$ref": "#/definitions/language"
+    },
+    "rust": {
+      "$ref": "#/definitions/language"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/input"
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/error"
+      }
+    },
+    "todo": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/todo"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/rule"
+      }
+    }
+  },
+  "definitions": {
+    "citation": {
+      "type": "object",
+      "required": [
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    },
+    "issue": {
+      "description": "An identity-model issue or pull request number.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "matches",
+        "diverges",
+        "missing"
+      ]
+    },
+    "languageItem": {
+      "description": "How one language meets one contract item. A divergence or a missing item carries a one-line note.",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/definitions/status"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/issue"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "diverges",
+              "missing"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "note"
+        ]
+      }
+    },
+    "language": {
+      "type": "object",
+      "required": [
+        "entry_points"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "entry_points": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/languageItem"
+          }
+        },
+        "extra_entry_points": {
+          "description": "Public entry points with no Python 5.0 counterpart. Recorded so drift tests know they are deliberate; they are outside the contract.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/issue"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "pythonEntryPoint": {
+      "type": "object",
+      "required": [
+        "sync",
+        "failure"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sync": {
+          "type": "string",
+          "pattern": "^py_identity_model\\.[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "aio": {
+          "type": "string",
+          "pattern": "^py_identity_model\\.aio\\.[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "returns": {
+          "type": "string"
+        },
+        "failure": {
+          "description": "raises: failures are exceptions. response: HTTP and protocol failures come back on the response (is_successful, error, error_kind); configuration errors still raise.",
+          "enum": [
+            "raises",
+            "response"
+          ]
+        }
+      }
+    },
+    "input": {
+      "type": "object",
+      "required": [
+        "name",
+        "python",
+        "required",
+        "missing",
+        "spec",
+        "go",
+        "rust"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "python": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "description": "always: the call cannot be made without it. conditional: required when `condition` holds. optional: the default applies.",
+          "enum": [
+            "always",
+            "conditional",
+            "optional"
+          ]
+        },
+        "condition": {
+          "type": "string"
+        },
+        "keyword_only": {
+          "type": "boolean"
+        },
+        "default": {},
+        "missing": {
+          "type": "string",
+          "minLength": 1
+        },
+        "empty": {
+          "type": "string",
+          "minLength": 1
+        },
+        "must": {
+          "description": "A spec MUST depends on this input. Leaving it out is a typed configuration error raised before any network call.",
+          "type": "boolean"
+        },
+        "spec": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/citation"
+          }
+        },
+        "go": {
+          "$ref": "#/definitions/languageItem"
+        },
+        "rust": {
+          "$ref": "#/definitions/languageItem"
+        },
+        "python_status": {
+          "description": "Set only where Python 5.0 is weaker than the spec text (rule 2): Python is then marked as diverging from the contract.",
+          "$ref": "#/definitions/languageItem"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "required": {
+                "const": "conditional"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "condition"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "must": {
+                "const": true
+              }
+            },
+            "required": [
+              "must"
+            ]
+          },
+          "then": {
+            "properties": {
+              "spec": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "kind",
+        "python",
+        "when",
+        "go",
+        "rust"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "python": {
+          "type": "string",
+          "minLength": 1
+        },
+        "when": {
+          "type": "string",
+          "minLength": 1
+        },
+        "go": {
+          "$ref": "#/definitions/languageItem"
+        },
+        "rust": {
+          "$ref": "#/definitions/languageItem"
+        },
+        "python_status": {
+          "description": "Set only where Python 5.0 is weaker than the spec text (rule 2): Python is then marked as diverging from the contract.",
+          "$ref": "#/definitions/languageItem"
+        }
+      }
+    },
+    "todo": {
+      "type": "object",
+      "required": [
+        "topic",
+        "note"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/issue"
+          }
+        }
+      }
+    },
+    "rule": {
+      "description": "A behaviour the capability must have that is not tied to one input, such as a key-selection or claim rule.",
+      "type": "object",
+      "required": [
+        "id",
+        "rule",
+        "spec",
+        "go",
+        "rust"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "spec": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/citation"
+          }
+        },
+        "vectors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z]+-[0-9]{3}$"
+          }
+        },
+        "python_status": {
+          "description": "Set only where Python 5.0 does not meet the rule yet.",
+          "$ref": "#/definitions/languageItem"
+        },
+        "go": {
+          "$ref": "#/definitions/languageItem"
+        },
+        "rust": {
+          "$ref": "#/definitions/languageItem"
+        }
+      }
+    }
+  }
+}

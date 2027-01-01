@@ -2,7 +2,7 @@
   "capability": "token-exchange",
   "spec": "RFC 8693 (OAuth 2.0 Token Exchange)",
   "spec_url": "https://www.rfc-editor.org/rfc/rfc8693",
-  "notes": "HTTP vectors. Each vector gives the call `input` (`subject_token` and `subject_token_type`, the optional `actor_token`, `actor_token_type`, `resource`, `audience`, `scope` and `requested_token_type` request parameters, and `client_auth: client_secret_post` to switch from the default client_secret_basic), the canned `http` responses keyed by request path (`body_fixture` is relative to spec/test-fixtures/), the request the client must send (`expect_request`), and the outcome (`expect`). The endpoint is /token. Client credentials default to client_id=cid, client_secret=secret. An empty expected header or form value means it MUST be absent. An accept may carry `result` (typed token response fields, compared by exact equality). A reject carries the canonical OAuth `error` code, the HTTP `status`, and the `error_description` and optional `error_uri` of the typed token error.",
+  "notes": "HTTP vectors. Each vector gives the call `input` (`subject_token` and `subject_token_type`, the optional `actor_token`, `actor_token_type`, `resource`, `audience`, `scope` and `requested_token_type` request parameters, and `client_auth: client_secret_post` to switch from the default client_secret_basic), the canned `http` responses keyed by request path (`body_fixture` is relative to spec/test-fixtures/), the request the client must send (`expect_request`), and the outcome (`expect`). The endpoint is /token. Client credentials default to client_id=cid, client_secret=secret. An empty expected header or form value means it MUST be absent. An accept may carry `result` (typed token response fields, compared by exact equality). A reject carries the canonical OAuth `error` code, the HTTP `status`, and the `error_description` and optional `error_uri` of the typed token error; or, for a success (2xx) response the client must refuse, `error: invalid_token_response` and the `fields` (in required_fields order) it lacks. A required field that is absent, null, \"\" or not a string counts as missing.",
   "required_fields": [
     "access_token",
     "issued_token_type",
@@ -554,6 +554,150 @@
             "status": 400,
             "error_description": "the subject_token_type is not supported for this client",
             "error_uri": "https://docs.example.org/oauth/errors#invalid_request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "EXCH-007",
+      "title": "A success response without issued_token_type is rejected",
+      "given": "A token exchange whose HTTP 200 response carries access_token and token_type but an issued_token_type that is absent, null, empty, or not a string",
+      "when": "The response body is parsed",
+      "then": "The exchange fails with an invalid token response (not an OAuth error) naming issued_token_type as missing; no token is returned",
+      "references": [
+        "RFC 8693 §2.2.1"
+      ],
+      "vectors": [
+        {
+          "name": "missing",
+          "input": {
+            "subject_token": "eyJhbGciOiJFUzI1NiJ9.subject.tok",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+          },
+          "http": {
+            "/token": {
+              "status": 200,
+              "body_fixture": "token-exchange/exchange-missing-issued-token-type.json"
+            }
+          },
+          "expect_request": {
+            "path": "/token",
+            "method": "POST",
+            "headers": {
+              "authorization": "Basic Y2lkOnNlY3JldA==",
+              "content-type": "application/x-www-form-urlencoded"
+            },
+            "form": {
+              "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+              "subject_token": "eyJhbGciOiJFUzI1NiJ9.subject.tok",
+              "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_token_response",
+            "fields": [
+              "issued_token_type"
+            ]
+          }
+        },
+        {
+          "name": "null",
+          "input": {
+            "subject_token": "eyJhbGciOiJFUzI1NiJ9.subject.tok",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+          },
+          "http": {
+            "/token": {
+              "status": 200,
+              "body_fixture": "token-exchange/exchange-null-issued-token-type.json"
+            }
+          },
+          "expect_request": {
+            "path": "/token",
+            "method": "POST",
+            "headers": {
+              "authorization": "Basic Y2lkOnNlY3JldA==",
+              "content-type": "application/x-www-form-urlencoded"
+            },
+            "form": {
+              "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+              "subject_token": "eyJhbGciOiJFUzI1NiJ9.subject.tok",
+              "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_token_response",
+            "fields": [
+              "issued_token_type"
+            ]
+          }
+        },
+        {
+          "name": "empty",
+          "input": {
+            "subject_token": "eyJhbGciOiJFUzI1NiJ9.subject.tok",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+          },
+          "http": {
+            "/token": {
+              "status": 200,
+              "body_fixture": "token-exchange/exchange-empty-issued-token-type.json"
+            }
+          },
+          "expect_request": {
+            "path": "/token",
+            "method": "POST",
+            "headers": {
+              "authorization": "Basic Y2lkOnNlY3JldA==",
+              "content-type": "application/x-www-form-urlencoded"
+            },
+            "form": {
+              "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+              "subject_token": "eyJhbGciOiJFUzI1NiJ9.subject.tok",
+              "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_token_response",
+            "fields": [
+              "issued_token_type"
+            ]
+          }
+        },
+        {
+          "name": "non-string",
+          "input": {
+            "subject_token": "eyJhbGciOiJFUzI1NiJ9.subject.tok",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+          },
+          "http": {
+            "/token": {
+              "status": 200,
+              "body_fixture": "token-exchange/exchange-non-string-issued-token-type.json"
+            }
+          },
+          "expect_request": {
+            "path": "/token",
+            "method": "POST",
+            "headers": {
+              "authorization": "Basic Y2lkOnNlY3JldA==",
+              "content-type": "application/x-www-form-urlencoded"
+            },
+            "form": {
+              "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+              "subject_token": "eyJhbGciOiJFUzI1NiJ9.subject.tok",
+              "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"
+            }
+          },
+          "expect": {
+            "outcome": "reject",
+            "error": "invalid_token_response",
+            "fields": [
+              "issued_token_type"
+            ]
           }
         }
       ]

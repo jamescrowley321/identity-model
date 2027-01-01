@@ -42,7 +42,7 @@ func readFixture(t *testing.T, name string) []byte {
 	return b
 }
 
-// loadSigningKey loads the RSA private signing key shared by the conformance
+// loadSigningKey loads the RSA private signing key shared by the spec
 // fixtures (kid=test-key-1).
 func loadSigningKey(t *testing.T) *jose.JSONWebKey {
 	t.Helper()
@@ -161,7 +161,7 @@ func TestValidate_ValidToken_ES256(t *testing.T) {
 	set := keySetFromJSON(t, jwksJSON(t, pub))
 
 	token := signWith(t, priv, jose.ES256, validClaims())
-	if _, err := Validate(context.Background(), token, set, withFixedNow()); err != nil {
+	if _, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow()); err != nil {
 		t.Fatalf("Validate ES256: %v", err)
 	}
 }
@@ -171,27 +171,26 @@ func TestValidate_AlgNone_Rejected(t *testing.T) {
 	set := fixtureKeySet(t)
 	token := string(readFixture(t, "alg-none-token.txt"))
 
-	_, err := Validate(context.Background(), token, set, withFixedNow())
+	_, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	if !errors.Is(err, ErrAlgNone) {
 		t.Fatalf("err = %v, want ErrAlgNone", err)
 	}
 }
 
-// JWT-004: nonce is validated when WithExpectedNonce is supplied.
-func TestValidate_Nonce(t *testing.T) {
+// A nonce is an ID Token rule (package idtoken), not a base-validation option:
+// Validate exposes the claim and never checks it.
+func TestValidate_NonceIsNotChecked(t *testing.T) {
 	set := fixtureKeySet(t)
 	claims := validClaims()
 	claims["nonce"] = "n-abc"
 	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
 
-	if _, err := Validate(context.Background(), token, set, WithExpectedNonce("n-abc"), withFixedNow()); err != nil {
-		t.Fatalf("matching nonce: %v", err)
+	got, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
+	if err != nil {
+		t.Fatalf("a token carrying a nonce: %v", err)
 	}
-
-	_, err := Validate(context.Background(), token, set, WithExpectedNonce("n-wrong"), withFixedNow())
-	var cve *ClaimValidationError
-	if !errors.As(err, &cve) || cve.Claim != "nonce" {
-		t.Fatalf("err = %v, want ClaimValidationError on nonce", err)
+	if got.Nonce != "n-abc" {
+		t.Fatalf("Nonce = %q, want %q", got.Nonce, "n-abc")
 	}
 }
 
@@ -202,7 +201,7 @@ func TestValidate_Expired(t *testing.T) {
 	claims["exp"] = fixedNow.Add(-time.Hour).Unix()
 	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
 
-	_, err := Validate(context.Background(), token, set, withFixedNow())
+	_, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	var cve *ClaimValidationError
 	if !errors.As(err, &cve) || cve.Claim != "exp" {
 		t.Fatalf("err = %v, want ClaimValidationError on exp", err)
@@ -216,7 +215,7 @@ func TestValidate_NotYetValid(t *testing.T) {
 	claims["nbf"] = fixedNow.Add(time.Hour).Unix()
 	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
 
-	_, err := Validate(context.Background(), token, set, withFixedNow())
+	_, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	var cve *ClaimValidationError
 	if !errors.As(err, &cve) || cve.Claim != "nbf" {
 		t.Fatalf("err = %v, want ClaimValidationError on nbf", err)
@@ -228,7 +227,7 @@ func TestValidate_WrongIssuer(t *testing.T) {
 	set := fixtureKeySet(t)
 	token := signWith(t, loadSigningKey(t), jose.RS256, validClaims())
 
-	_, err := Validate(context.Background(), token, set, WithExpectedIssuer("https://evil.example.com"), withFixedNow())
+	_, err := Validate(context.Background(), token, set, WithExpectedIssuer("https://evil.example.com"), WithExpectedAudience(testAudience), withFixedNow())
 	var cve *ClaimValidationError
 	if !errors.As(err, &cve) || cve.Claim != "iss" {
 		t.Fatalf("err = %v, want ClaimValidationError on iss", err)
@@ -263,6 +262,56 @@ func TestValidate_AudienceArray(t *testing.T) {
 	}
 }
 
+// JWT-019: with no expected audience (unset or empty), a token that names an
+// audience is rejected on aud (RFC 7519 §4.1.3: the processor does not identify
+// with any value); a token whose aud is absent, null, "" or [] names none and
+// passes the aud check, as in the reference.
+func TestValidate_AudienceWithoutExpectedAudience(t *testing.T) {
+	const absent = "absent"
+	cases := map[string]struct {
+		aud    any
+		opts   []Option
+		reject bool
+	}{
+		"string, option unset":      {aud: testAudience, reject: true},
+		"string, option empty":      {aud: testAudience, opts: []Option{WithExpectedAudience("")}, reject: true},
+		"array, option unset":       {aud: []string{"a", "b"}, reject: true},
+		"array of empty string":     {aud: []string{""}, reject: true},
+		"absent, option unset":      {aud: absent},
+		"null, option unset":        {aud: nil},
+		"empty string, unset":       {aud: ""},
+		"empty array, option unset": {aud: []string{}},
+	}
+	set := fixtureKeySet(t)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			claims := validClaims()
+			if s, ok := tc.aud.(string); ok && s == absent {
+				delete(claims, "aud")
+			} else {
+				claims["aud"] = tc.aud
+			}
+			token := signWith(t, loadSigningKey(t), jose.RS256, claims)
+
+			_, err := Validate(context.Background(), token, set, append(tc.opts, withFixedNow())...)
+			if !tc.reject {
+				if err != nil {
+					t.Fatalf("err = %v, want accepted", err)
+				}
+				return
+			}
+			var cve *ClaimValidationError
+			if !errors.As(err, &cve) {
+				t.Fatalf("err = %v, want ClaimValidationError on aud", err)
+			}
+			want := ClaimValidationError{Claim: "aud", Reason: "token names an audience but no expected audience is configured"}
+			if *cve != want {
+				t.Fatalf("err = %#v, want %#v", *cve, want)
+			}
+		})
+	}
+}
+
 // JWT-009: a token signed by the wrong key fails signature verification.
 func TestValidate_BadSignature(t *testing.T) {
 	set := fixtureKeySet(t)
@@ -275,7 +324,7 @@ func TestValidate_BadSignature(t *testing.T) {
 	forged := &jose.JSONWebKey{Key: other, KeyID: testKid, Algorithm: "RS256"}
 	token := signWith(t, forged, jose.RS256, validClaims())
 
-	_, err = Validate(context.Background(), token, set, withFixedNow())
+	_, err = Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	if !errors.Is(err, ErrSignature) {
 		t.Fatalf("err = %v, want ErrSignature", err)
 	}
@@ -312,11 +361,117 @@ func TestValidate_KidNotFound_ForcesRefresh(t *testing.T) {
 	}
 
 	token := signWith(t, signing, jose.RS256, validClaims())
-	if _, err := Validate(context.Background(), token, set, withFixedNow()); err != nil {
+	if _, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow()); err != nil {
 		t.Fatalf("Validate after refresh: %v", err)
 	}
 	if calls < 2 {
 		t.Errorf("expected a forced refresh (>=2 fetches), got %d", calls)
+	}
+}
+
+// countingKeySet serves jwksJSON like keySetFromJSON and also returns a pointer
+// to the number of JWKS requests served.
+func countingKeySet(t *testing.T, jwksJSON []byte) (*jwks.JSONWebKeySet, *int) {
+	t.Helper()
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jwksJSON)
+	}))
+	t.Cleanup(srv.Close)
+	set, err := jwks.FetchKeySet(context.Background(), srv.URL, jwks.WithInsecureAllowHTTP())
+	if err != nil {
+		t.Fatalf("fetch key set: %v", err)
+	}
+	return set, &calls
+}
+
+// kidless returns a copy of key with no kid, so tokens it signs carry none.
+func kidless(key *jose.JSONWebKey) *jose.JSONWebKey {
+	k := *key
+	k.KeyID = ""
+	return &k
+}
+
+// JWKS-009: a token with no kid verifies against the single key in the set,
+// even though that key has a kid, with no forced refresh.
+func TestValidate_NoKid_SingleKey(t *testing.T) {
+	signer := loadSigningKey(t)
+	set, calls := countingKeySet(t, jwksJSON(t, signer.Public()))
+	token := signWith(t, kidless(signer), jose.RS256, validClaims())
+
+	if _, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow()); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if *calls != 1 {
+		t.Errorf("JWKS requests = %d, want 1 (no forced refresh)", *calls)
+	}
+}
+
+// JWKS-009: with no kid, an RS256 token is verified by the RSA key of an
+// {EC, RSA} set rather than the first key.
+func TestValidate_NoKid_KtyNarrowing(t *testing.T) {
+	ecPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signing := loadSigningKey(t)
+	ecPub := jose.JSONWebKey{Key: &ecPriv.PublicKey, KeyID: "ec-key", Use: "sig"}
+	rsaPub := jose.JSONWebKey{Key: signing.Public().Key, KeyID: testKid, Use: "sig"}
+	set, calls := countingKeySet(t, jwksJSON(t, ecPub, rsaPub))
+	token := signWith(t, kidless(signing), jose.RS256, validClaims())
+
+	if _, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow()); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if *calls != 1 {
+		t.Errorf("JWKS requests = %d, want 1 (no forced refresh)", *calls)
+	}
+}
+
+// JWKS-009: with no kid and two RSA signing keys the key is ambiguous, a typed
+// error distinct from key-not-found.
+func TestValidate_NoKid_Ambiguous(t *testing.T) {
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signing := loadSigningKey(t)
+	set, calls := countingKeySet(t, jwksJSON(t,
+		jose.JSONWebKey{Key: signing.Public().Key, KeyID: testKid, Use: "sig"},
+		jose.JSONWebKey{Key: &other.PublicKey, KeyID: "other-key", Use: "sig"},
+	))
+	token := signWith(t, kidless(signing), jose.RS256, validClaims())
+
+	_, err = Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
+	if !errors.Is(err, jwks.ErrAmbiguousKey) {
+		t.Fatalf("err = %v, want jwks.ErrAmbiguousKey", err)
+	}
+	if errors.Is(err, jwks.ErrKeyNotFound) {
+		t.Errorf("err = %v, want an error distinct from key-not-found", err)
+	}
+	if *calls != 1 {
+		t.Errorf("JWKS requests = %d, want 1 (no forced refresh)", *calls)
+	}
+}
+
+// JWKS-010: a correctly signed RS256 token is rejected when the key that
+// verifies it declares RS384, whether the token names it by kid or not.
+func TestValidate_KeyDeclaringOtherAlg(t *testing.T) {
+	signing := loadSigningKey(t)
+	for _, key := range []*jose.JSONWebKey{signing, kidless(signing)} {
+		t.Run("kid="+key.KeyID, func(t *testing.T) {
+			set := keySetFromJSON(t, jwksJSON(t,
+				jose.JSONWebKey{Key: signing.Public().Key, KeyID: testKid, Algorithm: "RS384", Use: "sig"},
+			))
+			token := signWith(t, key, jose.RS256, validClaims())
+
+			_, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
+			if !errors.Is(err, jwks.ErrKeyAlgorithmMismatch) {
+				t.Fatalf("err = %v, want jwks.ErrKeyAlgorithmMismatch", err)
+			}
+		})
 	}
 }
 
@@ -329,7 +484,7 @@ func TestValidate_KidNeverFound(t *testing.T) {
 	set := keySetFromJSON(t, jwksJSON(t, jose.JSONWebKey{Key: &placeholder.PublicKey, KeyID: "stale-key", Algorithm: "RS256", Use: "sig"}))
 	token := signWith(t, loadSigningKey(t), jose.RS256, validClaims())
 
-	_, err = Validate(context.Background(), token, set, withFixedNow())
+	_, err = Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	if !errors.Is(err, jwks.ErrKeyNotFound) {
 		t.Fatalf("err = %v, want jwks.ErrKeyNotFound", err)
 	}
@@ -343,11 +498,11 @@ func TestValidate_ClockSkew(t *testing.T) {
 	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
 
 	// Without skew: rejected.
-	if _, err := Validate(context.Background(), token, set, withFixedNow()); !errors.Is(err, ErrClaimValidation) {
+	if _, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow()); !errors.Is(err, ErrClaimValidation) {
 		t.Fatalf("no-skew err = %v, want ErrClaimValidation", err)
 	}
 	// With 60s skew: accepted.
-	if _, err := Validate(context.Background(), token, set, WithClockSkew(60*time.Second), withFixedNow()); err != nil {
+	if _, err := Validate(context.Background(), token, set, WithClockSkew(60*time.Second), WithExpectedAudience(testAudience), withFixedNow()); err != nil {
 		t.Fatalf("with skew: %v", err)
 	}
 }
@@ -358,7 +513,7 @@ func TestValidate_RequiredClaims(t *testing.T) {
 
 	// Missing the required claim.
 	token := signWith(t, loadSigningKey(t), jose.RS256, validClaims())
-	_, err := Validate(context.Background(), token, set, WithRequiredClaims("scope"), withFixedNow())
+	_, err := Validate(context.Background(), token, set, WithRequiredClaims("scope"), WithExpectedAudience(testAudience), withFixedNow())
 	var cve *ClaimValidationError
 	if !errors.As(err, &cve) || cve.Claim != "scope" {
 		t.Fatalf("err = %v, want ClaimValidationError on scope", err)
@@ -368,7 +523,7 @@ func TestValidate_RequiredClaims(t *testing.T) {
 	claims := validClaims()
 	claims["scope"] = "openid profile"
 	token = signWith(t, loadSigningKey(t), jose.RS256, claims)
-	c, err := Validate(context.Background(), token, set, WithRequiredClaims("scope"), withFixedNow())
+	c, err := Validate(context.Background(), token, set, WithRequiredClaims("scope"), WithExpectedAudience(testAudience), withFixedNow())
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -384,17 +539,44 @@ func TestValidate_MissingIat(t *testing.T) {
 	delete(claims, "iat")
 	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
 
-	_, err := Validate(context.Background(), token, set, withFixedNow())
+	_, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	var cve *ClaimValidationError
 	if !errors.As(err, &cve) || cve.Claim != "iat" {
 		t.Fatalf("err = %v, want ClaimValidationError on iat", err)
 	}
 }
 
+// JWT-018: a token missing exp is rejected (RFC 9068 §2.2), whatever the
+// options.
+func TestValidate_MissingExp(t *testing.T) {
+	set := fixtureKeySet(t)
+	claims := validClaims()
+	delete(claims, "exp")
+	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
+
+	for name, opts := range map[string][]Option{
+		"default":    {withFixedNow()},
+		"clock skew": {withFixedNow(), WithClockSkew(24 * time.Hour)},
+		"required":   {withFixedNow(), WithRequiredClaims("sub")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Validate(context.Background(), token, set, opts...)
+			var cve *ClaimValidationError
+			if !errors.As(err, &cve) {
+				t.Fatalf("err = %v, want *ClaimValidationError", err)
+			}
+			want := ClaimValidationError{Claim: "exp", Reason: "required claim is missing"}
+			if *cve != want {
+				t.Fatalf("err = %#v, want %#v", *cve, want)
+			}
+		})
+	}
+}
+
 // A malformed token (not three segments) is rejected before any crypto.
 func TestValidate_Malformed(t *testing.T) {
 	set := fixtureKeySet(t)
-	_, err := Validate(context.Background(), "not.a.valid.jwt.token", set, withFixedNow())
+	_, err := Validate(context.Background(), "not.a.valid.jwt.token", set, WithExpectedAudience(testAudience), withFixedNow())
 	if !errors.Is(err, ErrMalformedToken) {
 		t.Fatalf("err = %v, want ErrMalformedToken", err)
 	}
@@ -406,7 +588,7 @@ func TestValidate_UnsupportedAlgorithm(t *testing.T) {
 	token := signWith(t, loadSigningKey(t), jose.RS256, validClaims())
 
 	// Restrict the allowlist to ES256 only; the RS256 token is then disallowed.
-	_, err := Validate(context.Background(), token, set, WithAllowedAlgorithms("ES256"), withFixedNow())
+	_, err := Validate(context.Background(), token, set, WithAllowedAlgorithms("ES256"), WithExpectedAudience(testAudience), withFixedNow())
 	if !errors.Is(err, ErrUnsupportedAlgorithm) {
 		t.Fatalf("err = %v, want ErrUnsupportedAlgorithm", err)
 	}
@@ -427,7 +609,7 @@ func TestClaims_Accessors(t *testing.T) {
 	claims["email"] = "a@example.com"
 	token := signWith(t, loadSigningKey(t), jose.RS256, claims)
 
-	c, err := Validate(context.Background(), token, set, withFixedNow())
+	c, err := Validate(context.Background(), token, set, WithExpectedAudience(testAudience), withFixedNow())
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -515,6 +697,38 @@ func TestParseClaims_DuplicateKey(t *testing.T) {
 	// A nested object may legitimately repeat a key name at its own level.
 	if _, err := parseClaims([]byte(`{"iss":"good","ctx":{"k":1},"sub":"s","iat":1700000000}`)); err != nil {
 		t.Errorf("nested object wrongly rejected: %v", err)
+	}
+}
+
+// A present exp/nbf/iat that is not a JSON number is a claim error naming the
+// claim (RFC 7519 §4.1.4-§4.1.6): a numeric string is not coerced, a boolean is
+// not a number and null names no time.
+func TestParseClaims_NonNumericDate(t *testing.T) {
+	cases := []struct {
+		payload string
+		claim   string
+	}{
+		{`{"exp":"4102444800","iat":1700000000}`, "exp"},
+		{`{"exp":true,"iat":1700000000}`, "exp"},
+		{`{"exp":null,"iat":1700000000}`, "exp"},
+		{`{"exp":4102444800,"iat":"1699999940"}`, "iat"},
+		{`{"exp":4102444800,"iat":false}`, "iat"},
+		{`{"exp":4102444800,"iat":null}`, "iat"},
+		{`{"exp":4102444800,"iat":1700000000,"nbf":"1699999940"}`, "nbf"},
+		{`{"exp":4102444800,"iat":1700000000,"nbf":true}`, "nbf"},
+		{`{"exp":4102444800,"iat":1700000000,"nbf":null}`, "nbf"},
+		{`{"exp":4102444800,"iat":1700000000,"nbf":{}}`, "nbf"},
+	}
+	for _, tc := range cases {
+		_, err := parseClaims([]byte(tc.payload))
+		want := &ClaimValidationError{Claim: tc.claim, Reason: "must be a JSON number (NumericDate)"}
+		var got *ClaimValidationError
+		if !errors.As(err, &got) || *got != *want {
+			t.Errorf("%s: err = %#v, want %#v", tc.payload, err, want)
+		}
+	}
+	if _, err := parseClaims([]byte(`{"exp":4102444800.25,"iat":-1,"nbf":1e9}`)); err != nil {
+		t.Errorf("numeric dates wrongly rejected: %v", err)
 	}
 }
 

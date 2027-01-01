@@ -8,5 +8,6 @@
 //! party to the exchange is in this process, so the tests are deterministic.
 
 mod claims_validation;
+mod contract;
 mod dpop_resource_server;
 mod token_exchange;

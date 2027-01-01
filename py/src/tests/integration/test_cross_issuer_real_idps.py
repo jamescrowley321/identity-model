@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotenv import dotenv_values
 import httpx
 import jwt
 import pytest
@@ -37,6 +38,7 @@ from py_identity_model import (
 )
 
 from ..harness.rs_server import boot_rs
+from .test_utils import issuer_from_discovery_address
 
 
 pytest.importorskip("fastapi_identity_model")
@@ -67,15 +69,16 @@ PROVIDERS = (
 
 
 def _read_env(env_file: str) -> dict[str, str]:
-    """Parse a committed ``.env.<provider>`` fixture file into a dict."""
-    values: dict[str, str] = {}
-    for raw in (_REPO_ROOT / env_file).read_text().splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, val = line.partition("=")
-        values[key.strip()] = val.strip()
-    return values
+    """Parse a committed ``.env.<provider>`` fixture file into a dict.
+
+    ``${IM_*_PORT:-default}`` references resolve from the environment, so the
+    fixture's host port follows the Makefile's per-worktree offset.
+    """
+    return {
+        key: value
+        for key, value in dotenv_values(_REPO_ROOT / env_file).items()
+        if value is not None
+    }
 
 
 def _mint_real_token(cfg: ProviderConfig) -> str:
@@ -86,7 +89,9 @@ def _mint_real_token(cfg: ProviderConfig) -> str:
     """
     env = _read_env(cfg.env_file)
     disco = get_discovery_document(
-        DiscoveryDocumentRequest(address=env["TEST_DISCO_ADDRESS"])
+        DiscoveryDocumentRequest(
+            issuer=issuer_from_discovery_address(env["TEST_DISCO_ADDRESS"])
+        )
     )
     if not disco.is_successful or not disco.token_endpoint:
         pytest.skip(f"{cfg.name} discovery unreachable: {disco.error}")
@@ -150,7 +155,7 @@ def test_real_cross_issuer_tokens_are_rejected(real_idp_tokens):
         assert audience, f"{owner} token carried no audience to bind the RS to"
 
         boot_kwargs = {
-            "discovery_url": env["TEST_DISCO_ADDRESS"],
+            "issuer": issuer_from_discovery_address(env["TEST_DISCO_ADDRESS"]),
             "audience": audience,
         }
         if scope:
