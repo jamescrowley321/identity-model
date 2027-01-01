@@ -19,10 +19,15 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: 'Branch to release from'
+        description: 'Branch to release from (always run this workflow from main)'
         required: true
         default: 'main'
-        type: string
+        # A fixed list, because the release jobs run this branch's code while
+        # holding the release App's token.
+        type: choice
+        options:
+          - main
+          - release/v5
 
 permissions:
   contents: read
@@ -53,12 +58,17 @@ jobs:
   # which is why conformance.yml no longer needs its own push-to-main trigger.
   conformance:
     uses: ./.github/workflows/conformance.yml
+    with:
+      ref: ${{ github.event.inputs.branch || github.ref_name }}
 
   release:
     needs: [ci, conformance]
     runs-on: ubuntu-latest
+    # Holds the release App's private key, for runs on main only (oss-admin). As
+    # a repository secret, any branch's workflow could read it.
+    environment: release-please
     concurrency:
-      group: ${{ github.workflow }}-release-${{ github.ref_name }}
+      group: ${{ github.workflow }}-release-${{ github.event.inputs.branch || github.ref_name }}
       cancel-in-progress: false
 
     permissions:
@@ -103,8 +113,9 @@ jobs:
 
       - name: Determine branch name
         id: branch
+        env:
+          BRANCH: ${{ github.event.inputs.branch || github.ref_name }}
         run: |
-          BRANCH="${{ github.event.inputs.branch || github.ref_name }}"
           echo "name=$BRANCH" >> $GITHUB_OUTPUT
           if [[ "$BRANCH" == "main" ]]; then
             echo "is_prerelease=false" >> $GITHUB_OUTPUT
@@ -218,12 +229,14 @@ jobs:
 
       - name: Release Summary
         if: steps.release.outputs.released == 'true'
+        env:
+          BRANCH: ${{ steps.branch.outputs.name }}
         run: |
           echo "## Release Published" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Version:** ${{ steps.release.outputs.version }}" >> $GITHUB_STEP_SUMMARY
           echo "**Tag:** ${{ steps.release.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Branch:** ${{ steps.branch.outputs.name }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Branch:** $BRANCH" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           if [[ "${{ steps.branch.outputs.is_prerelease }}" == "true" ]]; then
             echo "This is a **prerelease** version." >> $GITHUB_STEP_SUMMARY
@@ -245,14 +258,15 @@ jobs:
   # pyproject.toml). Runs AFTER the core release job so the two pipelines never
   # push to main concurrently. When it cuts a version, the App-token-pushed
   # fastapi-identity-model-v* tag triggers release-fastapi.yml, which builds
-  # and publishes to PyPI via trusted publishing. Main-only: the package config
-  # has no prerelease branch group, so other branches must not run it.
+  # and publishes to PyPI via trusted publishing. Stable releases come from
+  # main; release/v5 uses the package's alpha prerelease branch group.
   release-fastapi-version:
     needs: release
-    if: ${{ (github.event.inputs.branch || github.ref_name) == 'main' }}
+    if: ${{ (github.event.inputs.branch || github.ref_name) == 'main' || (github.event.inputs.branch || github.ref_name) == 'release/v5' }}
     runs-on: ubuntu-latest
+    environment: release-please # see the release job
     concurrency:
-      group: ${{ github.workflow }}-release-fastapi-${{ github.ref_name }}
+      group: ${{ github.workflow }}-release-fastapi-${{ github.event.inputs.branch || github.ref_name }}
       cancel-in-progress: false
 
     permissions:
@@ -271,12 +285,14 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: ${{ github.event.inputs.branch || github.ref_name }}
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Sync with commits pushed by the core release job
-        run: git pull --ff-only origin main
+        env:
+          BRANCH: ${{ github.event.inputs.branch || github.ref_name }}
+        run: git pull --ff-only origin "$BRANCH"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -314,6 +330,7 @@ jobs:
     needs: release-fastapi-version
     if: ${{ (github.event.inputs.branch || github.ref_name) == 'main' }}
     runs-on: ubuntu-latest
+    environment: release-please # see the release job
     concurrency:
       group: ${{ github.workflow }}-release-go-${{ github.ref_name }}
       cancel-in-progress: false
@@ -374,6 +391,7 @@ jobs:
     needs: release-go-version
     if: ${{ (github.event.inputs.branch || github.ref_name) == 'main' }}
     runs-on: ubuntu-latest
+    environment: release-please # see the release job
     concurrency:
       group: ${{ github.workflow }}-release-rust-${{ github.ref_name }}
       cancel-in-progress: false
