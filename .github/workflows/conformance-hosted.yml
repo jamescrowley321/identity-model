@@ -46,9 +46,9 @@ on:
         type: string
         default: ""
       # go/rust only: space-separated plans; empty runs every plan the harness
-      # has a conformance/configs/<harness>-<plan>.json for.
+      # has a [<harness>-<plan>] entry in conformance/plans.toml for.
       plans:
-        description: "go/rust: plans to run (space-separated; empty = every plan with a configs/<harness>-<plan>.json)"
+        description: "go/rust: plans to run (space-separated; empty = every plan with a [<harness>-<plan>] entry in plans.toml)"
         type: string
         default: ""
 

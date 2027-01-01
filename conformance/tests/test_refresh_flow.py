@@ -11,7 +11,6 @@ refresh flow on this plan only.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -20,7 +19,7 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from run_tests import drive_rp_authorize, load_manifest
+from run_tests import PLANS, drive_rp_authorize, load_manifest
 
 from py_identity_model import (
     ClientAuthMethod,
@@ -260,7 +259,7 @@ def test_refresh_uses_the_session_client(
 
 
 def test_refresh_config_names_the_suite_plan() -> None:
-    config = json.loads((CONFORMANCE_DIR / "configs/refresh-token-rp.json").read_text())
+    config = PLANS["refresh-token-rp"]
     assert (config["plan_name"], config["refresh"], config["variant"]) == (
         "oidcc-client-refreshtoken-test-plan",
         True,

@@ -7,8 +7,6 @@ before a plan is created, not module by module.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -16,6 +14,7 @@ import respx
 from fastapi.testclient import TestClient
 from run_tests import (
     OP_CALLBACK_PROFILES,
+    PLANS,
     apply_rp_public_url,
     effective_rp_public_url,
     rebase_rp_urls,
@@ -28,7 +27,6 @@ HOSTED = "https://www.certification.openid.net/"
 LOCAL = "https://localhost.emobix.co.uk:8443"
 PUBLIC = "https://rp.example.com"
 CONFIGS = OP_CALLBACK_PROFILES.keys()
-CONFIG_DIR = Path(__file__).parent.parent / "configs"
 
 
 def test_callback_profiles_are_the_dynamic_and_logout_plans():
@@ -76,7 +74,7 @@ def test_public_url_is_accepted_when_hosted():
 
 @pytest.mark.parametrize("profile", ["rpinitiated-logout-rp", "backchannel-logout-rp"])
 def test_logout_configs_register_the_public_backchannel_uri(profile):
-    client = json.loads((CONFIG_DIR / f"{profile}.json").read_text())["client"]
+    client = PLANS[profile]["client"]
 
     overridden = apply_rp_public_url(client, PUBLIC + "/")
 
@@ -84,7 +82,7 @@ def test_logout_configs_register_the_public_backchannel_uri(profile):
     assert {k: v for k, v in overridden.items() if k != "backchannel_logout_uri"} == {
         k: v for k, v in client.items() if k != "backchannel_logout_uri"
     }
-    # The committed config, used by the local suite, is left untouched.
+    # The plan, used by the local suite, is left untouched.
     assert client["backchannel_logout_uri"] == "http://rp:8888/backchannel-logout"
 
 
@@ -172,7 +170,7 @@ def test_non_json_health_is_refused():
 
 
 def test_rebase_moves_default_origin_urls_to_the_harness_port():
-    config = json.loads((CONFIG_DIR / "backchannel-logout-rp.json").read_text())
+    config = PLANS["backchannel-logout-rp"]
 
     rebased = rebase_rp_urls(config["client"], "http://localhost:8988")
 
@@ -183,7 +181,7 @@ def test_rebase_moves_default_origin_urls_to_the_harness_port():
 
 
 def test_rebase_to_the_default_origin_is_a_no_op():
-    config = json.loads((CONFIG_DIR / "dynamic-rp.json").read_text())
+    config = PLANS["dynamic-rp"]
 
     assert (
         rebase_rp_urls(config["client"], "http://localhost:8888/") == config["client"]

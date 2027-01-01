@@ -105,27 +105,30 @@ The conformance suite uses `localhost.emobix.co.uk` which resolves to `127.0.0.1
 
 ## Test Plans
 
-| Plan | Config | Description |
-|------|--------|-------------|
-| `basic-rp` | `configs/basic-rp.json` | Basic RP certification (code flow, client_secret_basic) |
-| `config-rp` | `configs/config-rp.json` | Config RP certification (discovery-based config) |
-| `config-client-secret-post-rp` | `configs/config-client-secret-post-rp.json` | Config RP, `client_secret_post` |
-| `config-private-key-jwt-rp` | `configs/config-private-key-jwt-rp.json` | Config RP, `private_key_jwt` (RFC 7523) |
-| `config-tls-client-auth-rp` | `configs/config-tls-client-auth-rp.json` | Config RP, `tls_client_auth` (RFC 8705 §2.1) |
-| `config-self-signed-tls-client-auth-rp` | `configs/config-self-signed-tls-client-auth-rp.json` | Config RP, `self_signed_tls_client_auth` (RFC 8705 §2.2) |
-| `form-post-basic-rp` | `configs/form-post-basic-rp.json` | Basic RP with `form_post` response mode |
-| `refresh-token-rp` | `configs/refresh-token-rp.json` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
-| `comprehensive-rp` | `configs/comprehensive-rp.json` | Comprehensive RP (`oidcc-client-test-plan`, not certifiable), code flow + `client_secret_basic`: 26 of the 29 modules that apply (see below) |
-| `comprehensive-form-post-rp` | `configs/comprehensive-form-post-rp.json` | Comprehensive RP, `form_post` response mode: the `login_required` error response |
-| `comprehensive-mtls-rp` | `configs/comprehensive-mtls-rp.json` | Comprehensive RP, `self_signed_tls_client_auth`: the token endpoint in `mtls_endpoint_aliases` |
-| `fapi2-*rp` (4 plans) | `fapi_plans.py` | FAPI 2.0 Security Profile RP, one plan per client authentication and sender constraint (see [below](#fapi-20-security-profile-rp)) |
-| `fapi2-message-signing-*rp` (28 plans) | `fapi_plans.py` | FAPI 2.0 Message Signing RP: the same four clients, with signed requests, JARM responses and `authorization_details` in each combination |
-| `fastapi-basic-rp` | `configs/fastapi-basic-rp.json` | Basic RP regression for the fastapi-identity-model router (`--rp-url http://localhost:8889`) |
-| `fastapi-config-rp` | `configs/fastapi-config-rp.json` | Config RP regression for the fastapi-identity-model router |
-| `fastapi-form-post-basic-rp` | `configs/fastapi-form-post-basic-rp.json` | Form Post Basic RP regression for the fastapi-identity-model router |
-| `dynamic-rp` | `configs/dynamic-rp.json` | Dynamic RP (RFC 7591 registration, `request_uri` request objects). The two WebFinger modules are declared unsupported |
-| `rpinitiated-logout-rp` | `configs/rpinitiated-logout-rp.json` | RP-Initiated Logout RP |
-| `backchannel-logout-rp` | `configs/backchannel-logout-rp.json` | Back-Channel Logout RP |
+[`plans.toml`](plans.toml) defines every plan: the suite plan, its variant and the client
+values that differ from the defaults.
+
+| Plan | Description |
+|------|-------------|
+| `basic-rp` | Basic RP certification (code flow, client_secret_basic) |
+| `config-rp` | Config RP certification (discovery-based config) |
+| `config-client-secret-post-rp` | Config RP, `client_secret_post` |
+| `config-private-key-jwt-rp` | Config RP, `private_key_jwt` (RFC 7523) |
+| `config-tls-client-auth-rp` | Config RP, `tls_client_auth` (RFC 8705 §2.1) |
+| `config-self-signed-tls-client-auth-rp` | Config RP, `self_signed_tls_client_auth` (RFC 8705 §2.2) |
+| `form-post-basic-rp` | Basic RP with `form_post` response mode |
+| `refresh-token-rp` | Refresh Token RP (`oidcc-client-refreshtoken-test-plan`): the refreshed ID Token must keep the original `iss`/`sub`/`aud`, and a present `auth_time` must be the original's (OIDC Core §12.2) |
+| `comprehensive-rp` | Comprehensive RP (`oidcc-client-test-plan`, not certifiable), code flow + `client_secret_basic`: 26 of the 29 modules that apply (see below) |
+| `comprehensive-form-post-rp` | Comprehensive RP, `form_post` response mode: the `login_required` error response |
+| `comprehensive-mtls-rp` | Comprehensive RP, `self_signed_tls_client_auth`: the token endpoint in `mtls_endpoint_aliases` |
+| `fapi2-*rp` (4 plans) | FAPI 2.0 Security Profile RP, one plan per client authentication and sender constraint (see [below](#fapi-20-security-profile-rp)) |
+| `fapi2-message-signing-*rp` (28 plans) | FAPI 2.0 Message Signing RP: the same four clients, with signed requests, JARM responses and `authorization_details` in each combination |
+| `fastapi-basic-rp` | Basic RP regression for the fastapi-identity-model router (`--rp-url http://localhost:8889`) |
+| `fastapi-config-rp` | Config RP regression for the fastapi-identity-model router |
+| `fastapi-form-post-basic-rp` | Form Post Basic RP regression for the fastapi-identity-model router |
+| `dynamic-rp` | Dynamic RP (RFC 7591 registration, `request_uri` request objects). The two WebFinger modules are declared unsupported |
+| `rpinitiated-logout-rp` | RP-Initiated Logout RP |
+| `backchannel-logout-rp` | Back-Channel Logout RP |
 
 CI runs every plan on each pull request and on each push to `release/v5`: the
 basic, five config, form-post, refresh-token and three comprehensive plans (`conformance` job), the four FAPI 2.0
@@ -353,7 +356,7 @@ the suite's verdict with what the harness recorded for the module.
 `expected_modules.json` lists, for every plan, each module the plan must contain
 and what the RP has to do in it. The 32 FAPI 2.0 plans share four entries, since
 their modules depend only on the sender constraint and the response mode
-(`fapi_plans.py` names the entry). A module's entry has:
+(`expects` in `plans.toml` names the entry). A module's entry has:
 
 - `"expect": "accept"` — the harness completed the flow (`/results/{test_id}`
   reports `status: success`).
@@ -441,7 +444,7 @@ python run_tests.py --plan fapi2-rp \
 The conformance workflow runs every FAPI 2.0 plan in full on each pull request,
 in the `conformance-fapi2` and `conformance-fapi2-message-signing` jobs.
 
-Variants, as built by `fapi_plans.py`:
+Variants, as set in `plans.toml`:
 
 | Plan | Suite plan | Variant |
 |---|---|---|
@@ -536,7 +539,7 @@ and the [OpenID Connect Conformance Profiles v3.0](https://openid.net/wordpress-
 
 #### Variant configuration
 
-Our `config-rp.json` runs the plan with these variant parameters (see [`configs/config-rp.json`](configs/config-rp.json)):
+Our `config-rp` runs the plan with these variant parameters (`[config-rp]` in [`plans.toml`](plans.toml)):
 
 | Variant parameter | Our value | Effect on test selection |
 |---|---|---|

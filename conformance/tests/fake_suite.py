@@ -69,7 +69,7 @@ def fake_plan_runner(monkeypatch: pytest.MonkeyPatch) -> RunFakePlan:
                 m: run_tests.ModuleExpectation(expect="accept") for m in modules
             },
         )
-        run_tests.run_plan(config, "plan.json", profile="comprehensive-rp")
+        run_tests.run_plan(config, profile="comprehensive-rp")
         return flows
 
     return _run

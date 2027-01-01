@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from fapi_plans import FAPI_PLAN_CONFIGS
 import httpx
 import pytest
 import respx
@@ -305,9 +304,7 @@ def test_load_manifest_without_plan_raises(tmp_path):
     assert str(excinfo.value) == "no expected-module manifest for plan 'other'"
 
 
-@pytest.mark.parametrize(
-    "plan", sorted({*json.loads(MANIFEST_PATH.read_text()), *FAPI_PLAN_CONFIGS})
-)
+@pytest.mark.parametrize("plan", sorted(json.loads(MANIFEST_PATH.read_text())))
 def test_committed_manifest_loads(plan):
     assert load_manifest(plan) != {}
 

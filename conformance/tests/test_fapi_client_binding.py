@@ -21,7 +21,6 @@ from urllib.parse import parse_qsl, urlsplit
 import app as harness_app
 from cryptography.hazmat.primitives.asymmetric import ec
 from fake_suite import FakeSuite
-from fapi_plans import FAPI_PLAN_CONFIGS
 from fastapi.testclient import TestClient
 import httpx
 import jwt
@@ -938,7 +937,7 @@ MESSAGE_SIGNING_PREFIXES = {
 def test_the_fapi_plans_cover_each_combination(
     plan: str, pair: tuple[str, str], choices: dict[str, bool]
 ) -> None:
-    config = FAPI_PLAN_CONFIGS[plan]
+    config = run_tests.PLANS[plan]
     auth, constraint = pair
     assert run_tests.config_fapi_client(config) == FapiClient(
         FapiClientAuth(auth), FapiSenderConstraint(constraint), **choices
@@ -947,7 +946,8 @@ def test_the_fapi_plans_cover_each_combination(
 
 
 def test_no_fapi_plan_is_left_out_of_the_combinations() -> None:
-    signing = [p for p in FAPI_PLAN_CONFIGS if p.startswith("fapi2-message-signing")]
+    plans = {p for p in run_tests.PLANS if p.startswith("fapi2-")}
+    signing = {p for p in plans if p.startswith("fapi2-message-signing")}
 
-    assert set(FAPI_PLANS) == set(FAPI_PLAN_CONFIGS) - set(signing)
+    assert plans - signing == set(FAPI_PLANS)
     assert len(signing) == 7 * len(MESSAGE_SIGNING_PREFIXES)

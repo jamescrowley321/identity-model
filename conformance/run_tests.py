@@ -22,16 +22,11 @@ import shutil
 import sys
 import textwrap
 import time
+import tomllib
 from urllib.parse import urljoin, urlparse
 import zipfile
 
 from cryptography.hazmat.primitives.asymmetric import ec
-from fapi_plans import (
-    FAPI_MESSAGE_SIGNING_PLAN,
-    FAPI_PLAN_CONFIGS,
-    FAPI_PLAN_MODULES,
-    FAPI_SECURITY_PROFILE_PLAN,
-)
 import httpx
 
 
@@ -130,7 +125,7 @@ def apply_rp_public_url(
 ) -> dict | None:
     """Point the registered ``backchannel_logout_uri`` at the RP's public URL.
 
-    The committed logout configs register the docker-network address the local
+    The logout plans register the docker-network address the local
     suite uses; a hosted OP must be given the public one instead.
     """
     if (
@@ -148,7 +143,7 @@ def apply_rp_public_url(
 def rebase_rp_urls(client_overrides: dict | None, rp_base_url: str) -> dict | None:
     """Move the config's browser-facing RP URLs onto ``rp_base_url``.
 
-    The committed configs spell them on the default ``RP_BASE_URL``; a harness
+    ``plans.toml`` spells them on the default ``RP_BASE_URL``; a harness
     published on another host port (per-worktree port offset) needs them on
     its own origin. Values on any other origin are left alone.
     """
@@ -283,7 +278,7 @@ SECRETLESS_CLIENT_AUTH_METHODS = frozenset(
 )
 # Where the RP publishes the jwks the suite checks the client against: the
 # assertion key (RFC 7523 §3) or the certificate as x5c (RFC 8705 §2.2). For
-# tls_client_auth the config file registers the certificate subject (§2.1).
+# tls_client_auth the plan's entry registers the certificate subject (§2.1).
 _REGISTERED_JWKS_PATHS = {
     "private_key_jwt": "/fapi2-jwks",
     "self_signed_tls_client_auth": "/fapi2-mtls-jwks",
@@ -329,6 +324,8 @@ class FapiRequestType(StrEnum):
 # compares only the type (EnsureEffectiveAuthorizationEndpointRequestContainsValidRAR).
 AUTHORIZATION_DETAILS_TYPE = "payment_initiation"
 
+FAPI_SECURITY_PROFILE_PLAN = "fapi2-security-profile-final-client-test-plan"
+FAPI_MESSAGE_SIGNING_PLAN = "fapi2-message-signing-final-client-test-plan"
 FAPI_PLANS = frozenset({FAPI_SECURITY_PROFILE_PLAN, FAPI_MESSAGE_SIGNING_PLAN})
 
 
@@ -386,7 +383,7 @@ class ConformanceSuiteClient:
         "summary" / "everything" publish it. The downloadable plan export is
         available regardless of this setting.
 
-        ``client_overrides`` is the config file's ``client`` block, merged over
+        ``client_overrides`` is the plan's ``client`` table, merged over
         the default client registration. The logout profiles use it to register a
         ``backchannel_logout_uri`` / ``post_logout_redirect_uris`` (without which
         the OP cannot post a Back-Channel Logout Token or accept an RP-Initiated
@@ -1143,8 +1140,8 @@ def load_manifest(
 ) -> dict[str, ModuleExpectation]:
     """Load the expected modules for ``plan`` from the manifest file.
 
-    A FAPI 2.0 plan uses the entry :data:`FAPI_PLAN_MODULES` names, which other
-    plans with the same modules share.
+    ``plan`` is the entry's key, which plans with the same modules share
+    (``expects`` in ``plans.toml``).
     """
     try:
         data = json.loads(path.read_text())
@@ -1152,10 +1149,9 @@ def load_manifest(
         raise ManifestError(f"cannot read manifest {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise ManifestError(f"manifest {path} must be an object")
-    entry = FAPI_PLAN_MODULES.get(plan, plan)
-    if entry not in data:
+    if plan not in data:
         raise ManifestError(f"no expected-module manifest for plan {plan!r}")
-    modules = data[entry]
+    modules = data[plan]
     if not isinstance(modules, dict):
         raise ManifestError(f"manifest for plan {plan!r} must be an object")
     return {
@@ -1530,7 +1526,6 @@ def run_test_module(
 
 def run_plan(
     config: dict,
-    source: str,
     suite_base_url: str = SUITE_BASE_URL,
     rp_base_url: str = RP_BASE_URL,
     token: str | None = None,
@@ -1541,8 +1536,8 @@ def run_plan(
 ) -> tuple[str, list[TestResult]]:
     """Run the tests in a conformance test plan.
 
-    ``source`` says where ``config`` comes from, for error messages. With
-    ``only_module`` set, only modules whose name contains it run.
+    ``config`` is the plan's ``plans.toml`` entry. With ``only_module`` set, only
+    modules whose name contains it run.
 
     Returns a tuple of (plan_id, results).
     """
@@ -1555,7 +1550,7 @@ def run_plan(
         prompt, max_age = config_authorize_params(config, profile=profile)
         client_auth_method = config_client_auth_method(config, profile=profile)
     except ValueError as exc:
-        logger.error("%s: %s", source, exc)
+        logger.error("%s: %s", alias, exc)
         sys.exit(1)
 
     logger.info("Plan: %s (%s)", plan_name, alias)
@@ -1582,7 +1577,7 @@ def run_plan(
         server_jwks = _generate_server_signing_jwks()
     elif client_auth_method in _REGISTERED_JWKS_PATHS:
         # The suite checks the client against its registered jwks. The RP makes
-        # the keys when it starts, so they cannot be in the config file.
+        # the keys when it starts, so they cannot be in plans.toml.
         client_overrides = {
             **(client_overrides or {}),
             "jwks": _fetch_rp_jwks(
@@ -1628,11 +1623,11 @@ def run_plan(
             config, test_names, profile=profile
         )
     except ValueError as exc:
-        logger.error("%s: %s", source, exc)
+        logger.error("%s: %s", alias, exc)
         sys.exit(1)
 
     try:
-        manifest = load_manifest(profile)
+        manifest = load_manifest(config.get("expects", profile))
     except ManifestError as exc:
         logger.error("%s", exc)
         sys.exit(1)
@@ -2068,7 +2063,6 @@ def _zip_directory(src_dir: Path, output: Path) -> int:
 # Harness selection (Python, Go or Rust RP harness)
 # ---------------------------------------------------------------------------
 
-CONFIG_DIR = Path(__file__).parent / "configs"
 RESULTS_DIR = Path(__file__).parent / "results"
 
 
@@ -2102,8 +2096,14 @@ DEFAULT_PY_PLANS = (
 )
 
 
+# Every plan, by name: what each one runs. plans.toml describes the keys.
+PLANS: dict[str, dict] = tomllib.loads(
+    (Path(__file__).parent / "plans.toml").read_text(encoding="utf-8")
+)
+
+
 class HarnessError(Exception):
-    """A harness/plan pair has no usable plan config."""
+    """A harness/plan pair has no usable entry in ``plans.toml``."""
 
 
 @dataclass(frozen=True)
@@ -2111,11 +2111,8 @@ class HarnessRun:
     """Where one plan run against one harness reads and writes."""
 
     config: dict
-    # Where ``config`` comes from, for error messages.
-    config_source: str
-    # Key in expected_modules.json; also the profile sent to the harness, so its
-    # per-test logs land under <RP_LOG_DIR>/<manifest_plan>/.
-    manifest_plan: str
+    # Sent to the harness, so its per-test logs land under <RP_LOG_DIR>/<profile>/.
+    profile: str
     rp_base_url: str
     # Directory under the RP-log base that --rp-logs-zip resets and zips.
     rp_log_subdir: Path
@@ -2123,11 +2120,11 @@ class HarnessRun:
     default_output: Path | None
 
 
-def _config_rp_url(config: dict, source: str) -> str | None:
+def _config_rp_url(config: dict, name: str) -> str | None:
     rp_url = config.get("rp_url")
     if rp_url is None:
         return None
-    error = HarnessError(f"{source}: rp_url must be an http(s) URL, got {rp_url!r}")
+    error = HarnessError(f"[{name}]: rp_url must be an http(s) URL, got {rp_url!r}")
     if not isinstance(rp_url, str):
         raise error
     try:
@@ -2140,44 +2137,33 @@ def _config_rp_url(config: dict, source: str) -> str | None:
     return rp_url.rstrip("/")
 
 
-def harness_plans(manifest_path: Path = MANIFEST_PATH) -> tuple[str, ...]:
-    """Plans a Go or Rust harness may run.
+def harness_plans(plans: dict[str, dict] = PLANS) -> tuple[str, ...]:
+    """Plans any harness may run, in file order.
 
-    Every plan in ``expected_modules.json`` except the ``fastapi-*`` package
-    regression plans, in manifest order, then the other FAPI 2.0 plans whose
-    modules it lists. A harness runs a plan with the plan's existing manifest
-    entry: one set of expected verdicts for every language.
+    Every plan except the ``fastapi-*`` package regression plans. A Go or Rust
+    harness runs a plan with the plan's own expected verdicts: one set for every
+    language.
     """
-    try:
-        data = json.loads(manifest_path.read_text())
-    except (OSError, ValueError) as exc:
-        raise HarnessError(f"cannot read manifest {manifest_path}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise HarnessError(f"manifest {manifest_path} must be an object")
-    listed = [p for p in data if not p.startswith(FASTAPI_PLAN_PREFIX)]
-    fapi = [p for p, entry in FAPI_PLAN_MODULES.items() if entry in data]
-    return tuple(dict.fromkeys(listed + fapi))
+    other = (FASTAPI_PLAN_PREFIX, f"{Harness.GO}-", f"{Harness.RUST}-")
+    return tuple(name for name in plans if not name.startswith(other))
 
 
 def discover_harness_plans(
-    harness: Harness,
-    *,
-    config_dir: Path = CONFIG_DIR,
-    manifest_path: Path = MANIFEST_PATH,
+    harness: Harness, *, plans: dict[str, dict] = PLANS
 ) -> list[str]:
-    """Plans with a ``configs/<harness>-<plan>.json``, in manifest order.
+    """Plans with a ``<harness>-<plan>`` entry, in file order.
 
-    A ``<harness>-*.json`` naming no runnable plan is an error, so a misspelt
-    config fails loudly instead of silently never running.
+    A ``<harness>-*`` entry naming no runnable plan is an error, so a misspelt
+    one fails loudly instead of silently never running.
     """
-    allowed = harness_plans(manifest_path)
+    allowed = harness_plans(plans)
     prefix = f"{harness}-"
-    found = {path.stem[len(prefix) :] for path in config_dir.glob(f"{prefix}*.json")}
+    found = {name.removeprefix(prefix) for name in plans if name.startswith(prefix)}
     unknown = sorted(found - set(allowed))
     if unknown:
-        names = ", ".join(f"{prefix}{p}.json" for p in unknown)
+        names = ", ".join(f"{prefix}{p}" for p in unknown)
         raise HarnessError(
-            f"{config_dir}: {names} names no plan the {harness} harness can run "
+            f"plans.toml: {names} names no plan the {harness} harness can run "
             f"({', '.join(allowed)})"
         )
     return [p for p in allowed if p in found]
@@ -2195,13 +2181,12 @@ def resolve_plans(
     *,
     suite_url: str = SUITE_BASE_URL,
     rp_public_url: str | None = None,
-    config_dir: Path = CONFIG_DIR,
-    manifest_path: Path = MANIFEST_PATH,
+    configs: dict[str, dict] = PLANS,
 ) -> list[str]:
     """Resolve and pre-check the plans one ``make conformance-test`` run drives.
 
     An empty ``spec`` means the default: :data:`DEFAULT_PY_PLANS` for the
-    Python harness, every plan with a ``configs/<harness>-*.json`` for Go and
+    Python harness, every plan with a ``<harness>-<plan>`` entry for Go and
     Rust. Every plan must resolve (:func:`resolve_harness_run`) and, on a
     hosted suite, an OP-callback plan needs a public RP URL; all of it is
     checked before the first plan runs. A discovered (not named) OP-callback
@@ -2213,16 +2198,12 @@ def resolve_plans(
         if harness is Harness.PY:
             plans = list(DEFAULT_PY_PLANS)
         else:
-            plans = discover_harness_plans(
-                harness, config_dir=config_dir, manifest_path=manifest_path
-            )
+            plans = discover_harness_plans(harness, plans=configs)
             if not plans:
-                raise HarnessError(
-                    f"no {config_dir / f'{harness}-<plan>.json'} config exists"
-                )
+                raise HarnessError(f"plans.toml has no {harness}-<plan> entry")
             discovered = True
     if harness is Harness.PY:
-        known = harness_plans(manifest_path)
+        known = harness_plans(configs)
         unknown = [p for p in plans if p not in known]
         if unknown:
             raise HarnessError(
@@ -2249,8 +2230,7 @@ def resolve_plans(
             harness,
             plan,
             hosted=hosted,
-            config_dir=config_dir,
-            manifest_path=manifest_path,
+            plans=configs,
         )
         problem = rp_public_url_problem(plan, suite_url, public_url)
         if problem:
@@ -2263,33 +2243,19 @@ def resolve_rp_urls(
     plans: list[str],
     *,
     hosted: bool = False,
-    config_dir: Path = CONFIG_DIR,
-    manifest_path: Path = MANIFEST_PATH,
+    configs: dict[str, dict] = PLANS,
 ) -> list[str]:
-    """Distinct RP base URLs the given plans' configs point at, in plan order."""
+    """Distinct RP base URLs the given plans point at, in plan order."""
     urls = (
         resolve_harness_run(
             harness,
             plan,
             hosted=hosted,
-            config_dir=config_dir,
-            manifest_path=manifest_path,
+            plans=configs,
         ).rp_base_url
         for plan in plans
     )
     return list(dict.fromkeys(urls))
-
-
-def _read_config(config_path: Path) -> dict:
-    try:
-        config = json.loads(config_path.read_text())
-    except OSError as exc:
-        raise HarnessError(f"config not found: {config_path}") from exc
-    except ValueError as exc:
-        raise HarnessError(f"{config_path}: invalid JSON: {exc}") from exc
-    if not isinstance(config, dict):
-        raise HarnessError(f"{config_path}: must be an object")
-    return config
 
 
 def resolve_harness_run(
@@ -2298,46 +2264,39 @@ def resolve_harness_run(
     rp_url: str | None = None,
     *,
     hosted: bool = False,
-    config_dir: Path = CONFIG_DIR,
+    plans: dict[str, dict] = PLANS,
     results_dir: Path = RESULTS_DIR,
-    manifest_path: Path = MANIFEST_PATH,
 ) -> HarnessRun:
-    """Resolve the config, manifest key, RP URL and output paths for a run.
+    """Resolve the plan's entry, RP URL and output paths for a run.
 
-    The Python harness takes a FAPI 2.0 plan from :data:`FAPI_PLAN_CONFIGS` and
-    reads ``configs/<plan>.json`` for any other; the Go and Rust harnesses read
-    ``configs/<harness>-<plan>.json``, which must carry the harness's
-    ``rp_url``, for any plan in :func:`harness_plans`. ``rp_url`` (the
-    ``--rp-url`` flag) overrides the config.
+    The Go and Rust harnesses use the ``<harness>-<plan>`` entry, which must
+    carry the harness's ``rp_url``, for any plan in :func:`harness_plans`.
+    ``rp_url`` (the ``--rp-url`` flag) overrides the entry's.
     """
     if harness is Harness.PY:
-        config_path = config_dir / f"{plan}.json"
-        built_config = FAPI_PLAN_CONFIGS.get(plan)
+        name = plan
         rp_log_subdir = Path(plan)
         default_output = None
     else:
-        allowed = harness_plans(manifest_path)
+        allowed = harness_plans(plans)
         if plan not in allowed:
             raise HarnessError(
                 f"the {harness} harness runs only {', '.join(allowed)}, not {plan!r}"
             )
-        config_path = config_dir / f"{harness}-{plan}.json"
-        built_config = None
+        name = f"{harness}-{plan}"
         rp_log_subdir = Path(harness, plan)
         default_output = (
-            results_dir / ("hosted" if hosted else "") / f"{harness}-{plan}-latest.json"
+            results_dir / ("hosted" if hosted else "") / f"{name}-latest.json"
         )
-    if built_config is None:
-        config, source = _read_config(config_path), str(config_path)
-    else:
-        config, source = built_config, f"fapi_plans.py ({plan})"
-    config_url = _config_rp_url(config, source)
+    if name not in plans:
+        raise HarnessError(f"plans.toml has no {name} entry")
+    config = plans[name]
+    config_url = _config_rp_url(config, name)
     if harness is not Harness.PY and config_url is None:
-        raise HarnessError(f"{source}: a {harness} harness config needs rp_url")
+        raise HarnessError(f"[{name}]: a {harness} harness entry needs rp_url")
     return HarnessRun(
         config=config,
-        config_source=source,
-        manifest_plan=plan,
+        profile=plan,
         rp_base_url=rp_url or config_url or RP_BASE_URL,
         rp_log_subdir=rp_log_subdir,
         default_output=default_output,
@@ -2360,38 +2319,8 @@ def main() -> None:
     parser.add_argument(
         "--plan",
         choices=[
-            "basic-rp",
-            "config-rp",
-            "form-post-basic-rp",
-            # New RP certification profiles being driven to green locally before
-            # a hosted run (Dynamic #216, RP-Initiated Logout #214,
-            # Back-Channel Logout #442). See conformance/README.md.
-            "dynamic-rp",
-            "rpinitiated-logout-rp",
-            "backchannel-logout-rp",
-            # FAPI 2.0 Security Profile and Message Signing (fapi_plans.py)
-            *FAPI_PLAN_CONFIGS,
-            # Refresh Token RP plan (oidcc-client-refreshtoken-test-plan): a
-            # code flow, then a refresh whose ID Token must keep the original
-            # iss/sub/aud (OIDC Core §12.2)
-            "refresh-token-rp",
-            # Comprehensive RP plan (oidcc-client-test-plan, not certifiable):
-            # the code-flow modules, then the ones that apply only to form_post
-            # or to mTLS client authentication (#1334, #1141)
-            "comprehensive-rp",
-            "comprehensive-form-post-rp",
-            "comprehensive-mtls-rp",
-            # Config RP plan, once per client authentication method other than
-            # config-rp's client_secret_basic (#1141)
-            "config-client-secret-post-rp",
-            "config-private-key-jwt-rp",
-            "config-tls-client-auth-rp",
-            "config-self-signed-tls-client-auth-rp",
-            # fastapi-identity-model package regression plans (same suite
-            # plans, driven against the rp-fastapi harness on :8889)
-            "fastapi-basic-rp",
-            "fastapi-config-rp",
-            "fastapi-form-post-basic-rp",
+            *harness_plans(),
+            *(name for name in PLANS if name.startswith(FASTAPI_PLAN_PREFIX)),
         ],
         help="Test plan to run (required unless --resolve-plans)",
     )
@@ -2404,8 +2333,8 @@ def main() -> None:
             "--harness, space-separated, and exit: PLANS is a space- or "
             "comma-separated list, empty for the default (py: "
             f"{' '.join(DEFAULT_PY_PLANS)}; go/rust: every plan with a "
-            "configs/<harness>-<plan>.json). Fails if a plan has no usable "
-            "config, or needs --rp-public-url on a hosted --suite-url."
+            "<harness>-<plan> entry in plans.toml). Fails if a plan has no usable "
+            "entry, or needs --rp-public-url on a hosted --suite-url."
         ),
     )
     parser.add_argument(
@@ -2413,7 +2342,7 @@ def main() -> None:
         action="store_true",
         help=(
             "With --resolve-plans: print the distinct RP base URLs of the "
-            "resolved plans' configs instead of the plans."
+            "resolved plans instead of the plans."
         ),
     )
     parser.add_argument(
@@ -2428,7 +2357,7 @@ def main() -> None:
         default=Harness.PY,
         help=(
             "RP harness to drive (default: py). go/rust read "
-            "configs/<harness>-<plan>.json and run any plan but fastapi-*."
+            "the <harness>-<plan> entry in plans.toml and run any plan but fastapi-*."
         ),
     )
     parser.add_argument(
@@ -2603,12 +2532,11 @@ def main() -> None:
 
     plan_id, results = run_plan(
         config=run.config,
-        source=run.config_source,
         suite_base_url=args.suite_url,
         rp_base_url=run.rp_base_url,
         token=env_token or None,
         publish=publish_value,
-        profile=run.manifest_plan,
+        profile=run.profile,
         only_module=args.only_module,
         rp_public_url=rp_public_url,
     )

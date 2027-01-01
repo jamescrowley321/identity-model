@@ -472,20 +472,20 @@ def test_run_plan_sends_the_config_prompt_and_max_age(
         "load_manifest",
         lambda profile: {module: run_tests.ModuleExpectation(expect="accept")},
     )
-    run_tests.run_plan(config, "plan.json", profile="comprehensive-rp")
+    run_tests.run_plan(config, profile="comprehensive-rp")
     assert sent == [("none", 0)] * flows
 
 
 def test_run_plan_exits_on_a_malformed_max_age(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    config = {"plan_name": "p", "variant": {}, "alias": "a", "max_age": "0"}
+    config = {"plan_name": "p", "variant": {}, "alias": "the-plan", "max_age": "0"}
     monkeypatch.setattr(
         run_tests,
         "ConformanceSuiteClient",
         lambda *a, **k: pytest.fail("the suite must not be contacted"),
     )
     with pytest.raises(SystemExit) as exc:
-        run_tests.run_plan(config, "plan.json", profile="comprehensive-rp")
+        run_tests.run_plan(config, profile="comprehensive-rp")
     assert exc.value.code == 1
-    assert "plan.json" in caplog.text
+    assert "the-plan: " in caplog.text
