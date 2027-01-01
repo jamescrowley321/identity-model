@@ -157,7 +157,7 @@ config = TokenValidationConfig(
 from py_identity_model import DiscoveryDocumentRequest, get_discovery_document
 
 def get_endpoints():
-    request = DiscoveryDocumentRequest(address="https://auth.example.com")
+    request = DiscoveryDocumentRequest(address="https://auth.example.com/.well-known/openid-configuration")
     response = get_discovery_document(request)
 
     if response.is_successful:
@@ -176,7 +176,7 @@ from py_identity_model import DiscoveryDocumentRequest
 from py_identity_model.aio import get_discovery_document
 
 async def get_endpoints():
-    request = DiscoveryDocumentRequest(address="https://auth.example.com")
+    request = DiscoveryDocumentRequest(address="https://auth.example.com/.well-known/openid-configuration")
     response = await get_discovery_document(request)
 
     if response.is_successful:
@@ -205,7 +205,7 @@ def validate_request_token(token: str):
         claims = validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address="https://auth.example.com",
+            disco_doc_address="https://auth.example.com/.well-known/openid-configuration",
         )
         return claims
     except PyIdentityModelException as e:
@@ -228,7 +228,7 @@ async def validate_request_token(token: str):
         claims = await validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address="https://auth.example.com",
+            disco_doc_address="https://auth.example.com/.well-known/openid-configuration",
         )
         return claims
     except PyIdentityModelException as e:
@@ -250,7 +250,7 @@ from py_identity_model import (
 def get_access_token():
     # Get token endpoint from discovery
     disco_response = get_discovery_document(
-        DiscoveryDocumentRequest(address="https://auth.example.com")
+        DiscoveryDocumentRequest(address="https://auth.example.com/.well-known/openid-configuration")
     )
 
     if not disco_response.is_successful:
@@ -285,7 +285,7 @@ from py_identity_model.aio import (
 async def get_access_token():
     # Get token endpoint from discovery
     disco_response = await get_discovery_document(
-        DiscoveryDocumentRequest(address="https://auth.example.com")
+        DiscoveryDocumentRequest(address="https://auth.example.com/.well-known/openid-configuration")
     )
 
     if not disco_response.is_successful:
@@ -326,7 +326,7 @@ def verify_token(token: str = Depends(oauth2_scheme)):
         claims = validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address="https://auth.example.com",
+            disco_doc_address="https://auth.example.com/.well-known/openid-configuration",
         )
         return claims
     except Exception:
@@ -352,7 +352,7 @@ async def verify_token(token: str = Depends(oauth2_scheme)):
         claims = await validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address="https://auth.example.com",
+            disco_doc_address="https://auth.example.com/.well-known/openid-configuration",
         )
         return claims
     except Exception:
@@ -389,7 +389,7 @@ def protected_route():
         claims = validate_token(
             jwt=token,
             token_validation_config=config,
-            disco_doc_address="https://auth.example.com",
+            disco_doc_address="https://auth.example.com/.well-known/openid-configuration",
         )
         return jsonify({"user": claims["sub"]})
     except Exception as e:
@@ -440,7 +440,7 @@ Both sync and async implementations manage HTTP clients differently for optimal 
 Each thread gets its own HTTP client with its own connection pool. This provides thread isolation without locks:
 
 ```python
-from py_identity_model.http_client import get_http_client, close_http_client
+from py_identity_model.sync.http_client import get_http_client, close_http_client
 
 # Each thread automatically gets its own client
 client = get_http_client()  # Thread-local client
@@ -649,7 +649,7 @@ from py_identity_model import DiscoveryDocumentRequest
 
 @pytest.mark.asyncio
 async def test_async_discovery():
-    request = DiscoveryDocumentRequest(address="https://demo.duendesoftware.com")
+    request = DiscoveryDocumentRequest(address="https://demo.duendesoftware.com/.well-known/openid-configuration")
     response = await get_discovery_document(request)
 
     assert response.is_successful
@@ -669,7 +669,7 @@ async def test_async_discovery():
 
 ## Additional Resources
 
-- [Async Examples](https://github.com/jamescrowley321/identity-model/blob/main/examples/async_examples.py) - Complete async usage examples
-- [Mixed Usage Example](https://github.com/jamescrowley321/identity-model/blob/main/examples/mixed_usage.py) - Using both sync and async
-- [FastAPI Middleware Example](https://github.com/jamescrowley321/identity-model/blob/main/examples/fastapi/middleware.py) - Production-ready FastAPI integration
+- [Async Examples](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/async_examples.py) - Complete async usage examples
+- [Mixed Usage Example](https://github.com/jamescrowley321/identity-model/blob/main/py/examples/mixed_usage.py) - Using both sync and async
+- [fastapi-identity-model](https://github.com/jamescrowley321/identity-model/tree/main/py/packages/fastapi-identity-model) - FastAPI middleware and login router
 - [Python Asyncio Documentation](https://docs.python.org/3/library/asyncio.html)

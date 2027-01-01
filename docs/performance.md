@@ -107,7 +107,10 @@ clear_jwks_cache()
 
 ```python
 # Async — must be awaited
-from py_identity_model.aio import clear_discovery_cache, clear_jwks_cache
+from py_identity_model.aio.token_validation import (
+    clear_discovery_cache,
+    clear_jwks_cache,
+)
 
 await clear_discovery_cache()
 await clear_jwks_cache()
